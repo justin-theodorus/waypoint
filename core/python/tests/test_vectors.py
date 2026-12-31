@@ -33,6 +33,9 @@ def id_to_json(operation_id: OperationId) -> dict[str, object]:
 
 
 def trip_to_json(trip: Trip) -> dict[str, object]:
+    # The vectors have no stops until the TypeScript core does.
+    assert not trip.ideas
+    assert not any(day.stops for day in trip.days)
     return {
         "name": trip.name,
         "start_date": trip.start_date,
