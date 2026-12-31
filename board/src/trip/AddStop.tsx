@@ -5,7 +5,8 @@ import { Input } from '@/components/ui/input'
 import { MAX_TITLE_LENGTH } from '@/limits'
 
 interface Props {
-  dayNumber: number
+  /** Null for Ideas. */
+  dayNumber: number | null
   /** Whether the trip can have more stops. */
   canAddStop: boolean
   onAddStop: (name: string) => void
@@ -24,7 +25,7 @@ export function AddStop({ dayNumber, canAddStop, onAddStop }: Props) {
   return (
     <form onSubmit={onSubmit} className="flex gap-2">
       <Input
-        aria-label={`New stop on day ${dayNumber}`}
+        aria-label={dayNumber === null ? 'New stop in Ideas' : `New stop on day ${dayNumber}`}
         placeholder="Add a stop"
         value={name}
         maxLength={MAX_TITLE_LENGTH}
@@ -36,7 +37,7 @@ export function AddStop({ dayNumber, canAddStop, onAddStop }: Props) {
         size="icon"
         variant="outline"
         disabled={!canAddStop}
-        aria-label={`Add stop to day ${dayNumber}`}
+        aria-label={dayNumber === null ? 'Add stop to Ideas' : `Add stop to day ${dayNumber}`}
       >
         <Plus />
       </Button>

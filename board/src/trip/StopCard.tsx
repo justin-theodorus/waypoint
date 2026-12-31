@@ -14,15 +14,13 @@ const CARD = 'flex items-start gap-1 rounded-lg border bg-card p-1 text-sm'
 
 interface Props extends MoveHandleProps, ShowProps {
   stop: Stop
-  /** Whether it is on a day. Stops in Ideas cannot be moved yet. */
-  canMove: boolean
   isMoving: boolean
   onOpen: () => void
 }
 
 export function StopCard(props: Props) {
-  const { stop, canMove, isMoving, showRequest, onShown, onOpen, ...handleProps } = props
-  const { ref, handleRef } = useDraggable({ id: idKey(stop.id), disabled: !canMove })
+  const { stop, isMoving, showRequest, onShown, onOpen, ...handleProps } = props
+  const { ref, handleRef } = useDraggable({ id: idKey(stop.id) })
   const handle = useRef<HTMLButtonElement>(null)
   const name = useRef<HTMLButtonElement>(null)
 
@@ -38,16 +36,9 @@ export function StopCard(props: Props) {
     <li
       ref={ref}
       data-stop={idKey(stop.id)}
-      className={cn(CARD, !canMove && 'pl-3', isMoving && 'opacity-50 ring-2 ring-ring')}
+      className={cn(CARD, isMoving && 'opacity-50 ring-2 ring-ring')}
     >
-      {canMove && (
-        <MoveHandle
-          name={stopName(stop)}
-          buttonRef={handle}
-          handleRef={handleRef}
-          {...handleProps}
-        />
-      )}
+      <MoveHandle name={stopName(stop)} buttonRef={handle} handleRef={handleRef} {...handleProps} />
       <StopDetails stop={stop} name={name} onOpen={onOpen} />
     </li>
   )

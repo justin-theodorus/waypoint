@@ -38,7 +38,7 @@ interface Props {
   children: ReactNode
 }
 
-/** Lets days, and the stops on them, be dragged with a mouse or a finger. */
+/** Lets days and stops be dragged with a mouse or a finger. */
 export function DragArea({ trip, stopMove, dayMove, children }: Props) {
   const columns = useRef<HTMLDivElement>(null)
   const pointer = useRef<Point | null>(null)
@@ -117,21 +117,23 @@ function Dragged({ trip, stopMove, dayMove }: Omit<Props, 'children'>) {
   return day && <DraggedDay day={day} number={index + 1} />
 }
 
-/** The spot on the day nearest to a point on the screen, below the stops above the point. */
+/** The spot in the column nearest to a point on the screen, below the stops above the point. */
 function stopSpotAt(columns: HTMLElement, moving: Stop, { x, y }: Point): Spot | null {
-  const sections = [...columns.querySelectorAll('[data-day]')]
+  const days = [...columns.querySelectorAll('[data-day]')]
+  const sections = [...columns.querySelectorAll('[data-ideas]'), ...days]
   const distances = sections.map((section) => {
     const { left, right } = section.getBoundingClientRect()
     return Math.max(left - x, x - right, 0)
   })
-  const dayIndex = distances.indexOf(Math.min(...distances))
-  const cards = sections[dayIndex]?.querySelectorAll<HTMLElement>('[data-stop]')
-  if (!cards) return null
+  const nearest = sections[distances.indexOf(Math.min(...distances))]
+  if (!nearest) return null
+  const cards = nearest.querySelectorAll<HTMLElement>('[data-stop]')
   const above = [...cards].filter((card) => {
     const { top, height } = card.getBoundingClientRect()
     return card.dataset.stop !== idKey(moving.id) && top + height / 2 < y
   })
-  return { dayIndex, index: above.length }
+  const dayIndex = days.indexOf(nearest)
+  return { dayIndex: dayIndex < 0 ? null : dayIndex, index: above.length }
 }
 
 /** How many of the other days are to the left of a point on the screen. */

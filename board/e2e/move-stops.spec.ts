@@ -232,7 +232,7 @@ test('a move goes on when someone else changes the days, unless they delete the 
   await pickUp(ada, mouse, 'Second')
   await mouse.move(target)
   await deleteStop(grace, 'Second')
-  await expect(announcement(ada)).toHaveText('Second is no longer on a day, so it was not moved.')
+  await expect(announcement(ada)).toHaveText('Second was deleted, so it was not moved.')
   await mouse.up()
 
   await expect(stopsOn(ada, 1)).toHaveCount(0)
@@ -263,7 +263,7 @@ test('a stop stays where it is when someone deletes the day it was to land on', 
   for (const page of [ada, grace]) await expect(stopsOn(page, 1)).toHaveText(['First'])
 })
 
-test('a move ends when someone deletes the day that the stop is on', async ({
+test('a move goes on from Ideas when someone deletes the day that the stop is on', async ({
   browser,
   server,
 }) => {
@@ -275,11 +275,14 @@ test('a move ends when someone deletes the day that the stop is on', async ({
   await mouse.move(await centre(day(ada, 2)))
 
   await deleteDay(grace, 1)
-  await expect(announcement(ada)).toHaveText('First is no longer on a day, so it was not moved.')
+  await expect(stopsInIdeas(ada)).toHaveText(['First'])
+  await mouse.move(await centre(day(ada, 2)))
   await mouse.up()
 
+  // It was Day 3 when the move began.
   for (const page of [ada, grace]) {
-    await expect(stopsInIdeas(page)).toHaveText(['First'])
+    await expect(stopsInIdeas(page)).toHaveCount(0)
+    await expect(stopsOn(page, 2)).toHaveText(['First'])
     await expect(page.getByRole('listitem')).toHaveCount(1)
   }
   await expect(ada.getByRole('alert')).toHaveCount(0)

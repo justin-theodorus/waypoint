@@ -57,7 +57,7 @@ export function Board({ trip, sync }: Props) {
 
   async function onMoveStop(stop: OperationId, landing: Landing, by: Means) {
     await changes.move(stop, landing)
-    // Only now is there a card on another day to focus.
+    // Only now is there a card in the other column to focus.
     if (by === 'keyboard') showChanged(stop, 'handle')
   }
 
@@ -141,14 +141,13 @@ export function Board({ trip, sync }: Props) {
   const requestFor = (id: OperationId) =>
     showRequest && isSameId(showRequest.id, id) ? showRequest : null
 
-  function renderStop(stop: Stop, canMove: boolean) {
+  function renderStop(stop: Stop) {
     const { move } = stopMove
     const isMoving = move !== null && isSameId(move.moved.id, stop.id)
     return (
       <StopCard
         key={idKey(stop.id)}
         stop={stop}
-        canMove={canMove}
         isMoving={isMoving}
         isLifted={isMoving && move.by === 'keyboard'}
         moveHelpId={stopHelpId}
@@ -161,11 +160,27 @@ export function Board({ trip, sync }: Props) {
     )
   }
 
-  /** Which stop on this day a moving stop would land before, as the day wants it. */
-  function landingOn(day: Day, dayIndex: number): Stop | null | undefined {
+  /** What a day needs to show its stops, or Ideas if the index is null. */
+  function stopListProps(dayIndex: number | null) {
     const { move, target } = stopMove
-    if (!move || target?.dayIndex !== dayIndex) return undefined
-    return otherStops(day, move.moved.id)[target.index] ?? null
+    const isTarget = move && target?.dayIndex === dayIndex
+    return {
+      landingBefore: isTarget
+        ? (otherStops(trip, dayIndex, move.moved.id)[target.index] ?? null)
+        : undefined,
+      isLandingFollowed: move?.by === 'keyboard',
+      children: renderStop,
+    }
+  }
+
+  function renderAddStop(day: OperationId | null, dayNumber: number | null) {
+    return (
+      <AddStop
+        dayNumber={dayNumber}
+        canAddStop={canAddStop}
+        onAddStop={(name) => void changes.add(day, name)}
+      />
+    )
   }
 
   function renderDay(day: Day, dayIndex: number) {
@@ -181,22 +196,13 @@ export function Board({ trip, sync }: Props) {
         showRequest={requestFor(day.id)}
         onShown={clearShowRequest}
         canAddDay={canAddDay}
-        landingBefore={landingOn(day, dayIndex)}
-        isLandingFollowed={stopMove.move?.by === 'keyboard'}
         onLift={() => liftDay(day)}
         onDrop={() => dayMove.drop()}
-        footer={
-          <AddStop
-            dayNumber={dayIndex + 1}
-            canAddStop={canAddStop}
-            onAddStop={(name) => void changes.add(day.id, name)}
-          />
-        }
+        footer={renderAddStop(day.id, dayIndex + 1)}
         onAddDayBefore={() => void addDay(day.id)}
         onDelete={() => void deleteDay(day, dayIndex + 1)}
-      >
-        {(stop) => renderStop(stop, true)}
-      </EditableDay>
+        {...stopListProps(dayIndex)}
+      />
     )
   }
 
@@ -219,7 +225,11 @@ export function Board({ trip, sync }: Props) {
         Space again to drop it, or Escape to put it back.
       </p>
       <DragArea trip={trip} stopMove={stopMove} dayMove={dayMove}>
-        <IdeasColumn stops={trip.ideas}>{(stop) => renderStop(stop, false)}</IdeasColumn>
+        <IdeasColumn
+          stops={trip.ideas}
+          footer={renderAddStop(null, null)}
+          {...stopListProps(null)}
+        />
         {trip.days.map((day, dayIndex) => (
           <Fragment key={idKey(day.id)}>
             {dayLandingBefore === day && dayLanding}

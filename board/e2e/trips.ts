@@ -66,8 +66,13 @@ export const day = (page: Page, number: number) =>
 /** Says whether the board is online, offline or syncing. */
 export const connection = (page: Page) => page.getByRole('status', { name: 'Connection' })
 
-export async function addStop(page: Page, dayNumber: number, name: string) {
-  const input = page.getByLabel(`New stop on day ${dayNumber}`)
+export const addStop = (page: Page, dayNumber: number, name: string) =>
+  addNamed(page, `New stop on day ${dayNumber}`, name)
+
+export const addIdea = (page: Page, name: string) => addNamed(page, 'New stop in Ideas', name)
+
+async function addNamed(page: Page, label: string, name: string) {
+  const input = page.getByLabel(label)
   await input.fill(name)
   await input.press('Enter')
 }

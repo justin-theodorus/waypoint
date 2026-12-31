@@ -13,11 +13,11 @@ export interface FieldChange {
  * Places are worked out in the replica, because what is shown may lack a change still being saved.
  */
 export const stopChanges = (sync: TripSync) => ({
-  /** Add a stop below the others on a day, or in Ideas if someone has just deleted the day. */
-  add: (day: OperationId, name: string) =>
+  /** Add a stop below the others on a day, or in Ideas without one or if it was just deleted. */
+  add: (day: OperationId | null, name: string) =>
     sync.change((replica, nowMs) => {
       const { days, ideas } = replica.trip()
-      const shown = days.find(({ id }) => isSameId(id, day))
+      const shown = day ? days.find(({ id }) => isSameId(id, day)) : undefined
       const after = (shown?.stops ?? ideas).at(-1)?.id ?? null
       const stop = replica.addStop({ day: shown?.id ?? null, after, nowMs })
       replica.setStopField(stop.id, 'name', name, { nowMs })
@@ -29,7 +29,7 @@ export const stopChanges = (sync: TripSync) => ({
       const trip = replica.trip()
       const spot = resolveLanding(trip, stop, landing)
       if (!spot || !findStop(trip, stop)) return
-      const above = otherStops(trip.days[spot.dayIndex], stop)[spot.index - 1]
+      const above = otherStops(trip, spot.dayIndex, stop)[spot.index - 1]
       replica.moveStop(stop, { day: landing.day, after: above?.id ?? null, nowMs })
     }),
 
