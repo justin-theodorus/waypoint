@@ -20,10 +20,12 @@ import psycopg
 
 from .faults import SCENARIOS, Scenario
 from .report import Report, ScenarioResult, Settings, render, write_report
-from .run import run_scenario
+from .run import ScenarioRun
 from .stack import ROOT, Stack, StackError, running_stack
 
 MAX_SEED = 2**32
+# The proxy picks servers at random, and each needs a member.
+MIN_MEMBERS_PER_SERVER = 2
 
 
 def main() -> int:
@@ -72,13 +74,15 @@ async def _run(
     stack: Stack, scenarios: Sequence[Scenario], settings: Settings, results: list[ScenarioResult]
 ) -> None:
     """Add each result when it is there, so that a run that ends early still reports them."""
-    for scenario in scenarios:
-        print(scenario.name, flush=True)
-        # So that a scenario makes the same choices when it runs alone.
-        rng = Random(f"{settings.seed} {scenario.name}")
-        result = await run_scenario(stack, scenario, settings, rng)
-        results.append(result)
-        print(f"  {'passed' if result.passed else 'FAILED'}", flush=True)
+    for round_number in range(1, settings.rounds + 1):
+        for scenario in scenarios:
+            print(f"{scenario.name}, round {round_number}", flush=True)
+            run = ScenarioRun(stack, scenario, round_number, settings)
+            try:
+                await run.play()
+            finally:
+                results.append(run.result())
+            print(f"  {'passed' if results[-1].passed else 'FAILED'}", flush=True)
 
 
 def _read_arguments() -> argparse.Namespace:
@@ -116,6 +120,8 @@ def _read_arguments() -> argparse.Namespace:
     arguments = parser.parse_args()
     if unknown := [each for each in arguments.scenarios if each not in SCENARIOS]:
         parser.error(f"unknown scenario {unknown[0]}. Choose from {', '.join(SCENARIOS)}")
+    if arguments.members < MIN_MEMBERS_PER_SERVER * arguments.servers:
+        parser.error(f"there must be at least {MIN_MEMBERS_PER_SERVER} members for each server")
     return arguments
 
 

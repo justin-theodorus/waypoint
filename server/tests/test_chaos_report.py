@@ -10,9 +10,9 @@ from ..chaos.report import FaultResult, Report, ScenarioResult, Settings, write_
 
 PASSED = ScenarioResult(
     name="restart-redis",
+    round_number=1,
     faults=[
         FaultResult(
-            round_number=1,
             description="Redis was killed and started again",
             seconds=5.25,
             operations_made=80,
@@ -41,8 +41,8 @@ def test_names_what_was_broken_the_operations_and_the_result(tmp_path: Path) -> 
 
     text = (tmp_path / "run.md").read_text()
     assert "**Passed.**" in text
-    assert "| restart-redis | Passed | 200 | 30 | 200 | 4 |" in text
-    assert "| 1 | Redis was killed and started again | 5.2 s | 80 | 2 | 1.5 s |" in text
+    assert "| restart-redis | 1 | Passed | 200 | 30 | 200 | 4 |" in text
+    assert "| Redis was killed and started again | 5.2 s | 80 | 2 | 1.5 s |" in text
     data = json.loads((tmp_path / "run.json").read_text())
     assert data["passed"] is True
     assert data["scenarios"][0]["operations_made"] == 200

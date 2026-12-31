@@ -4,11 +4,13 @@ The chaos tests (`server/chaos`) break a stack while simulated members edit one 
 
 At the end, everyone comes back and has to get everything. Then every operation is looked up in Postgres by its ID and compared with what its member made. Equal counts could hide one that was lost and another that was stored twice. The trip that each member reads must be the one that the operations in Postgres make, and so must the trip of a new replica. Comparing members only with each other would miss a mistake that all of them share.
 
-A run also fails if a fault did not strike: nobody edited meanwhile, nobody edited offline, or a fault that must cut connections cut none. Otherwise a scenario that has stopped breaking anything would pass forever. Unexpected errors in the logs of the servers fail it too.
+A run also fails if a fault did not strike. Each must leave its sign: members lost connections, servers logged that messages to each other got lost, or a member waited longer for an answer. Somebody must have edited meanwhile, and somebody offline. Otherwise a scenario that has stopped breaking anything would pass forever. Unexpected errors in the logs of the servers fail it too.
 
 Toxiproxy sits on all three routes: from members to the servers, and from the servers to Postgres and to Redis. Lost answers of Postgres are the hardest case, because an operation may then be stored although storing seemed to fail (ADR 0012).
 
 ## Consequences
+
+Every round starts with a new trip. Members read the whole trip before each change, as the board does, and on one trip they would slow down over a long run until they, and not the servers, were the limit.
 
 Servers and databases are ended with SIGKILL, as in a crash of the process. The machine goes on, so this does not show that data survives a power failure. For that we rely on Postgres, which flushes each commit to the disk by default.
 

@@ -18,7 +18,6 @@ class Settings:
 
 @dataclass(frozen=True)
 class FaultResult:
-    round_number: int
     description: str
     # While it was broken.
     seconds: float
@@ -32,6 +31,7 @@ class FaultResult:
 @dataclass(frozen=True)
 class ScenarioResult:
     name: str
+    round_number: int
     faults: Sequence[FaultResult]
     operations_made: int
     operations_made_offline: int
@@ -81,11 +81,11 @@ def render(report: Report) -> str:
         f"on {settings.servers} servers. Rounds: {settings.rounds}. Each fault lasted "
         f"{settings.fault_seconds:g} seconds or longer. Seed: {settings.seed}.",
         "",
-        "| Scenario | Result | Operations made | Made offline | Acknowledged | Returns |",
-        "| --- | --- | --- | --- | --- | --- |",
+        "| Scenario | Round | Result | Operations made | Made offline | Acknowledged | Returns |",
+        "| --- | --- | --- | --- | --- | --- | --- |",
     ]
     lines += [
-        f"| {each.name} | {_verdict(each.passed)} | {each.operations_made} "
+        f"| {each.name} | {each.round_number} | {_verdict(each.passed)} | {each.operations_made} "
         f"| {each.operations_made_offline} | {each.operations_acknowledged} | {each.returns} |"
         for each in report.scenarios
     ]
@@ -94,13 +94,13 @@ def render(report: Report) -> str:
     for scenario in report.scenarios:
         lines += [
             "",
-            f"## {scenario.name}",
+            f"## {scenario.name}, round {scenario.round_number}",
             "",
-            "| Round | What was broken | For | Operations made | Connections lost | Recovery |",
-            "| --- | --- | --- | --- | --- | --- |",
+            "| What was broken | For | Operations made | Connections lost | Recovery |",
+            "| --- | --- | --- | --- | --- |",
         ]
         lines += [
-            f"| {fault.round_number} | {fault.description} | {fault.seconds:.1f} s "
+            f"| {fault.description} | {fault.seconds:.1f} s "
             f"| {fault.operations_made} | {fault.lost_connections} | {_recovery(fault)} |"
             for fault in scenario.faults
         ]

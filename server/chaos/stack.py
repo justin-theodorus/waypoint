@@ -5,6 +5,7 @@ import os
 import re
 import signal
 import subprocess
+import time
 from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
@@ -83,8 +84,22 @@ class Stack:
             {"type": toxic, "stream": direction, "attributes": attributes},
         )
 
-    async def remove_toxics(self) -> None:
+    async def cut(self, route: Route) -> None:
+        """Close every connection on the route. New ones get through again right away."""
+        await self._call_toxiproxy(f"/proxies/{route}", {"enabled": False})
+        await self._call_toxiproxy(f"/proxies/{route}", {"enabled": True})
+
+    async def repair_network(self) -> None:
+        """Undo everything that was done with Toxiproxy."""
         await self._call_toxiproxy("/reset", {})
+
+    async def seconds_to_answer(self) -> float:
+        """How long a member waits for a server that asks Postgres and Redis something first."""
+        url = await self.url()
+        async with httpx.AsyncClient(trust_env=False, timeout=COMMAND_TIMEOUT_SECONDS) as client:
+            started_at = time.monotonic()
+            await client.get(f"{url}/healthz")
+            return time.monotonic() - started_at
 
     async def _call_toxiproxy(self, path: str, body: dict[str, object]) -> None:
         address = await self._address("toxiproxy", TOXIPROXY_API_PORT)
@@ -133,22 +148,46 @@ def running_stack(server_count: int, log: Path) -> Iterator[Stack]:
         "WAYPOINT_TRACE_RATIO": "0",
     }
     try:
-        started = _compose(
-            env,
-            *("up", "--build", "--detach", "--wait"),
-            *("--wait-timeout", str(START_TIMEOUT_SECONDS)),
-        )
-        if started.returncode != 0:
-            raise StackError(f"the stack did not start: {started.stdout}")
+        _start(env)
         yield Stack(env)
     finally:
         # A second Ctrl+C must not leave containers behind.
         for each in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
             signal.signal(each, signal.SIG_IGN)
-        log.write_text(_compose(env, "logs", "--no-color", "--timestamps").stdout)
-        removed = _compose(env, "down", "--volumes", "--rmi", "local", "--timeout", STOP_SECONDS)
-        if removed.returncode != 0:
-            print(f"could not remove {env['COMPOSE_PROJECT_NAME']}: {removed.stdout}")
+        try:
+            log.write_text(_compose(env, "logs", "--no-color", "--timestamps").stdout)
+        finally:
+            _remove(env)
+
+
+def _start(env: dict[str, str]) -> None:
+    command = ["docker", "compose", "up", "--build", "--detach", "--wait"]
+    with subprocess.Popen(
+        [*command, "--wait-timeout", str(START_TIMEOUT_SECONDS)],
+        cwd=ROOT,
+        env=env,
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+        errors="replace",
+        start_new_session=True,
+    ) as starting:
+        try:
+            output, _ = starting.communicate()
+        except KeyboardInterrupt:
+            # Let it end by itself, so that it creates nothing more after the removal has begun.
+            starting.send_signal(signal.SIGINT)
+            starting.communicate()
+            raise
+    if starting.returncode != 0:
+        raise StackError(f"the stack did not start: {output}")
+
+
+def _remove(env: dict[str, str]) -> None:
+    removed = _compose(env, "down", "--volumes", "--rmi", "local", "--timeout", STOP_SECONDS)
+    if removed.returncode != 0:
+        raise StackError(f"could not remove {env['COMPOSE_PROJECT_NAME']}: {removed.stdout}")
 
 
 def _compose(env: dict[str, str], *args: str) -> subprocess.CompletedProcess[str]:
@@ -160,5 +199,8 @@ def _compose(env: dict[str, str], *args: str) -> subprocess.CompletedProcess[str
         stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT,
         text=True,
+        errors="replace",
         check=False,
+        # Ctrl+C goes to every process of the terminal, and would stop the removal too.
+        start_new_session=True,
     )

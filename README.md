@@ -214,7 +214,7 @@ This starts a stack of its own on free ports, breaks it while simulated members 
 | `drops` | What is sent gets lost while the connection stays open: to members, from members, from Postgres, and between servers |
 | `disconnects` | Connections are cut again and again, on each of the same three routes in turn |
 
-[Toxiproxy](https://github.com/Shopify/toxiproxy) does the last three. After each scenario everyone comes back online. Then every acknowledged operation must be in Postgres as it was made, and every replica and a new one must read the trip that the operations in Postgres make. A run also fails if a fault did not strike, for example because nobody lost a connection. The command exits non-zero if anything failed.
+[Toxiproxy](https://github.com/Shopify/toxiproxy) does the last three. After each scenario everyone comes back online. Then every acknowledged operation must be in Postgres as it was made, and every replica and a new one must read the trip that the operations in Postgres make. A run also fails if a fault did not strike, for example because nobody lost a connection. Every round has a trip of its own. The command exits non-zero if anything failed.
 
 Each run writes a report to `reports/chaos`, as Markdown and JSON, with what was broken, how many operations were made and the result. The logs of all containers are next to it.
 

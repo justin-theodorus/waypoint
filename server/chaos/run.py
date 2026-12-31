@@ -4,9 +4,11 @@ import asyncio
 import time
 from random import Random
 
-from ..simulation.trips import create_shared_trip
+import httpx
+
+from ..simulation.trips import SharedTrip, create_shared_trip
 from .checks import count_unexpected_errors, find_problems, read_stored_operations
-from .faults import Fault, Scenario
+from .faults import MIN_SLOW_ANSWER_SECONDS, Fault, Scenario
 from .group import Group
 from .report import FaultResult, ScenarioResult, Settings
 from .stack import Stack, StackError
@@ -15,95 +17,141 @@ from .stack import Stack, StackError
 CALM_SECONDS = 3
 # Members wait up to 30 seconds between attempts to connect (ADR 0026).
 RECOVERY_TIMEOUT_SECONDS = 90
+# The longer Postgres was gone, the longer the servers wait before they connect to it again.
+RECOVERY_TIMEOUT_PER_FAULT_SECOND = 2
 JOIN_TIMEOUT_SECONDS = 30
 MAX_MOVES = 50
+# One for each connection to Postgres that a server may have kept from before a restart.
+MAX_CREATE_RETRIES = 20
+LOST_MESSAGES = "other servers get lost"
 
 
-async def run_scenario(
-    stack: Stack, scenario: Scenario, settings: Settings, rng: Random
-) -> ScenarioResult:
-    url = await stack.url()
-    trip = await create_shared_trip(url, await stack.database_url(), settings.members)
-    existing = await read_stored_operations(await stack.database_url(), trip.id)
-    errors_before = count_unexpected_errors(await stack.server_log())
-    group = Group(url, trip, settings.changes_per_second, rng)
-    faults: list[FaultResult] = []
-    problems: list[str] = []
+class ScenarioRun:
+    """One round of a scenario on a trip of its own, so that a long run does not slow down."""
 
-    async with group.running():
-        for round_number, fault in _plan(scenario, settings.rounds):
-            print(f"  round {round_number}: {fault.description}", flush=True)
-            result = await _strike(stack, group, fault, round_number, settings.fault_seconds)
-            faults.append(result)
-            problems += _problems_with(fault, result)
-            if group.problems:
-                break
-        if not await group.settled(RECOVERY_TIMEOUT_SECONDS):
-            problems.append("the members did not all get everything in time")
-        fresh = await group.read_as_new_replica(JOIN_TIMEOUT_SECONDS)
-        records = group.records()
+    def __init__(
+        self, stack: Stack, scenario: Scenario, round_number: int, settings: Settings
+    ) -> None:
+        self._stack = stack
+        self._scenario = scenario
+        self._round_number = round_number
+        self._settings = settings
+        # So that a round makes the same choices when its scenario runs alone.
+        self._rng = Random(f"{settings.seed} {scenario.name} {round_number}")
+        self._recovery_timeout = (
+            RECOVERY_TIMEOUT_SECONDS + RECOVERY_TIMEOUT_PER_FAULT_SECOND * settings.fault_seconds
+        )
+        self._group: Group | None = None
+        self._faults: list[FaultResult] = []
+        self._problems = ["it did not finish, so nothing was checked"]
 
-    stored = await read_stored_operations(await stack.database_url(), trip.id)
-    problems += [*group.problems, *find_problems(existing, stored, records, fresh)]
-    if errors := count_unexpected_errors(await stack.server_log()) - errors_before:
-        problems.append(f"the servers logged {errors} unexpected errors")
-    if not group.made_offline:
-        problems.append("nobody edited while offline, so this shows less than it should")
-    return ScenarioResult(
-        name=scenario.name,
-        faults=faults,
-        operations_made=group.made,
-        operations_made_offline=group.made_offline,
-        operations_acknowledged=group.acknowledged,
-        returns=group.returns,
-        problems=problems,
-    )
+    def result(self) -> ScenarioResult:
+        """What came of it, also if play() did not finish."""
+        group = self._group
+        return ScenarioResult(
+            name=self._scenario.name,
+            round_number=self._round_number,
+            faults=list(self._faults),
+            operations_made=group.made if group else 0,
+            operations_made_offline=group.made_offline if group else 0,
+            operations_acknowledged=group.acknowledged if group else 0,
+            returns=group.returns if group else 0,
+            problems=list(self._problems),
+        )
 
+    async def play(self) -> None:
+        trip = await self._create_trip()
+        existing = await read_stored_operations(await self._stack.database_url(), trip.id)
+        errors_before = count_unexpected_errors(await self._stack.server_log())
+        group = self._group = Group(
+            await self._stack.url(), trip, self._settings.changes_per_second, self._rng
+        )
+        problems: list[str] = []
+        async with group.running():
+            for fault in self._scenario.faults:
+                problems += await self._strike(group, fault)
+                if group.problems:
+                    break
+            if not await group.settled(self._recovery_timeout):
+                problems.append("the members did not all get everything in time")
+            fresh = await group.read_as_new_replica(JOIN_TIMEOUT_SECONDS)
+            records = group.records()
 
-def _plan(scenario: Scenario, rounds: int) -> list[tuple[int, Fault]]:
-    return [(number, fault) for number in range(1, rounds + 1) for fault in scenario.faults]
+        stored = await read_stored_operations(await self._stack.database_url(), trip.id)
+        problems += [*group.problems, *find_problems(existing, stored, records, fresh)]
+        if errors := count_unexpected_errors(await self._stack.server_log()) - errors_before:
+            problems.append(f"the servers logged {errors} unexpected errors")
+        if not group.made_offline:
+            problems.append("nobody edited while offline, so this shows less than it should")
+        self._problems = problems
 
+    async def _create_trip(self) -> SharedTrip:
+        """Try again as a person would, because a server may still fail after a restart."""
+        for _ in range(MAX_CREATE_RETRIES):
+            try:
+                return await self._try_to_create_trip()
+            except httpx.HTTPStatusError as error:
+                if not error.response.is_server_error:
+                    raise
+                print(f"  could not create a trip: {error.response.status_code}", flush=True)
+        return await self._try_to_create_trip()
 
-async def _strike(
-    stack: Stack, group: Group, fault: Fault, round_number: int, seconds: float
-) -> FaultResult:
-    await asyncio.sleep(CALM_SECONDS)
-    await _use_every_server(stack, group)
-    made, lost_connections = group.made, group.lost_connections
-    struck_at = time.monotonic()
-    async with fault.strike(stack):
-        await asyncio.sleep(seconds)
-        made_meanwhile = group.made - made
-    repaired_at = time.monotonic()
-    has_recovered = await group.recovered(RECOVERY_TIMEOUT_SECONDS)
-    return FaultResult(
-        round_number=round_number,
-        description=fault.description,
-        seconds=repaired_at - struck_at,
-        operations_made=made_meanwhile,
-        recovery_seconds=time.monotonic() - repaired_at if has_recovered else None,
-        lost_connections=group.lost_connections - lost_connections,
-    )
+    async def _try_to_create_trip(self) -> SharedTrip:
+        database_url = await self._stack.database_url()
+        return await create_shared_trip(
+            await self._stack.url(), database_url, self._settings.members
+        )
 
+    async def _strike(self, group: Group, fault: Fault) -> list[str]:
+        """Add the result, and return what is wrong with it."""
+        print(f"  {fault.description}", flush=True)
+        await asyncio.sleep(CALM_SECONDS)
+        await self._use_every_server(group)
+        made, lost_connections = group.made, group.lost_connections
+        lost_messages = await self._count_lost_messages()
+        slowest_answer = 0.0
+        struck_at = time.monotonic()
+        async with fault.strike(self._stack):
+            if fault.sign == "slow answers":
+                slowest_answer = await self._stack.seconds_to_answer()
+            await asyncio.sleep(self._settings.fault_seconds)
+            made_meanwhile = group.made - made
+        repaired_at = time.monotonic()
+        has_recovered = await group.recovered(self._recovery_timeout)
+        recovery_seconds = time.monotonic() - repaired_at
+        lost = group.lost_connections - lost_connections
+        self._faults.append(
+            FaultResult(
+                description=fault.description,
+                seconds=repaired_at - struck_at,
+                operations_made=made_meanwhile,
+                recovery_seconds=recovery_seconds if has_recovered else None,
+                lost_connections=lost,
+            )
+        )
 
-def _problems_with(fault: Fault, result: FaultResult) -> list[str]:
-    where = f"round {result.round_number}, {fault.description}"
-    problems = []
-    if result.recovery_seconds is None:
-        problems.append(f"{where}: members did not catch up again in time")
-    # Otherwise the scenario would pass without showing anything.
-    if not result.operations_made:
-        problems.append(f"{where}: nobody edited meanwhile")
-    if fault.cuts_connections and not result.lost_connections:
-        problems.append(f"{where}: nobody lost a connection, so it did not strike")
-    return problems
+        match fault.sign:
+            case "lost connections":
+                has_struck = lost > 0
+            case "lost messages":
+                has_struck = await self._count_lost_messages() > lost_messages
+            case "slow answers":
+                has_struck = slowest_answer >= MIN_SLOW_ANSWER_SECONDS
+        found = {
+            "members did not catch up again in time": not has_recovered,
+            "nobody edited meanwhile": not made_meanwhile,
+            f"there were no {fault.sign}, so it did not strike": not has_struck,
+        }
+        return [f"{fault.description}: {problem}" for problem, is_so in found.items() if is_so]
 
+    async def _count_lost_messages(self) -> int:
+        return (await self._stack.server_log()).count(LOST_MESSAGES)
 
-async def _use_every_server(stack: Stack, group: Group) -> None:
-    """The proxy picks servers at random, and what goes between servers matters most."""
-    servers = await stack.containers("server")
-    for _ in range(MAX_MOVES):
-        if all([await stack.count_connections(server) for server in servers]):
-            return
-        await group.move_someone()
-    raise StackError("a server gets no members")
+    async def _use_every_server(self, group: Group) -> None:
+        """The proxy picks servers at random, and what goes between servers matters most."""
+        servers = await self._stack.containers("server")
+        for _ in range(MAX_MOVES):
+            if all([await self._stack.count_connections(server) for server in servers]):
+                return
+            await group.move_someone()
+        raise StackError("a server gets no members")
