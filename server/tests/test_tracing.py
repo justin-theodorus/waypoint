@@ -164,8 +164,12 @@ def test_traces_name_nobody_and_nothing_of_a_trip(
     postgres_url: str,
     redis_url: str,
 ) -> None:
-    # The second variable alone makes FastAPI export what it records of each request.
-    env = {**collector.env(), "OTEL_EXPORTER_OTLP_ENDPOINT": collector.url}
+    env = {
+        **collector.env(),
+        # With these, FastAPI by itself exports the address of every request.
+        "FASTAPI_OTEL_AUTO_CONFIGURE": "true",
+        "OTEL_EXPORTER_OTLP_ENDPOINT": collector.url,
+    }
     server = _start_linked(start_server, env)
     [ada, vera] = create_users(2)
     code_client = sign_in(server, "ada.lovelace@example.com")

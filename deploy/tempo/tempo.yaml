@@ -1,0 +1,29 @@
+server:
+  http_listen_port: 3200
+
+distributor:
+  receivers:
+    otlp:
+      protocols:
+        http:
+          endpoint: 0.0.0.0:4318
+
+# By default a trace can be found only after half a minute. All of Tempo is in one process here, so
+# nothing older can still be on its way to it.
+live_store:
+  max_trace_idle: 1s
+  flush_check_period: 1s
+  fail_on_high_lag: false
+query_frontend:
+  query_end_cutoff: 0s
+
+storage:
+  trace:
+    backend: local
+    wal:
+      path: /var/tempo/wal
+    local:
+      path: /var/tempo/blocks
+
+usage_report:
+  reporting_enabled: false

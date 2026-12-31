@@ -21,6 +21,10 @@ ACCEPTED = '"WebSocket /api/sync" [accepted]'
 LINKED = "Messages from other servers get through"
 LINK_TIMEOUT_SECONDS = 15
 DASHBOARD_TIMEOUT_SECONDS = 40
+TRACED_STEPS = {
+    *("accept operations", "check", "persist", "acknowledge", "send to a member"),
+    *("send to other servers", "take from another server"),
+}
 
 
 @dataclass(frozen=True)
@@ -66,7 +70,8 @@ def stack() -> Iterator[Stack]:
         yield Stack(url=f"http://{address}", env=env)
     finally:
         # pytest shows this when a test fails.
-        print(_compose(env, "logs", "--no-color", "server", "proxy", "prometheus", check=False))
+        watched = "server", "proxy", "prometheus", "tempo"
+        print(_compose(env, "logs", "--no-color", *watched, check=False))
         _compose(env, "down", "--volumes", "--rmi", "local", "--timeout", "1", check=False)
 
 
@@ -105,14 +110,17 @@ def test_editing_goes_on_while_redis_is_stopped(stack: Stack) -> None:
         _check_edit_reaches(others, author)
 
 
-def test_the_dashboard_shows_every_metric_of_every_server(stack: Stack) -> None:
+def test_the_dashboards_show_every_metric_and_a_full_trace(stack: Stack) -> None:
     grafana = httpx.Client(base_url=f"http://{stack.compose('port', 'grafana', '3000').strip()}")
-    dashboard = grafana.get("/api/dashboards/uid/waypoint").json()["dashboard"]
-    queries = [target["expr"] for panel in dashboard["panels"] for target in panel["targets"]]
+    queries = [target["expr"] for target in _read_targets(grafana, "waypoint")]
+    [traces, *_] = [target["query"] for target in _read_targets(grafana, "waypoint-traces")]
     ada = stack.create_user()
     trip_id = create_trip(stack, ada)
 
-    with _join_on_every_server(stack, ada, trip_id) as [author, *others]:
+    with (
+        _join_on_every_server(stack, ada, trip_id) as [author, *others],
+        join_trip(stack, ada, trip_id) as lagging,
+    ):
         deadline = time.monotonic() + DASHBOARD_TIMEOUT_SECONDS
         while missing := [each for each in queries if not _has_values(grafana, each)]:
             assert time.monotonic() < deadline, f"there is nothing to show for {missing}"
@@ -120,16 +128,23 @@ def test_the_dashboard_shows_every_metric_of_every_server(stack: Stack) -> None:
             _check_edit_reaches(others, author)
             with join_trip(stack, ada, trip_id, is_reconnect=True):
                 pass
+            # As if messages between servers had been lost. It counts after each comparison.
+            lagging.send({"type": "vector", "version_vector": {}})
             time.sleep(1)
 
         for name in ("waypoint_rooms", "waypoint_connections"):
             assert len(_query(grafana, name)) == SERVERS
 
+        while not _has_full_trace(grafana, traces, members=len(others) + 1):
+            assert time.monotonic() < deadline, "no trace shows every step"
+            time.sleep(1)
 
-def test_metrics_are_not_reachable_through_the_address(stack: Stack) -> None:
-    assert httpx.get(f"{stack.url}/metrics").status_code == 404
-    ports = stack.compose("ps", "--format", "{{.Ports}}", "server")
-    assert "->" not in ports, "the servers themselves are published"
+
+def test_metrics_and_traces_are_not_reachable_from_outside(stack: Stack) -> None:
+    for path in ("/metrics", "/v1/traces", "/api/search"):
+        assert httpx.get(f"{stack.url}{path}").status_code == 404
+    ports = stack.compose("ps", "--format", "{{.Ports}}", "server", "prometheus", "tempo")
+    assert "->" not in ports, "one of them is published"
 
 
 def test_members_of_a_killed_server_reconnect_to_another(stack: Stack) -> None:
@@ -152,6 +167,38 @@ def test_members_of_a_killed_server_reconnect_to_another(stack: Stack) -> None:
                 shown = [day.id for day in again.replica.trip().days]
                 assert {day.id for day in days} <= set(shown)
                 _check_edit_reaches([], again)
+
+
+def _read_targets(grafana: httpx.Client, dashboard: str) -> list[dict[str, str]]:
+    response = grafana.get(f"/api/dashboards/uid/{dashboard}")
+    assert response.status_code == 200, response.text
+    panels = response.json()["dashboard"]["panels"]
+    return [target for panel in panels for target in panel["targets"]]
+
+
+def _has_full_trace(grafana: httpx.Client, query: str, members: int) -> bool:
+    """Whether a trace leads from accepting operations to all of these members on every server."""
+    tempo = "/api/datasources/proxy/uid/tempo/api"
+    found = grafana.get(f"{tempo}/search", params={"q": query.replace("$longer_than", "0ms")})
+    # Tempo refuses while it is starting.
+    if found.status_code != 200:
+        return False
+    for each in found.json().get("traces") or []:
+        servers = grafana.get(f"{tempo}/traces/{each['traceID']}").json()["batches"]
+        spans = [
+            span for server in servers for scope in server["scopeSpans"] for span in scope["spans"]
+        ]
+        names = [span["name"] for span in spans]
+        ids = {span["spanId"] for span in spans}
+        roots = [span for span in spans if span.get("parentSpanId") not in ids]
+        if (
+            set(names) == TRACED_STEPS
+            and names.count("send to a member") == members
+            and [span["name"] for span in roots] == ["accept operations"]
+            and len({str(server["resource"]) for server in servers}) == SERVERS
+        ):
+            return True
+    return False
 
 
 def _has_values(grafana: httpx.Client, query: str) -> bool:

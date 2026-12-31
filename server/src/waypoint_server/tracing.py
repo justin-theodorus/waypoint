@@ -11,7 +11,7 @@ from contextlib import asynccontextmanager, contextmanager
 from opentelemetry import trace
 from opentelemetry.context import Context
 from opentelemetry.exporter.otlp.proto.http.trace_exporter import OTLPSpanExporter
-from opentelemetry.sdk.resources import SERVICE_NAME, Resource
+from opentelemetry.sdk.resources import SERVICE_INSTANCE_ID, SERVICE_NAME, Resource
 from opentelemetry.sdk.trace import ReadableSpan, TracerProvider
 from opentelemetry.sdk.trace.export import BatchSpanProcessor, SpanExporter, SpanExportResult
 from opentelemetry.sdk.trace.sampling import ParentBased, TraceIdRatioBased
@@ -43,14 +43,17 @@ async def export_traces(url: str | None, ratio: float) -> AsyncIterator[None]:
     if url is None:
         yield
         return
+    # With a random ID for this process, and nothing about the machine.
+    resource = Resource.create({SERVICE_NAME: "waypoint-server"})
     provider = TracerProvider(
         # The server where a trace starts decides for the others, so that no trace has gaps.
         sampler=ParentBased(TraceIdRatioBased(ratio)),
-        resource=Resource.create({SERVICE_NAME: "waypoint-server"}),
+        resource=resource,
     )
     provider.add_span_processor(BatchSpanProcessor(_Exporter(url)))
     # Not set for the whole process, so that no library adds spans of its own.
     _tracer = provider.get_tracer(__name__)
+    logger.info("Traces name this server %s", resource.attributes[SERVICE_INSTANCE_ID])
     try:
         yield
     finally:

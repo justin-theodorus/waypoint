@@ -61,7 +61,7 @@ def create_app() -> FastAPI:
         # Only our own board uses the API, so its description is not served.
         openapi_url=None,
         # FastAPI's own would record the address of every request, and some hold the ID of a trip.
-        telemetry={"auto_configure": False, "tracing": False, "metrics": False, "logs": False},
+        telemetry={"tracing": False, "metrics": False, "logs": False},
     )
     require_user = user_requirement(postgres)
     app.include_router(sign_in_routes(postgres, redis, settings))

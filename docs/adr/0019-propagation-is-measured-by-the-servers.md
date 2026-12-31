@@ -10,7 +10,7 @@ A server reads one message at a time from each connection, so one that waits beh
 
 Two servers on different machines also have two clocks, so what goes through Redis is only as exact as their synchronization. The two paths are therefore measured separately. A negative time counts as zero.
 
-Operations that a member gets from Postgres are not measured: those in a catch-up, and those that the comparison finds after a message between servers got lost (ADR 0017). While Redis is down, members on other servers wait seconds, and the measurement for that path stops instead of rising.
+Operations that a member gets from Postgres are not measured: those in a catch-up, and those that the comparison finds after a message between servers got lost (ADR 0017). While Redis is down, members on other servers wait seconds, and the measurement for that path stops instead of rising. How many operations came from Postgres is counted instead, by why the replica lacked them.
 
 A server cannot tell a replica that lost its connection from one that is opened again, and one that has just started cannot know who was connected before. So the replica says in its hello whether it is coming back, and reconnects count only as well as replicas tell the truth.
 
