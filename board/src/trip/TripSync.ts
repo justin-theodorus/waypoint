@@ -3,11 +3,10 @@ import {
   InvalidOperationError,
   type Operation,
   type Replica,
-  type Snapshot,
   type Trip,
 } from '@waypoint/core'
 import type { Role } from '@/api'
-import { LocalTrip } from '@/offline/LocalTrip'
+import { LocalTrip, type Received, type VersionVector } from '@/offline/LocalTrip'
 import {
   helloMessage,
   opsMessage,
@@ -15,6 +14,8 @@ import {
   type ServerMessage,
   vectorMessage,
 } from '@/trip/messages'
+import { readTabMessage, type TabMessage, writeTabMessage } from '@/trip/tabMessages'
+import { TripTabs } from '@/trip/TripTabs'
 
 const RECONNECT_DELAY_MS = 1_000
 // The server refuses longer messages.
@@ -48,15 +49,19 @@ interface Options {
 /**
  * Keeps one trip in step with the server, from the copy in this browser.
  *
- * Changes are saved here, then shown, then sent until the server has acknowledged them.
+ * Changes are saved here, then shown, then sent until the server has acknowledged them. Of the tabs
+ * that have the trip open only the elected one is connected. It sends what the others save, and
+ * tells them what the server says.
  */
 export class TripSync {
   private readonly tripId: string
   private readonly userId: string
   private readonly isInBackground: boolean
+  private readonly tabs: TripTabs
   private local: LocalTrip | null = null
   private isStarted = false
   private socket: WebSocket | null = null
+  // In a tab without the connection, whether the tab that has it says so.
   private isCaughtUp = false
   // Those that came before the catch-up, without which they are not a complete trip.
   private early: readonly Operation[] = []
@@ -77,6 +82,22 @@ export class TripSync {
     this.tripId = tripId
     this.userId = userId
     this.isInBackground = isInBackground
+    this.tabs = new TripTabs(tripId, userId, isInBackground, {
+      onElected: () => {
+        this.expectConnection()
+        void this.withCopy(async (local) => {
+          await this.refresh(local)
+          this.openSocket()
+        })
+      },
+      onDeposed: () => {
+        this.closeSocket()
+        this.expectConnection()
+      },
+      onMessage: (message) =>
+        void this.withCopy((local) => this.handleTab(readTabMessage(message), local)),
+      onMayBeBehind: () => void this.withCopy(async (local) => this.sayHello(local)),
+    })
   }
 
   readonly getState = (): TripState => this.state
@@ -86,13 +107,13 @@ export class TripSync {
     return () => this.listeners.delete(listener)
   }
 
-  /** Connect and stay connected. Returns a function that disconnects. */
+  /** Stay in step, through this tab or another one. Returns a function that stops it. */
   connect(): () => void {
     this.isStarted = true
     window.addEventListener('offline', this.onOffline)
     void this.enqueue(async () => {
       if (!this.local) await this.openCopy()
-      this.openSocket()
+      if (this.isStarted) this.tabs.join()
     })
     return () => this.disconnect()
   }
@@ -109,29 +130,27 @@ export class TripSync {
     this.showProgress()
     await this.enqueue(async () => {
       this.unsavedChanges -= 1
-      if (!this.local) return
-      const { replicaId } = this.local
-      const known = new Set(this.local.pending.map(({ id }) => idKey(id)))
+      const { local } = this
+      if (!local) return
+      const { replicaId, pending } = local
       try {
-        await this.local.change(make)
+        await local.change(make)
       } catch (error) {
         console.error('A change could not be saved', error)
-        this.closeSocket()
         await this.openCopy()
         this.update({ failedChange: 'unsaved' })
-        this.openSocket()
+        this.reopenSocket()
+        // The other tabs may still use a copy that was lost.
+        this.sayHello(this.local)
         return
       }
       isSaved = true
-      this.update({ trip: this.local.trip(), failedChange: null })
-      if (this.local.replicaId !== replicaId) {
-        this.closeSocket()
-        this.openSocket()
-        return
-      }
+      this.update({ trip: local.trip(), failedChange: null })
       // Also those of other tabs, because the server refuses anything that follows a gap.
-      const unsent = this.local.pending.filter(({ id }) => !known.has(idKey(id)))
-      if (this.isCaughtUp) this.send(unsent)
+      const unsent = without(local.pending, pending)
+      this.tell({ type: 'made', replicaId: local.replicaId, ops: unsent })
+      if (local.replicaId !== replicaId) this.reopenSocket()
+      else this.sendIfCaughtUp(unsent)
       this.showProgress()
     })
     return isSaved
@@ -145,6 +164,13 @@ export class TripSync {
     return this.queue
   }
 
+  /** Do something with the copy when it is its turn, unless this has stopped by then. */
+  private withCopy(task: (local: LocalTrip) => Promise<void>): Promise<void> {
+    return this.enqueue(async () => {
+      if (this.local && this.isStarted) await task(this.local)
+    })
+  }
+
   private async openCopy(): Promise<void> {
     this.local = null
     this.local = await LocalTrip.open(this.tripId, this.userId)
@@ -155,9 +181,21 @@ export class TripSync {
     })
   }
 
+  /**
+   * Take in what other tabs saved, and send what is new. If they replaced the replica, start with
+   * the new one.
+   */
+  private async refresh(local: LocalTrip): Promise<void> {
+    const { replicaId, pending } = local
+    await local.refresh()
+    this.update({ trip: local.trip() ?? this.state.trip })
+    if (local.replicaId !== replicaId) this.reopenSocket()
+    else this.sendIfCaughtUp(without(local.pending, pending))
+  }
+
   private openSocket(): void {
     const { local } = this
-    if (!local || !this.isStarted || this.socket) return
+    if (!local || !this.isStarted || !this.tabs.isElected || this.socket) return
     const socket = new WebSocket(`${location.origin.replace(/^http/, 'ws')}/api/sync`)
     this.socket = socket
     socket.addEventListener('open', () => {
@@ -184,6 +222,12 @@ export class TripSync {
     socket?.close()
   }
 
+  private reopenSocket(): void {
+    if (!this.tabs.isElected) return
+    this.closeSocket()
+    this.openSocket()
+  }
+
   private reconnect(): void {
     this.closeSocket()
     this.update({ connection: 'offline' })
@@ -198,6 +242,7 @@ export class TripSync {
   private disconnect(): void {
     this.isStarted = false
     window.removeEventListener('offline', this.onOffline)
+    this.tabs.leave()
     this.closeSocket()
   }
 
@@ -223,20 +268,20 @@ export class TripSync {
       case 'catchup': {
         const { socket } = this
         // An acknowledgement may have been lost with the last connection.
-        await local.acknowledge(message.versionVector)
+        await this.acknowledge(message.versionVector, local)
         // The connection may have been lost meanwhile. The next one gets a catch-up of its own.
         if (this.socket !== socket) break
         this.isCaughtUp = true
         this.send(local.pending)
         await Promise.all([
           this.setRole(message.role, local),
-          this.receive([...message.ops, ...this.early], local, message.snapshot),
+          this.receive({ snapshot: message.snapshot, ops: [...message.ops, ...this.early] }, local),
         ])
         this.early = []
         break
       }
       case 'ops':
-        if (this.isCaughtUp) await this.receive(message.ops, local)
+        if (this.isCaughtUp) await this.receive({ snapshot: null, ops: message.ops }, local)
         else this.early = [...this.early, ...message.ops]
         break
       case 'vector': {
@@ -251,8 +296,9 @@ export class TripSync {
         break
       case 'ack':
         // The server stores the operations of a replica in order, so the last one covers the rest.
-        await local.acknowledge(
+        await this.acknowledge(
           Object.fromEntries(message.opIds.map(({ replicaId, seq }) => [replicaId, seq])),
+          local,
         )
         break
       case 'error':
@@ -264,18 +310,100 @@ export class TripSync {
     this.showProgress()
   }
 
-  private showProgress(): void {
-    if (!this.isCaughtUp) return
-    const isDone = this.unsavedChanges === 0 && this.local?.pending.length === 0
-    this.update({ connection: isDone ? 'online' : 'syncing' })
+  private async handleTab(message: TabMessage, local: LocalTrip): Promise<void> {
+    switch (message.type) {
+      case 'hello':
+        await this.answerHello(message, local)
+        break
+      case 'made': {
+        const { pending } = local
+        if (message.replicaId !== local.replicaId || !local.addPending(message.ops)) {
+          await this.refresh(local)
+          break
+        }
+        this.update({ trip: local.trip() })
+        this.sendIfCaughtUp(without(local.pending, pending))
+        break
+      }
+      case 'received':
+        if (message.replicaId !== local.replicaId) await this.refresh(local)
+        if (message.replicaId !== local.replicaId) {
+          // It may include refused operations, from a tab that has not heard of that yet.
+          this.sayHello(local)
+          break
+        }
+        local.takeIn(message)
+        this.update({ trip: local.trip() ?? this.state.trip })
+        break
+      case 'acknowledged':
+        local.forgetPending(message.versionVector)
+        break
+      case 'connection': {
+        if (this.tabs.isElected) break
+        this.isCaughtUp = message.connection === 'online'
+        this.update({
+          connection: this.isCaughtUp ? this.progress() : message.connection,
+          role: message.role ?? this.state.role,
+        })
+        break
+      }
+      case 'replaced':
+        if (message.replicaId !== local.replicaId) await this.refresh(local)
+        if (message.isRefused) this.update({ trip: local.trip(), failedChange: 'refused' })
+        break
+      default:
+        message satisfies never
+    }
+    this.showProgress()
   }
 
-  private async receive(
-    operations: readonly Operation[],
+  private async answerHello(
+    { replicaId, versionVector }: Extract<TabMessage, { type: 'hello' }>,
     local: LocalTrip,
-    snapshot: Snapshot | null = null,
   ): Promise<void> {
-    const saving = local.receive(operations, snapshot)
+    if (replicaId !== local.replicaId) await this.refresh(local)
+    if (!this.tabs.isElected) return
+    if (replicaId !== local.replicaId) {
+      this.tell({ type: 'replaced', replicaId: local.replicaId, isRefused: false })
+    }
+    const missing = local.missingFrom(versionVector)
+    if (missing) this.tell({ type: 'received', replicaId: local.replicaId, ...missing })
+    this.tellConnection()
+  }
+
+  private sayHello(local: LocalTrip | null): void {
+    if (!local) return
+    const versionVector = local.versionVector()
+    this.tell({ type: 'hello', replicaId: local.replicaId, versionVector })
+  }
+
+  private tellConnection(): void {
+    const { connection, role } = this.state
+    this.tell({ type: 'connection', connection, role })
+  }
+
+  private tell(message: TabMessage): void {
+    this.tabs.post(writeTabMessage(message))
+  }
+
+  /** Until the tab that has the connection says how it is doing. */
+  private expectConnection(): void {
+    this.isCaughtUp = false
+    if (this.state.connection === 'online') this.update({ connection: 'syncing' })
+  }
+
+  private showProgress(): void {
+    if (this.isCaughtUp) this.update({ connection: this.progress() })
+  }
+
+  private progress(): ConnectionStatus {
+    const isDone = this.unsavedChanges === 0 && this.local?.pending.length === 0
+    return isDone ? 'online' : 'syncing'
+  }
+
+  private async receive(received: Received, local: LocalTrip): Promise<void> {
+    if (!received.snapshot && received.ops.length === 0) return
+    const saving = local.receive(received)
     this.update({ trip: local.trip() })
     try {
       await saving
@@ -283,6 +411,12 @@ export class TripSync {
       // They are shown, and will be missing from the copy until the next catch-up.
       console.error('Operations from the server could not be saved', error)
     }
+    this.tell({ type: 'received', replicaId: local.replicaId, ...received })
+  }
+
+  private async acknowledge(stored: VersionVector, local: LocalTrip): Promise<void> {
+    await local.acknowledge(stored)
+    this.tell({ type: 'acknowledged', versionVector: stored })
   }
 
   private async setRole(role: Role, local: LocalTrip): Promise<void> {
@@ -317,6 +451,7 @@ export class TripSync {
         // Drop what the server did not accept (ADR 0004).
         this.closeSocket()
         await local.startAgain()
+        this.tell({ type: 'replaced', replicaId: local.replicaId, isRefused: true })
         this.update({ connection: 'syncing', trip: local.trip(), failedChange: 'refused' })
         this.openSocket()
         break
@@ -326,14 +461,27 @@ export class TripSync {
     }
   }
 
+  private sendIfCaughtUp(operations: readonly Operation[]): void {
+    if (this.isCaughtUp) this.send(operations)
+  }
+
   private send(operations: readonly Operation[]): void {
     for (const batch of inBatches(operations)) this.socket?.send(opsMessage(batch))
   }
 
   private update(change: Partial<TripState>): void {
+    const { connection, role } = this.state
     this.state = { ...this.state, ...change }
     for (const listener of this.listeners) listener()
+    const isNews = connection !== this.state.connection || role !== this.state.role
+    if (isNews && this.tabs.isElected) this.tellConnection()
   }
+}
+
+/** Those that are only in the first list. */
+function without(operations: readonly Operation[], others: readonly Operation[]): Operation[] {
+  const known = new Set(others.map(({ id }) => idKey(id)))
+  return operations.filter(({ id }) => !known.has(idKey(id)))
 }
 
 /** In the same order, and each with operations of one replica only, as the server wants them. */

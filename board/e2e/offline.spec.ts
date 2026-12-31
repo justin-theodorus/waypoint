@@ -1,5 +1,4 @@
-import { type Browser, chromium } from '@playwright/test'
-import type { RunningServer } from './server.ts'
+import { chromium } from '@playwright/test'
 import { replicaOf, SyncLink } from './sync-link.ts'
 import { expect, test } from './test.ts'
 import {
@@ -10,10 +9,12 @@ import {
   day,
   deleteDay,
   handle,
+  holdStorage,
   moveStop,
   newEmail,
   openBrowser,
   openSharedTrip,
+  releaseStorage,
   signIn,
   stopsOn,
 } from './trips.ts'
@@ -269,81 +270,6 @@ test('a change to the days is not lost without a word when the storage was lost'
   await expect(day(ada, 3)).toBeVisible()
 })
 
-/** Two tabs of one browser on the same trip. Offline, neither shows what the other changes. */
-async function openTwoTabs(browser: Browser, server: RunningServer, dayCount?: number) {
-  const first = await openBrowser(browser, server, newEmail())
-  const tripId = await createTrip(first, 'Lisbon', dayCount)
-  const link = await SyncLink.of(first.context())
-  const second = await first.context().newPage()
-  for (const page of [first, second]) {
-    await page.goto(`/trips/${tripId}`)
-    await expect(connection(page)).toHaveText('Online')
-  }
-  return { first, second, link }
-}
-
-test('tabs that are both offline never use the same sequence number', async ({
-  browser,
-  server,
-}) => {
-  const { first, second, link } = await openTwoTabs(browser, server)
-
-  await link.cut()
-  await Promise.all([addStop(first, 1, 'First tab'), addStop(second, 2, 'Second tab')])
-  await expect(stopsOn(first, 1)).toHaveText(['First tab'])
-  await expect(stopsOn(second, 2)).toHaveText(['Second tab'])
-  await addStop(first, 3, 'First tab again')
-  await expect(stopsOn(first, 3)).toHaveCount(1)
-  link.restore()
-
-  for (const page of [first, second]) {
-    await expect(day(page, 1)).toContainText('First tab')
-    await expect(day(page, 2)).toContainText('Second tab')
-    await expect(day(page, 3)).toContainText('First tab again')
-    await expect(connection(page)).toHaveText('Online')
-  }
-  expect(new Set(link.sent()).size).toBe(6)
-})
-
-test('a day that was already deleted is not deleted again, so there is nothing to undo', async ({
-  browser,
-  server,
-}) => {
-  const { first, second, link } = await openTwoTabs(browser, server)
-  await link.cut()
-  await deleteDay(first, 1)
-  await expect(first.getByRole('button', { name: 'Undo' })).toBeVisible()
-
-  await deleteDay(second, 1)
-
-  // The menu hides the days while it closes.
-  await expect(day(second, 2)).toBeVisible()
-  await expect(day(second, 3)).toHaveCount(0)
-  await addStop(second, 1, 'Belém')
-  await expect(stopsOn(second, 1)).toHaveText(['Belém'])
-  await expect(second.getByRole('button', { name: 'Undo' })).toHaveCount(0)
-})
-
-test('Undo stays when the days that were added meanwhile leave no room', async ({
-  browser,
-  server,
-}) => {
-  const { first, second, link } = await openTwoTabs(browser, server, 59)
-  await link.cut()
-  await deleteDay(first, 59)
-  await expect(day(first, 59)).toHaveCount(0)
-  await second.getByRole('button', { name: 'Add a day' }).click()
-  await expect(day(second, 59)).toContainText('Jun 28')
-  await second.getByRole('button', { name: 'Add a day' }).click()
-  await expect(day(second, 60)).toBeVisible()
-
-  const undo = first.getByRole('button', { name: 'Undo' })
-  await undo.click()
-
-  await expect(day(first, 60)).toBeVisible()
-  await expect(undo).toBeDisabled()
-})
-
 test('an open trip carries on after its replica was retired', async ({ browser, server }) => {
   const ada = await openBrowser(browser, server, newEmail())
   const tripId = await createTrip(ada)
@@ -451,21 +377,6 @@ test('a browser with an earlier version of the database keeps working', async ({
   await expect(connection(ada)).toHaveText('Online')
 })
 
-// Text, because these tests are not compiled for a browser.
-const HOLD_STORAGE = `new Promise((resolve) => {
-  const opening = indexedDB.open('waypoint')
-  opening.onsuccess = () => {
-    const transaction = opening.result.transaction('pending', 'readwrite')
-    transaction.oncomplete = () => opening.result.close()
-    window.isHeld = true
-    const keepBusy = () => {
-      if (window.isHeld) transaction.objectStore('pending').count().onsuccess = keepBusy
-    }
-    keepBusy()
-    resolve()
-  }
-})`
-
 test('changes made while an earlier one is being saved end up in the right order', async ({
   browser,
   server,
@@ -474,12 +385,12 @@ test('changes made while an earlier one is being saved end up in the right order
   for (const name of ['First', 'Second']) await addStop(ada, 1, name)
   await expect(stopsOn(grace, 1)).toHaveText(['First', 'Second'])
 
-  await ada.evaluate(HOLD_STORAGE)
+  await holdStorage(ada)
   await moveStop(ada, 'First', 'ArrowDown')
   await addStop(ada, 1, 'Third')
   await addStop(ada, 1, 'Fourth')
   await moveStop(ada, 'Second', 'ArrowRight')
-  await ada.evaluate('window.isHeld = false')
+  await releaseStorage(ada)
 
   for (const page of [ada, grace]) {
     await expect(stopsOn(page, 1)).toHaveText(['First', 'Third', 'Fourth'])
@@ -488,10 +399,10 @@ test('changes made while an earlier one is being saved end up in the right order
   await expect(handle(ada, 'Second')).toBeFocused()
 
   // Not when the focus is somewhere else by the time that a move is saved.
-  await ada.evaluate(HOLD_STORAGE)
+  await holdStorage(ada)
   await moveStop(ada, 'Second', 'ArrowRight')
   await ada.getByLabel('New stop on day 1').focus()
-  await ada.evaluate('window.isHeld = false')
+  await releaseStorage(ada)
   await expect(stopsOn(ada, 3)).toHaveText(['Second'])
   await expect(ada.getByLabel('New stop on day 1')).toBeFocused()
 })
@@ -511,7 +422,7 @@ test('a connection lost in the middle of a catch-up shows as offline', async ({
   await link.cut()
   await expect(connection(ada)).toHaveText('Offline')
 
-  await ada.evaluate(HOLD_STORAGE)
+  await holdStorage(ada)
   link.clear()
   link.losesAcks = false
   link.restore()
@@ -520,7 +431,7 @@ test('a connection lost in the middle of a catch-up shows as offline', async ({
   await ada.waitForTimeout(200)
   await link.cut()
   await expect(connection(ada)).toHaveText('Offline')
-  await ada.evaluate('window.isHeld = false')
+  await releaseStorage(ada)
   await ada.waitForTimeout(200)
 
   // Not retried, because the next attempt to connect would hide a mistake.

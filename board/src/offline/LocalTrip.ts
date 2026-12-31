@@ -14,12 +14,20 @@ import { type OperationKey, transact, type Transaction } from '@/offline/databas
 const REPLICA_ID_BYTES = 16
 const CURRENT = 'current'
 
-type VersionVector = Readonly<Record<string, number>>
+export type VersionVector = Readonly<Record<string, number>>
 
 interface Loaded {
   readonly replicaId: string
   readonly replica: Replica
+  /** What the replica started from, if anything. */
+  readonly snapshot: Snapshot | null
   readonly pending: readonly Operation[]
+}
+
+/** Operations, after the snapshot if there is one. */
+export interface Received {
+  readonly snapshot: Snapshot | null
+  readonly ops: readonly Operation[]
 }
 
 /**
@@ -72,6 +80,15 @@ export class LocalTrip {
     return this.loaded.replica.versionVector()
   }
 
+  /** What a tab with this version vector does not have, or null if it has everything. */
+  missingFrom(vector: VersionVector): Received | null {
+    const { replica, snapshot } = this.loaded
+    if (covers(vector, replica.versionVector())) return null
+    return snapshot && !covers(vector, snapshot.versionVector)
+      ? { snapshot, ops: replica.missingFrom(snapshot.versionVector) }
+      : { snapshot: null, ops: replica.missingFrom(vector) }
+  }
+
   /**
    * Make a change and save it, or throw and save nothing of it.
    *
@@ -80,7 +97,11 @@ export class LocalTrip {
    */
   async change(make: (replica: Replica, nowMs: number) => void): Promise<void> {
     this.loaded = await transact('strict', async (transaction) => {
-      const { replicaId, replica, pending } = await this.readOtherTabs(transaction)
+      const current = await this.readOtherTabs(transaction)
+      const { replica } = current
+      if ((await this.countUnseen(transaction, current)) > 0) {
+        throw new Error('an earlier change waits for a missing operation')
+      }
       const before = replica.versionVector()
       // Without this, a change to something that is not there could look like it was made.
       if (Object.keys(before).length === 0) throw new Error('the copy of the trip was lost')
@@ -97,24 +118,57 @@ export class LocalTrip {
           ]
         }),
       )
-      return { replicaId, replica, pending: [...pending, ...made] }
+      return { ...current, pending: [...current.pending, ...made] }
+    })
+  }
+
+  /** Take in what other tabs saved, also if this one was never told. */
+  async refresh(): Promise<void> {
+    this.loaded = await transact('relaxed', async (transaction) => {
+      if (!(await this.isCurrent(transaction))) return load(transaction, this.tripId, this.userId)
+      const saved = keysUnder([this.userId, this.tripId])
+      const keys = await transaction.objectStore('operations').getAllKeys(saved)
+      const vector = this.versionVector()
+      if (keys.some(([, , replicaId, seq]) => seq > (vector[replicaId] ?? 0))) {
+        return this.readAll(transaction)
+      }
+      const pending = await readPending(transaction, this.tripId, this.userId)
+      return { ...this.loaded, pending }
     })
   }
 
   /**
-   * Take in operations from the server, after the snapshot if it sent one. They are here at once,
-   * also if saving them fails.
+   * Take in pending operations that another tab has made and saved.
+   *
+   * Returns false if earlier ones are missing here. Refresh then.
    */
-  async receive(operations: readonly Operation[], snapshot: Snapshot | null = null): Promise<void> {
+  addPending(operations: readonly Operation[]): boolean {
+    const before = this.versionVector()
+    const unseen = operations.filter(({ id }) => id.seq > (before[id.replicaId] ?? 0))
+    this.loaded.replica.receive(unseen)
+    const after = this.versionVector()
+    if (unseen.some(({ id }) => id.seq > (after[id.replicaId] ?? 0))) return false
+    this.loaded = { ...this.loaded, pending: [...this.pending, ...unseen] }
+    return true
+  }
+
+  /** Take in what the server sent, without saving it. */
+  takeIn({ snapshot, ops }: Received): void {
     if (snapshot) this.loaded = startFrom(snapshot, this.loaded, this.userId)
-    this.loaded.replica.receive(operations)
+    this.loaded.replica.receive(ops)
+  }
+
+  /** Take in what the server sent and save it. It is here at once, also if saving it fails. */
+  async receive(received: Received): Promise<void> {
+    this.takeIn(received)
+    const { snapshot, ops } = received
     await transact('relaxed', async (transaction) => {
       // Another tab may have emptied the saved copy, and these alone are not the whole trip.
       if (!(await this.isCurrent(transaction))) return
       if (snapshot) await this.saveSnapshot(transaction, snapshot)
       const store = transaction.objectStore('operations')
       await Promise.all(
-        operations.map((operation) => store.put(operationToJson(operation), this.keyOf(operation))),
+        ops.map((operation) => store.put(operationToJson(operation), this.keyOf(operation))),
       )
     })
   }
@@ -128,8 +182,8 @@ export class LocalTrip {
 
   /** Note what the server has stored, as the last sequence number of each replica. */
   async acknowledge(stored: VersionVector): Promise<void> {
-    const isStored = ({ id }: Operation) => id.seq <= (stored[id.replicaId] ?? 0)
-    const replicaIds = new Set(this.pending.filter(isStored).map(({ id }) => id.replicaId))
+    const acknowledged = this.pending.filter((operation) => isStored(operation, stored))
+    const replicaIds = new Set(acknowledged.map(({ id }) => id.replicaId))
     if (replicaIds.size === 0) return
     await transact('relaxed', async (transaction) => {
       const store = transaction.objectStore('pending')
@@ -137,7 +191,12 @@ export class LocalTrip {
         [...replicaIds].map((id) => store.delete(this.keysOf(id, 1, stored[id] ?? 0))),
       )
     })
-    const pending = this.pending.filter((operation) => !isStored(operation))
+    this.forgetPending(stored)
+  }
+
+  /** The same as acknowledge, after another tab has saved it. */
+  forgetPending(stored: VersionVector): void {
+    const pending = this.pending.filter((operation) => !isStored(operation, stored))
     this.loaded = { ...this.loaded, pending }
   }
 
@@ -172,22 +231,25 @@ export class LocalTrip {
   /** What is here and in other tabs, so that the next sequence number is not used yet. */
   private async readOtherTabs(transaction: Transaction): Promise<Loaded> {
     if (!(await this.isCurrent(transaction))) return load(transaction, this.tripId, this.userId)
-    const { replicaId, replica } = this.loaded
-    const lastSeq = () => replica.versionVector()[replicaId] ?? 0
-    const unseen = this.keysOf(replicaId, lastSeq() + 1, Number.MAX_SAFE_INTEGER)
-    const store = transaction.objectStore('operations')
-    const unseenCount = await store.count(unseen)
-    if (unseenCount === 0) return this.loaded
-
+    if ((await this.countUnseen(transaction, this.loaded)) === 0) return this.loaded
     // All of them, because those operations may depend on others that are only in the other tab.
-    const newSeq = lastSeq() + unseenCount
+    return this.readAll(transaction)
+  }
+
+  /** What is here, with everything that is saved. */
+  private async readAll(transaction: Transaction): Promise<Loaded> {
     const snapshot = await readSnapshot(transaction, this.tripId, this.userId)
     const loaded = snapshot ? startFrom(snapshot, this.loaded, this.userId) : this.loaded
+    const store = transaction.objectStore('operations')
     loaded.replica.receive(await readOperations(store, this.tripId, this.userId))
-    if (loaded.replica.versionVector()[replicaId] !== newSeq) {
-      throw new Error('an earlier change waits for a missing operation')
-    }
     return { ...loaded, pending: await readPending(transaction, this.tripId, this.userId) }
+  }
+
+  /** How many saved operations of this replica do not show here. */
+  private countUnseen(transaction: Transaction, { replicaId, replica }: Loaded): Promise<number> {
+    const lastSeq = replica.versionVector()[replicaId] ?? 0
+    const unseen = this.keysOf(replicaId, lastSeq + 1, Number.MAX_SAFE_INTEGER)
+    return transaction.objectStore('operations').count(unseen)
   }
 
   /** Operations that it covers stay, because other tabs find the last sequence number in them. */
@@ -230,7 +292,7 @@ async function load(transaction: Transaction, tripId: string, userId: string): P
   const snapshot = await readSnapshot(transaction, tripId, userId)
   const replica = new Replica(replicaId, userId, snapshot ?? undefined)
   replica.receive(await readOperations(transaction.objectStore('operations'), tripId, userId))
-  return { replicaId, replica, pending: await readPending(transaction, tripId, userId) }
+  return { replicaId, replica, snapshot, pending: await readPending(transaction, tripId, userId) }
 }
 
 /** The same replica with a snapshot, and with everything it already had. */
@@ -241,8 +303,10 @@ function startFrom(snapshot: Snapshot, loaded: Loaded, userId: string): Loaded {
   started.receive(replica.missingFrom(snapshot.versionVector))
   // Also those that were held until now.
   started.receive(pending)
-  return { replicaId, replica: started, pending }
+  return { replicaId, replica: started, snapshot, pending }
 }
+
+const isStored = ({ id }: Operation, stored: VersionVector) => id.seq <= (stored[id.replicaId] ?? 0)
 
 function covers(vector: VersionVector, other: VersionVector): boolean {
   return Object.entries(other).every(([replicaId, seq]) => seq <= (vector[replicaId] ?? 0))

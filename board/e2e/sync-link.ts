@@ -67,10 +67,17 @@ export class SyncLink {
       .flatMap(({ message }) => message.ops ?? [])
   }
 
+  /** How many connections are open now. */
+  openCount = () => this.open.length
+
   private connect(socket: WebSocketRoute): Promise<void> | void {
     if (this.isCut) return socket.close()
     const upstream = socket.connectToServer()
     this.open.push(socket)
+    socket.onClose(() => {
+      this.open = this.open.filter((each) => each !== socket)
+      void upstream.close()
+    })
     socket.onMessage((data) => {
       this.messages.push({ from: 'board', message: JSON.parse(data.toString()) as Message })
       upstream.send(data)
