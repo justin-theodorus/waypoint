@@ -77,3 +77,66 @@ export async function changeSavedCopy(
     .map((made: Operation) => [[userId, tripId, id, made.id.seq], operationToJson(made)])
   await page.evaluate(SAVE_PENDING.replace('ENTRIES', () => JSON.stringify(entries)))
 }
+
+const SAVE_NO_TRIPS = `new Promise((resolve, reject) => {
+  const opening = indexedDB.open('waypoint')
+  opening.onerror = () => reject(opening.error)
+  opening.onsuccess = () => {
+    const writing = opening.result.transaction(['user', 'trips'], 'readwrite')
+    const user = writing.objectStore('user').get('current')
+    user.onsuccess = () => writing.objectStore('trips').put([], user.result.id)
+    writing.onerror = () => reject(writing.error)
+    writing.oncomplete = () => {
+      opening.result.close()
+      resolve()
+    }
+  }
+})`
+
+/** Have this browser remember an empty list of trips, although it has copies of some. */
+export const saveEmptyList = (page: Page) => page.evaluate(SAVE_NO_TRIPS)
+
+const STORES_SINCE = { 3: ['snapshots'], 4: ['snapshots', 'user', 'trips'] }
+
+const GO_BACK = `new Promise((resolve, reject) => {
+  const names = ['replica', 'operations', 'pending', 'roles', ...LATER]
+  const opening = indexedDB.open('waypoint')
+  opening.onerror = () => reject(opening.error)
+  opening.onsuccess = () => {
+    const reading = opening.result.transaction(names)
+    const saved = names.map((name) => ({
+      name,
+      keys: reading.objectStore(name).getAllKeys(),
+      values: reading.objectStore(name).getAll(),
+    }))
+    reading.oncomplete = () => {
+      opening.result.close()
+      const deleting = indexedDB.deleteDatabase('waypoint')
+      deleting.onerror = deleting.onblocked = () => reject(new Error('it is still in use'))
+      deleting.onsuccess = () => write(saved)
+    }
+  }
+  function write(saved) {
+    const creating = indexedDB.open('waypoint', VERSION)
+    creating.onerror = () => reject(creating.error)
+    creating.onupgradeneeded = () => {
+      for (const { name, keys, values } of saved) {
+        const store = creating.result.createObjectStore(name)
+        keys.result.forEach((key, index) => store.put(values.result[index], key))
+      }
+    }
+    creating.onsuccess = () => {
+      creating.result.close()
+      resolve()
+    }
+  }
+})`
+
+/** Save the same as an earlier version of the app did. No page may use the database now. */
+export const goBackToVersion = (page: Page, version: 3 | 4) =>
+  page.evaluate(
+    GO_BACK.replace('LATER', JSON.stringify(STORES_SINCE[version])).replace(
+      'VERSION',
+      String(version),
+    ),
+  )

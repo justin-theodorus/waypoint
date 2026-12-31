@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises'
 import type { Browser, Page } from '@playwright/test'
-import { changeSavedCopy, countSaved } from './saved-copy.ts'
+import { changeSavedCopy, countSaved, goBackToVersion, saveEmptyList } from './saved-copy.ts'
 import type { RunningServer } from './server.ts'
 import { replicaOf, SyncLink } from './sync-link.ts'
 import { expect, test } from './test.ts'
@@ -18,6 +18,8 @@ import {
   openBrowser,
   openStop,
   save,
+  savedTripCount,
+  signIn,
   stopsInIdeas,
   stopsOn,
 } from './trips.ts'
@@ -256,13 +258,111 @@ test('a member who is removed while online loses the copy at once', async ({ bro
   await expect(stopsOn(ada, 1)).toHaveText(['Alfama'])
   await expect(connection(grace)).toHaveText('Online')
 
+  await grace.route('**/api/trips', (route) => route.abort())
   await removeMember(ada, tripId, email)
 
   await expect(alert(grace, NO_ACCESS)).toBeVisible()
   await expect(day(grace, 1)).toHaveCount(0)
   await expect(notAccepted(grace)).toHaveCount(0)
   expect(await countSaved(grace, tripId)).toBe(0)
+  // It is off the saved list too, although the server has not given a new one.
+  await grace.getByRole('link', { name: 'Your trips' }).click()
+  await expect(grace.getByText('You have no trips yet')).toBeVisible()
+  await grace.reload()
+  await expect(grace.getByText('You have no trips yet')).toBeVisible()
+  expect(await countSaved(grace, tripId)).toBe(0)
 })
+
+test('copies stay unless the server says now that this user has no access', async ({
+  browser,
+  server,
+}) => {
+  const { ada, grace, email, tripId, link } = await openWithEditor(browser, server)
+  const otherId = await createTrip(ada, 'Porto')
+  await server.addMember(otherId, email, 'editor')
+  await grace.goto('/')
+  await expect.poll(() => savedTripCount(grace)).toBe(2)
+  await expect(grace.getByRole('link', { name: 'Porto' })).toBeVisible()
+  const saved = [await countSaved(grace, tripId), await countSaved(grace, otherId)]
+  const expectAllSaved = async () =>
+    expect([await countSaved(grace, tripId), await countSaved(grace, otherId)]).toEqual(saved)
+
+  // The list is the saved one, because the request for a new one fails.
+  await saveEmptyList(grace)
+  await grace.route('**/api/trips', (route) => route.abort())
+  link.clear()
+  await grace.reload()
+  await expect(grace.getByText('as this browser last saw them')).toBeVisible()
+  await expect(grace.getByText('You have no trips yet')).toBeVisible()
+  await grace.waitForTimeout(500)
+  expect(link.helloCount()).toBe(0)
+  await expectAllSaved()
+
+  // The session has expired, and meanwhile Grace was removed from one trip.
+  await grace.unroute('**/api/trips')
+  await removeMember(ada, tripId, email)
+  await grace.context().clearCookies()
+  await grace.reload()
+  await expect(alert(grace, 'Your sign-in has expired')).toBeVisible()
+  for (const each of [tripId, otherId]) {
+    await grace.goto(`/trips/${each}`)
+    await expect(connection(grace)).toHaveText('Offline')
+    await expect(day(grace, 1)).toBeVisible()
+  }
+  await expectAllSaved()
+
+  // Someone else signs in, who has no trips.
+  const veraEmail = newEmail()
+  await signIn(grace.context(), server, await server.createUser(veraEmail))
+  await grace.goto('/')
+  await expect(grace.getByText(`Signed in as ${veraEmail}`)).toBeVisible()
+  await expect(grace.getByText('You have no trips yet')).toBeVisible()
+  await grace.waitForTimeout(500)
+  await expectAllSaved()
+
+  // Now it is Grace again.
+  await signIn(grace.context(), server, await server.createUser(email))
+  await grace.goto('/')
+  await expect(grace.getByRole('link', { name: 'Porto' })).toBeVisible()
+  await expect(grace.getByRole('link', { name: 'Lisbon' })).toHaveCount(0)
+  await expect.poll(() => countSaved(grace, tripId)).toBe(0)
+  expect(await countSaved(grace, otherId)).toBeGreaterThan(0)
+})
+
+for (const version of [3, 4] as const) {
+  test(`version ${version} of the database is upgraded with everything in it`, async ({
+    browser,
+    server,
+  }) => {
+    const { ada, grace, tripId, link } = await openWithEditor(browser, server)
+    await addStop(grace, 1, 'Alfama')
+    await expect(stopsOn(ada, 1)).toHaveText(['Alfama'])
+    await expect(connection(grace)).toHaveText('Online')
+    await link.cut()
+    await addStop(grace, 1, 'Sintra')
+    await expect(stopsOn(grace, 1)).toHaveText(['Alfama', 'Sintra'])
+    const replica = replicaOf(link.sent()[0])
+    const saved = await countSaved(grace, tripId)
+    link.clear()
+    // A page of the same site that does not open the database.
+    await grace.goto('/api/me')
+    await goBackToVersion(grace, version)
+
+    await grace.route('**/api/trips', (route) => route.abort())
+    await grace.goto(`/trips/${tripId}`)
+    await expect(stopsOn(grace, 1)).toHaveText(['Alfama', 'Sintra'])
+    expect(await countSaved(grace, tripId)).toBe(saved)
+    if (version === 4) {
+      await grace.getByRole('link', { name: 'Your trips' }).click()
+      await grace.getByRole('link', { name: 'Lisbon' }).click()
+    }
+    link.restore()
+
+    await expect(connection(grace)).toHaveText('Online')
+    await expect(stopsOn(ada, 1)).toHaveText(['Alfama', 'Sintra'])
+    expect(replicaOf(link.sent()[0])).toBe(replica)
+  })
+}
 
 test('losing one trip does not stop another one from being saved', async ({ browser, server }) => {
   const { ada, grace, email, tripId, link } = await openWithEditor(browser, server)

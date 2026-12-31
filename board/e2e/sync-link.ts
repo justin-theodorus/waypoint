@@ -53,6 +53,7 @@ export class SyncLink {
   received = () => this.operations('server').map(({ id }) => asText(id))
   /** The IDs of the operations that the board sent, as text. */
   sent = () => this.operations('board').map(({ id }) => asText(id))
+  helloCount = () => this.messages.filter(({ message }) => message.type === 'hello').length
   catchUpCount = () => this.messages.filter(({ message }) => message.type === 'catchup').length
   /** What the board said each time it connected, whether it had been connected before. */
   reconnects = () =>
