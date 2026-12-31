@@ -51,6 +51,11 @@ export class SyncLink {
 
   async cut(): Promise<void> {
     this.isCut = true
+    await this.drop()
+  }
+
+  /** Close the connections that are open, but let new ones through. */
+  async drop(): Promise<void> {
     const sockets = this.open
     this.open = []
     await Promise.all(sockets.map((socket) => socket.close()))

@@ -1,5 +1,5 @@
-import type { Page } from '@playwright/test'
-import { startServer } from './server.ts'
+import type { Browser, Page } from '@playwright/test'
+import { type RunningServer, startServer } from './server.ts'
 import { SyncLink } from './sync-link.ts'
 import { expect, test } from './test.ts'
 import { connection, createTrip, newEmail, openBrowser } from './trips.ts'
@@ -12,35 +12,35 @@ test('the board waits longer after each failed attempt, until the network is bac
   browser,
   server,
 }) => {
-  const ada = await openBrowser(browser, server, newEmail())
-  const link = await SyncLink.of(ada.context())
-  // Every wait is as long as it can be.
-  await ada.addInitScript(() => (Math.random = () => 0.999_999))
-  await ada.clock.install()
-  await ada.goto(`/trips/${await createTrip(ada)}`)
-  await expect(connection(ada)).toHaveText('Online')
-  await ada.clock.pauseAt(Date.now() + 60_000)
+  const { page, link } = await openWithStoppedClock(browser, server)
 
   await link.cut()
-  await expect(connection(ada)).toHaveText('Offline')
+  await expect(connection(page)).toHaveText('Offline')
   const waits: number[] = []
-  let waited = 0
-  while (waits.length < 6) {
-    const { attempts } = link
-    await ada.clock.runFor(1_000)
-    waited += 1
-    // Time for the attempt to reach the link and fail.
-    await ada.waitForTimeout(20)
-    if (link.attempts > attempts) {
-      waits.push(waited)
-      waited = 0
-    }
-  }
+  while (waits.length < 6) waits.push(await secondsUntilAttempt(page, link))
   expect(waits).toEqual([2, 4, 8, 16, 30, 30])
 
   // The clock stands still, so no wait is over.
   link.restore()
-  await expect(connection(ada)).toHaveText('Online')
+  await expect(connection(page)).toHaveText('Online')
+})
+
+test('the board also waits longer when its connections do not last', async ({
+  browser,
+  server,
+}) => {
+  const { page, link } = await openWithStoppedClock(browser, server)
+
+  const waits: number[] = []
+  for (const lastedMs of [60_000, 1_000, 1_000, 60_000]) {
+    await page.clock.runFor(lastedMs)
+    await link.drop()
+    await expect(connection(page)).toHaveText('Offline')
+    waits.push(await secondsUntilAttempt(page, link))
+    await expect(connection(page)).toHaveText('Online')
+  }
+
+  expect(waits).toEqual([2, 4, 8, 2])
 })
 
 test('the boards of a restarted server come back one by one', async ({ browser, server }) => {
@@ -100,4 +100,29 @@ async function expectAllOnline(page: Page, count: number): Promise<void> {
     const status = board.getByRole('status', { name: 'Connection' })
     await expect(status).toHaveText('Online', { timeout: RECONNECT_TIMEOUT_MS })
   }
+}
+
+/** A board that is online, whose waits are as long as they can be and pass only in tests. */
+async function openWithStoppedClock(browser: Browser, server: RunningServer) {
+  const page = await openBrowser(browser, server, newEmail())
+  const link = await SyncLink.of(page.context())
+  await page.addInitScript(() => (Math.random = () => 0.999_999))
+  await page.clock.install()
+  await page.goto(`/trips/${await createTrip(page)}`)
+  await expect(connection(page)).toHaveText('Online')
+  await page.clock.pauseAt(Date.now() + 60_000)
+  return { page, link }
+}
+
+/** Let time pass until the board tries to connect, and return how much it was. */
+async function secondsUntilAttempt(page: Page, link: SyncLink): Promise<number> {
+  const { attempts } = link
+  let seconds = 0
+  while (link.attempts === attempts) {
+    await page.clock.runFor(1_000)
+    seconds += 1
+    // Time for an attempt to reach the link, and to fail there.
+    await page.waitForTimeout(20)
+  }
+  return seconds
 }
