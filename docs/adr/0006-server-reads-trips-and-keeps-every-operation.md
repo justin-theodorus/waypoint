@@ -5,3 +5,5 @@ The server runs the Python CRDT core to build snapshots, though it never picks t
 ## Consequences
 
 End-to-end encryption is ruled out, since the server must read trip contents. Storage per trip only grows, so its size is measured and reported.
+
+The list of trips is read the same way, with the core, so the server has no second copy of a trip's name or dates that could differ.

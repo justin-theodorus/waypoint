@@ -2,7 +2,7 @@
 
 Waypoint is a shared trip board that a group edits together, online or offline. Everyone's changes merge when they reconnect, with no conflict dialogs. Underneath is a custom CRDT with a Python reference and a TypeScript port.
 
-It is at an early stage: you can sign in and create trips, but not plan them yet. The Python and TypeScript cores merge changes to a trip, its days, stops, votes, travellers and expenses, and can save it as a snapshot, but the server and the board do not use them yet.
+It is at an early stage: you can sign in, create a trip and add stops to its days, live with others. The Python and TypeScript cores also merge votes, moves, deletions, travellers, expenses and changes to days and trip details, and can save a trip as a snapshot, but the board does not offer those yet. It also needs a connection: changes that have not reached the server are lost when you close the page.
 
 [CONTEXT.md](CONTEXT.md) defines the words used here, and [docs/adr](docs/adr) records the technical decisions and their reasons.
 
@@ -69,6 +69,14 @@ uv run uvicorn --factory waypoint_server.app:create_app --reload
 In another terminal, start the board with `pnpm --filter @waypoint/board dev` and open the address it prints. It expects the server at `http://127.0.0.1:8000`, or at `WAYPOINT_SERVER_URL`.
 
 To sign in, enter an email such as `ada@example.com`. The code appears in the server's log. To skip the code, create test users with `uv run waypoint-server create-user ada@example.com`, which prints the value of their `waypoint_session` cookie.
+
+To edit a trip with someone else, open it and take its ID from the end of the address. Then add them, and open the same address in another browser where they are signed in:
+
+```sh
+uv run waypoint-server add-member <trip ID> grace@example.com
+```
+
+With `--role viewer` they can follow the trip but not change it.
 
 `docker compose down --volumes` removes Postgres and Redis with their data. If port 5432 or 6379 is taken, set `WAYPOINT_POSTGRES_PORT` or `WAYPOINT_REDIS_PORT`.
 
