@@ -15,8 +15,23 @@ export interface RunningServer {
   /** Create a user without a code, and return the value of their session cookie. */
   createUser(email: string): Promise<string>
   addMember(tripId: string, email: string, role: 'editor' | 'viewer'): Promise<void>
+  /** Make a trip look as if it had been created earlier. */
+  backdateTrip(tripId: string, byMs: number): Promise<void>
   stop(): Promise<void>
 }
+
+const BACKDATE = `
+import os, sys, psycopg
+with psycopg.connect(os.environ["WAYPOINT_DATABASE_URL"]) as database:
+    database.execute(
+        """
+        UPDATE operations SET operation = jsonb_set(operation, '{timestamp,wall_ms}',
+            to_jsonb((operation #>> '{timestamp,wall_ms}')::bigint - %s::bigint))
+        WHERE trip_id = %s
+        """,
+        [sys.argv[2], sys.argv[1]],
+    )
+`
 
 /** Start a real server on the database in WAYPOINT_DATABASE_URL, and serve the built board. */
 export async function startServer(): Promise<RunningServer> {
@@ -50,6 +65,9 @@ export async function startServer(): Promise<RunningServer> {
       addMember: async (tripId, email, role) => {
         await runCommand('add-member', tripId, email, '--role', role)
       },
+      backdateTrip: async (tripId, byMs) => {
+        await finish('python', '-c', BACKDATE, tripId, String(byMs))
+      },
       stop: async () => {
         await board.close()
         await stopServer()
@@ -67,10 +85,12 @@ interface Running {
 }
 
 /** Run the waypoint-server command line to its end, and return what it printed. */
-async function runCommand(...args: string[]): Promise<string> {
-  const running = run('waypoint-server', ...args)
+const runCommand = (...args: string[]) => finish('waypoint-server', ...args)
+
+async function finish(...command: string[]): Promise<string> {
+  const running = run(...command)
   const [status] = await once(running.process, 'close')
-  if (status !== 0) throw new Error(`${args[0]} failed:\n${running.log()}`)
+  if (status !== 0) throw new Error(`${command.join(' ')} failed:\n${running.log()}`)
   return running.log()
 }
 

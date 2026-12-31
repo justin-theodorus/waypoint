@@ -2,6 +2,7 @@ import type { BrowserContext, WebSocketRoute } from '@playwright/test'
 
 interface OperationJson {
   id: { replica_id: string; seq: number }
+  timestamp: { wall_ms: number }
 }
 
 interface Message {
@@ -41,20 +42,22 @@ export class SyncLink {
   }
 
   /** The IDs of the operations that arrived, as text. */
-  received = () => this.operations('server')
+  received = () => this.operations('server').map(({ id }) => asText(id))
   /** The IDs of the operations that the board sent, as text. */
-  sent = () => this.operations('board')
+  sent = () => this.operations('board').map(({ id }) => asText(id))
+  /** When the operations that the board sent were made. */
+  sentTimes = () => this.operations('board').map(({ timestamp }) => timestamp.wall_ms)
+  /** The IDs of the operations that the server acknowledged, also if that got lost. */
   acknowledged = () =>
     this.messages
       .filter(({ from }) => from === 'server')
       .flatMap(({ message }) => message.op_ids ?? [])
       .map(asText)
 
-  private operations(sender: 'server' | 'board'): string[] {
+  private operations(sender: 'server' | 'board'): OperationJson[] {
     return this.messages
       .filter(({ from }) => from === sender)
       .flatMap(({ message }) => message.ops ?? [])
-      .map(({ id }) => asText(id))
   }
 
   private connect(socket: WebSocketRoute): Promise<void> | void {
@@ -67,8 +70,8 @@ export class SyncLink {
     })
     upstream.onMessage((data) => {
       const message = JSON.parse(data.toString()) as Message
-      if (message.type === 'ack' && this.losesAcks) return
       this.messages.push({ from: 'server', message })
+      if (message.type === 'ack' && this.losesAcks) return
       socket.send(data)
     })
   }
