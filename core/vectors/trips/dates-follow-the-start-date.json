@@ -36,10 +36,11 @@
         "start_date": null,
         "destination": null,
         "days": [
-          { "id": { "replica_id": "a", "seq": 1 }, "date": null },
-          { "id": { "replica_id": "a", "seq": 2 }, "date": null },
-          { "id": { "replica_id": "a", "seq": 3 }, "date": null }
-        ]
+          { "id": { "replica_id": "a", "seq": 1 }, "date": null, "stops": [] },
+          { "id": { "replica_id": "a", "seq": 2 }, "date": null, "stops": [] },
+          { "id": { "replica_id": "a", "seq": 3 }, "date": null, "stops": [] }
+        ],
+        "ideas": []
       },
       "version_vector": { "a": 3 }
     },
@@ -58,10 +59,11 @@
         "start_date": "2028-02-28",
         "destination": null,
         "days": [
-          { "id": { "replica_id": "a", "seq": 1 }, "date": "2028-02-28" },
-          { "id": { "replica_id": "a", "seq": 2 }, "date": "2028-02-29" },
-          { "id": { "replica_id": "a", "seq": 3 }, "date": "2028-03-01" }
-        ]
+          { "id": { "replica_id": "a", "seq": 1 }, "date": "2028-02-28", "stops": [] },
+          { "id": { "replica_id": "a", "seq": 2 }, "date": "2028-02-29", "stops": [] },
+          { "id": { "replica_id": "a", "seq": 3 }, "date": "2028-03-01", "stops": [] }
+        ],
+        "ideas": []
       },
       "version_vector": { "a": 4 }
     },
@@ -80,10 +82,11 @@
         "start_date": "2100-02-28",
         "destination": null,
         "days": [
-          { "id": { "replica_id": "a", "seq": 1 }, "date": "2100-02-28" },
-          { "id": { "replica_id": "a", "seq": 2 }, "date": "2100-03-01" },
-          { "id": { "replica_id": "a", "seq": 3 }, "date": "2100-03-02" }
-        ]
+          { "id": { "replica_id": "a", "seq": 1 }, "date": "2100-02-28", "stops": [] },
+          { "id": { "replica_id": "a", "seq": 2 }, "date": "2100-03-01", "stops": [] },
+          { "id": { "replica_id": "a", "seq": 3 }, "date": "2100-03-02", "stops": [] }
+        ],
+        "ideas": []
       },
       "version_vector": { "a": 5 }
     },
@@ -102,10 +105,11 @@
         "start_date": "2026-12-31",
         "destination": null,
         "days": [
-          { "id": { "replica_id": "a", "seq": 1 }, "date": "2026-12-31" },
-          { "id": { "replica_id": "a", "seq": 2 }, "date": "2027-01-01" },
-          { "id": { "replica_id": "a", "seq": 3 }, "date": "2027-01-02" }
-        ]
+          { "id": { "replica_id": "a", "seq": 1 }, "date": "2026-12-31", "stops": [] },
+          { "id": { "replica_id": "a", "seq": 2 }, "date": "2027-01-01", "stops": [] },
+          { "id": { "replica_id": "a", "seq": 3 }, "date": "2027-01-02", "stops": [] }
+        ],
+        "ideas": []
       },
       "version_vector": { "a": 6 }
     },
@@ -124,10 +128,11 @@
         "start_date": "0001-12-31",
         "destination": null,
         "days": [
-          { "id": { "replica_id": "a", "seq": 1 }, "date": "0001-12-31" },
-          { "id": { "replica_id": "a", "seq": 2 }, "date": "0002-01-01" },
-          { "id": { "replica_id": "a", "seq": 3 }, "date": "0002-01-02" }
-        ]
+          { "id": { "replica_id": "a", "seq": 1 }, "date": "0001-12-31", "stops": [] },
+          { "id": { "replica_id": "a", "seq": 2 }, "date": "0002-01-01", "stops": [] },
+          { "id": { "replica_id": "a", "seq": 3 }, "date": "0002-01-02", "stops": [] }
+        ],
+        "ideas": []
       },
       "version_vector": { "a": 7 }
     },
@@ -146,10 +151,11 @@
         "start_date": "9999-12-30",
         "destination": null,
         "days": [
-          { "id": { "replica_id": "a", "seq": 1 }, "date": "9999-12-30" },
-          { "id": { "replica_id": "a", "seq": 2 }, "date": "9999-12-31" },
-          { "id": { "replica_id": "a", "seq": 3 }, "date": null }
-        ]
+          { "id": { "replica_id": "a", "seq": 1 }, "date": "9999-12-30", "stops": [] },
+          { "id": { "replica_id": "a", "seq": 2 }, "date": "9999-12-31", "stops": [] },
+          { "id": { "replica_id": "a", "seq": 3 }, "date": null, "stops": [] }
+        ],
+        "ideas": []
       },
       "version_vector": { "a": 8 }
     }

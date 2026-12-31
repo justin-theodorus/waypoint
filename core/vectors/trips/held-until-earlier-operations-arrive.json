@@ -11,7 +11,7 @@
           "change": { "type": "set_trip_field", "field": "name", "value": "Italy" }
         }
       ],
-      "trip": { "name": null, "start_date": null, "destination": null, "days": [] },
+      "trip": { "name": null, "start_date": null, "destination": null, "days": [], "ideas": [] },
       "version_vector": {}
     },
     {
@@ -31,7 +31,13 @@
           "change": { "type": "set_trip_field", "field": "destination", "value": "Kyoto" }
         }
       ],
-      "trip": { "name": null, "start_date": "2026-04-03", "destination": null, "days": [] },
+      "trip": {
+        "name": null,
+        "start_date": "2026-04-03",
+        "destination": null,
+        "days": [],
+        "ideas": []
+      },
       "version_vector": { "b": 1 }
     },
     {
@@ -44,7 +50,13 @@
           "change": { "type": "set_trip_field", "field": "name", "value": "Japan" }
         }
       ],
-      "trip": { "name": "Italy", "start_date": "2026-04-03", "destination": "Kyoto", "days": [] },
+      "trip": {
+        "name": "Italy",
+        "start_date": "2026-04-03",
+        "destination": "Kyoto",
+        "days": [],
+        "ideas": []
+      },
       "version_vector": { "b": 1, "a": 3 }
     }
   ]

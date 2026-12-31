@@ -36,7 +36,8 @@
         "name": "Japan",
         "start_date": "2026-04-03",
         "destination": "Kyōto 🗾",
-        "days": []
+        "days": [],
+        "ideas": []
       },
       "version_vector": { "a": 2, "b": 2 }
     }

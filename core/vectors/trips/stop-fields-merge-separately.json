@@ -1,0 +1,234 @@
+{
+  "description": "Concurrent changes to different fields of a stop all survive, and the later of two changes to the same field wins, also when it clears the field.",
+  "steps": [
+    {
+      "receive": [
+        {
+          "format_version": 1,
+          "id": { "replica_id": "a", "seq": 1 },
+          "timestamp": { "wall_ms": 1000, "counter": 0 },
+          "author": "a11ce0",
+          "change": {
+            "type": "add_stop",
+            "day": null,
+            "place": { "parent": null, "side": "right" }
+          }
+        },
+        {
+          "format_version": 1,
+          "id": { "replica_id": "a", "seq": 2 },
+          "timestamp": { "wall_ms": 2000, "counter": 0 },
+          "author": "a11ce0",
+          "change": {
+            "type": "set_stop_field",
+            "stop": { "replica_id": "a", "seq": 1 },
+            "field": "name",
+            "value": "Ramen"
+          }
+        },
+        {
+          "format_version": 1,
+          "id": { "replica_id": "a", "seq": 3 },
+          "timestamp": { "wall_ms": 2001, "counter": 0 },
+          "author": "a11ce0",
+          "change": {
+            "type": "set_stop_field",
+            "stop": { "replica_id": "a", "seq": 1 },
+            "field": "time",
+            "value": "19:30"
+          }
+        },
+        {
+          "format_version": 1,
+          "id": { "replica_id": "a", "seq": 4 },
+          "timestamp": { "wall_ms": 2002, "counter": 0 },
+          "author": "a11ce0",
+          "change": {
+            "type": "set_stop_field",
+            "stop": { "replica_id": "a", "seq": 1 },
+            "field": "link",
+            "value": "https://example.com/ramen"
+          }
+        },
+        {
+          "format_version": 1,
+          "id": { "replica_id": "a", "seq": 5 },
+          "timestamp": { "wall_ms": 2003, "counter": 0 },
+          "author": "a11ce0",
+          "change": {
+            "type": "add_stop",
+            "day": null,
+            "place": { "parent": { "replica_id": "a", "seq": 1 }, "side": "right" }
+          }
+        },
+        {
+          "format_version": 1,
+          "id": { "replica_id": "a", "seq": 6 },
+          "timestamp": { "wall_ms": 2004, "counter": 0 },
+          "author": "a11ce0",
+          "change": {
+            "type": "set_stop_field",
+            "stop": { "replica_id": "a", "seq": 5 },
+            "field": "name",
+            "value": "Temple"
+          }
+        },
+        {
+          "format_version": 1,
+          "id": { "replica_id": "b", "seq": 1 },
+          "timestamp": { "wall_ms": 1500, "counter": 0 },
+          "author": "b0b000",
+          "change": {
+            "type": "set_stop_field",
+            "stop": { "replica_id": "a", "seq": 1 },
+            "field": "name",
+            "value": "Sushi"
+          }
+        },
+        {
+          "format_version": 1,
+          "id": { "replica_id": "b", "seq": 2 },
+          "timestamp": { "wall_ms": 1501, "counter": 0 },
+          "author": "b0b000",
+          "change": {
+            "type": "set_stop_field",
+            "stop": { "replica_id": "a", "seq": 1 },
+            "field": "notes",
+            "value": "Cash only\nClosed on Monday"
+          }
+        },
+        {
+          "format_version": 1,
+          "id": { "replica_id": "b", "seq": 3 },
+          "timestamp": { "wall_ms": 1502, "counter": 0 },
+          "author": "b0b000",
+          "change": {
+            "type": "set_stop_location",
+            "stop": { "replica_id": "a", "seq": 1 },
+            "location": { "latitude_e6": 35011600, "longitude_e6": 135768100 }
+          }
+        }
+      ],
+      "trip": {
+        "name": null,
+        "start_date": null,
+        "destination": null,
+        "days": [],
+        "ideas": [
+          {
+            "id": { "replica_id": "a", "seq": 1 },
+            "name": "Ramen",
+            "time": "19:30",
+            "notes": "Cash only\nClosed on Monday",
+            "link": "https://example.com/ramen",
+            "location": { "latitude_e6": 35011600, "longitude_e6": 135768100 },
+            "yes_votes": [],
+            "no_votes": []
+          },
+          {
+            "id": { "replica_id": "a", "seq": 5 },
+            "name": "Temple",
+            "time": null,
+            "notes": null,
+            "link": null,
+            "location": null,
+            "yes_votes": [],
+            "no_votes": []
+          }
+        ]
+      },
+      "version_vector": { "a": 6, "b": 3 }
+    },
+    {
+      "receive": [
+        {
+          "format_version": 1,
+          "id": { "replica_id": "a", "seq": 7 },
+          "timestamp": { "wall_ms": 3000, "counter": 0 },
+          "author": "a11ce0",
+          "change": {
+            "type": "set_stop_field",
+            "stop": { "replica_id": "a", "seq": 1 },
+            "field": "time",
+            "value": null
+          }
+        },
+        {
+          "format_version": 1,
+          "id": { "replica_id": "b", "seq": 4 },
+          "timestamp": { "wall_ms": 2500, "counter": 0 },
+          "author": "b0b000",
+          "change": {
+            "type": "set_stop_field",
+            "stop": { "replica_id": "a", "seq": 1 },
+            "field": "time",
+            "value": "20:00"
+          }
+        },
+        {
+          "format_version": 1,
+          "id": { "replica_id": "b", "seq": 5 },
+          "timestamp": { "wall_ms": 3000, "counter": 0 },
+          "author": "b0b000",
+          "change": {
+            "type": "set_stop_location",
+            "stop": { "replica_id": "a", "seq": 1 },
+            "location": null
+          }
+        },
+        {
+          "format_version": 1,
+          "id": { "replica_id": "a", "seq": 8 },
+          "timestamp": { "wall_ms": 3001, "counter": 0 },
+          "author": "a11ce0",
+          "change": {
+            "type": "set_stop_location",
+            "stop": { "replica_id": "a", "seq": 5 },
+            "location": { "latitude_e6": 35011600, "longitude_e6": 135768100 }
+          }
+        },
+        {
+          "format_version": 1,
+          "id": { "replica_id": "b", "seq": 6 },
+          "timestamp": { "wall_ms": 3001, "counter": 0 },
+          "author": "b0b000",
+          "change": {
+            "type": "set_stop_field",
+            "stop": { "replica_id": "a", "seq": 5 },
+            "field": "name",
+            "value": ""
+          }
+        }
+      ],
+      "trip": {
+        "name": null,
+        "start_date": null,
+        "destination": null,
+        "days": [],
+        "ideas": [
+          {
+            "id": { "replica_id": "a", "seq": 1 },
+            "name": "Ramen",
+            "time": null,
+            "notes": "Cash only\nClosed on Monday",
+            "link": "https://example.com/ramen",
+            "location": null,
+            "yes_votes": [],
+            "no_votes": []
+          },
+          {
+            "id": { "replica_id": "a", "seq": 5 },
+            "name": "",
+            "time": null,
+            "notes": null,
+            "link": null,
+            "location": { "latitude_e6": 35011600, "longitude_e6": 135768100 },
+            "yes_votes": [],
+            "no_votes": []
+          }
+        ]
+      },
+      "version_vector": { "a": 8, "b": 6 }
+    }
+  ]
+}

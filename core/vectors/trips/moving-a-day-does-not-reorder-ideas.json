@@ -1,0 +1,179 @@
+{
+  "description": "The stops of deleted days are in Ideas in the order those days had before any moves.",
+  "steps": [
+    {
+      "receive": [
+        {
+          "format_version": 1,
+          "id": { "replica_id": "a", "seq": 1 },
+          "timestamp": { "wall_ms": 1000, "counter": 0 },
+          "author": "a11ce0",
+          "change": { "type": "add_day", "place": { "parent": null, "side": "right" } }
+        },
+        {
+          "format_version": 1,
+          "id": { "replica_id": "a", "seq": 2 },
+          "timestamp": { "wall_ms": 1001, "counter": 0 },
+          "author": "a11ce0",
+          "change": {
+            "type": "add_day",
+            "place": { "parent": { "replica_id": "a", "seq": 1 }, "side": "right" }
+          }
+        },
+        {
+          "format_version": 1,
+          "id": { "replica_id": "a", "seq": 3 },
+          "timestamp": { "wall_ms": 1002, "counter": 0 },
+          "author": "a11ce0",
+          "change": {
+            "type": "add_stop",
+            "day": { "replica_id": "a", "seq": 1 },
+            "place": { "parent": null, "side": "right" }
+          }
+        },
+        {
+          "format_version": 1,
+          "id": { "replica_id": "a", "seq": 4 },
+          "timestamp": { "wall_ms": 1003, "counter": 0 },
+          "author": "a11ce0",
+          "change": {
+            "type": "add_stop",
+            "day": { "replica_id": "a", "seq": 2 },
+            "place": { "parent": null, "side": "right" }
+          }
+        },
+        {
+          "format_version": 1,
+          "id": { "replica_id": "a", "seq": 5 },
+          "timestamp": { "wall_ms": 1004, "counter": 0 },
+          "author": "a11ce0",
+          "change": {
+            "type": "add_stop",
+            "day": null,
+            "place": { "parent": null, "side": "right" }
+          }
+        },
+        {
+          "format_version": 1,
+          "id": { "replica_id": "a", "seq": 6 },
+          "timestamp": { "wall_ms": 2000, "counter": 0 },
+          "author": "a11ce0",
+          "change": {
+            "type": "move_day",
+            "day": { "replica_id": "a", "seq": 1 },
+            "place": { "parent": { "replica_id": "a", "seq": 2 }, "side": "right" }
+          }
+        }
+      ],
+      "trip": {
+        "name": null,
+        "start_date": null,
+        "destination": null,
+        "days": [
+          {
+            "id": { "replica_id": "a", "seq": 2 },
+            "date": null,
+            "stops": [
+              {
+                "id": { "replica_id": "a", "seq": 4 },
+                "name": null,
+                "time": null,
+                "notes": null,
+                "link": null,
+                "location": null,
+                "yes_votes": [],
+                "no_votes": []
+              }
+            ]
+          },
+          {
+            "id": { "replica_id": "a", "seq": 1 },
+            "date": null,
+            "stops": [
+              {
+                "id": { "replica_id": "a", "seq": 3 },
+                "name": null,
+                "time": null,
+                "notes": null,
+                "link": null,
+                "location": null,
+                "yes_votes": [],
+                "no_votes": []
+              }
+            ]
+          }
+        ],
+        "ideas": [
+          {
+            "id": { "replica_id": "a", "seq": 5 },
+            "name": null,
+            "time": null,
+            "notes": null,
+            "link": null,
+            "location": null,
+            "yes_votes": [],
+            "no_votes": []
+          }
+        ]
+      },
+      "version_vector": { "a": 6 }
+    },
+    {
+      "receive": [
+        {
+          "format_version": 1,
+          "id": { "replica_id": "a", "seq": 7 },
+          "timestamp": { "wall_ms": 3000, "counter": 0 },
+          "author": "a11ce0",
+          "change": { "type": "delete_day", "day": { "replica_id": "a", "seq": 1 } }
+        },
+        {
+          "format_version": 1,
+          "id": { "replica_id": "a", "seq": 8 },
+          "timestamp": { "wall_ms": 3001, "counter": 0 },
+          "author": "a11ce0",
+          "change": { "type": "delete_day", "day": { "replica_id": "a", "seq": 2 } }
+        }
+      ],
+      "trip": {
+        "name": null,
+        "start_date": null,
+        "destination": null,
+        "days": [],
+        "ideas": [
+          {
+            "id": { "replica_id": "a", "seq": 5 },
+            "name": null,
+            "time": null,
+            "notes": null,
+            "link": null,
+            "location": null,
+            "yes_votes": [],
+            "no_votes": []
+          },
+          {
+            "id": { "replica_id": "a", "seq": 3 },
+            "name": null,
+            "time": null,
+            "notes": null,
+            "link": null,
+            "location": null,
+            "yes_votes": [],
+            "no_votes": []
+          },
+          {
+            "id": { "replica_id": "a", "seq": 4 },
+            "name": null,
+            "time": null,
+            "notes": null,
+            "link": null,
+            "location": null,
+            "yes_votes": [],
+            "no_votes": []
+          }
+        ]
+      },
+      "version_vector": { "a": 8 }
+    }
+  ]
+}

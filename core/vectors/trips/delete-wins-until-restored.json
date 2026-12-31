@@ -54,9 +54,10 @@
         "start_date": null,
         "destination": null,
         "days": [
-          { "id": { "replica_id": "a", "seq": 2 }, "date": null },
-          { "id": { "replica_id": "a", "seq": 3 }, "date": null }
-        ]
+          { "id": { "replica_id": "a", "seq": 2 }, "date": null, "stops": [] },
+          { "id": { "replica_id": "a", "seq": 3 }, "date": null, "stops": [] }
+        ],
+        "ideas": []
       },
       "version_vector": { "a": 4, "b": 1 }
     },
@@ -75,10 +76,11 @@
         "start_date": null,
         "destination": null,
         "days": [
-          { "id": { "replica_id": "a", "seq": 2 }, "date": null },
-          { "id": { "replica_id": "a", "seq": 3 }, "date": null },
-          { "id": { "replica_id": "a", "seq": 1 }, "date": null }
-        ]
+          { "id": { "replica_id": "a", "seq": 2 }, "date": null, "stops": [] },
+          { "id": { "replica_id": "a", "seq": 3 }, "date": null, "stops": [] },
+          { "id": { "replica_id": "a", "seq": 1 }, "date": null, "stops": [] }
+        ],
+        "ideas": []
       },
       "version_vector": { "a": 5, "b": 1 }
     }

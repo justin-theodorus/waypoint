@@ -240,6 +240,355 @@
           "place": { "parent": { "replica_id": "a1", "seq": 4 }, "side": "right" }
         }
       }
+    },
+    {
+      "description": "adding a stop without a day",
+      "replace": { "change": { "type": "add_stop", "place": { "parent": null, "side": "right" } } }
+    },
+    {
+      "description": "adding a stop to a day that is not an ID",
+      "replace": {
+        "change": { "type": "add_stop", "day": "b2", "place": { "parent": null, "side": "right" } }
+      }
+    },
+    {
+      "description": "adding a stop without a place",
+      "replace": { "change": { "type": "add_stop", "day": null, "place": null } }
+    },
+    {
+      "description": "adding a stop before the start of the list",
+      "replace": {
+        "change": { "type": "add_stop", "day": null, "place": { "parent": null, "side": "left" } }
+      }
+    },
+    {
+      "description": "adding a stop to a day of a later operation",
+      "replace": {
+        "change": {
+          "type": "add_stop",
+          "day": { "replica_id": "a1", "seq": 4 },
+          "place": { "parent": null, "side": "right" }
+        }
+      }
+    },
+    {
+      "description": "moving no stop",
+      "replace": {
+        "change": { "type": "move_stop", "day": null, "place": { "parent": null, "side": "right" } }
+      }
+    },
+    {
+      "description": "moving a stop without saying where",
+      "replace": {
+        "change": {
+          "type": "move_stop",
+          "stop": { "replica_id": "c3", "seq": 1 },
+          "place": { "parent": null, "side": "right" }
+        }
+      }
+    },
+    {
+      "description": "deleting no stop",
+      "replace": { "change": { "type": "delete_stop", "stop": null } }
+    },
+    {
+      "description": "restoring a stop that is the same operation",
+      "replace": { "change": { "type": "restore_stop", "stop": { "replica_id": "a1", "seq": 3 } } }
+    },
+    {
+      "description": "naming no stop",
+      "replace": {
+        "change": { "type": "set_stop_field", "stop": null, "field": "name", "value": "Ramen" }
+      }
+    },
+    {
+      "description": "a location as a stop field",
+      "replace": {
+        "change": {
+          "type": "set_stop_field",
+          "stop": { "replica_id": "c3", "seq": 1 },
+          "field": "location",
+          "value": "Ramen"
+        }
+      }
+    },
+    {
+      "description": "a stop field that is an array",
+      "replace": {
+        "change": {
+          "type": "set_stop_field",
+          "stop": { "replica_id": "c3", "seq": 1 },
+          "field": ["name"],
+          "value": "Ramen"
+        }
+      }
+    },
+    {
+      "description": "a stop name that is a number",
+      "replace": {
+        "change": {
+          "type": "set_stop_field",
+          "stop": { "replica_id": "c3", "seq": 1 },
+          "field": "name",
+          "value": 7
+        }
+      }
+    },
+    {
+      "description": "a stop name with NUL",
+      "replace": {
+        "change": {
+          "type": "set_stop_field",
+          "stop": { "replica_id": "c3", "seq": 1 },
+          "field": "name",
+          "value": "a\u0000b"
+        }
+      }
+    },
+    {
+      "description": "notes with half a surrogate pair",
+      "replace": {
+        "change": {
+          "type": "set_stop_field",
+          "stop": { "replica_id": "c3", "seq": 1 },
+          "field": "notes",
+          "value": "a\ud83d"
+        }
+      }
+    },
+    {
+      "description": "a stop field with an unknown key",
+      "replace": {
+        "change": {
+          "type": "set_stop_field",
+          "stop": { "replica_id": "c3", "seq": 1 },
+          "field": "name",
+          "value": "Ramen",
+          "extra": 1
+        }
+      }
+    },
+    {
+      "description": "a stop field without a value",
+      "replace": {
+        "change": {
+          "type": "set_stop_field",
+          "stop": { "replica_id": "c3", "seq": 1 },
+          "field": "name"
+        }
+      }
+    },
+    {
+      "description": "an empty time",
+      "replace": {
+        "change": {
+          "type": "set_stop_field",
+          "stop": { "replica_id": "c3", "seq": 1 },
+          "field": "time",
+          "value": ""
+        }
+      }
+    },
+    {
+      "description": "hour 24",
+      "replace": {
+        "change": {
+          "type": "set_stop_field",
+          "stop": { "replica_id": "c3", "seq": 1 },
+          "field": "time",
+          "value": "24:00"
+        }
+      }
+    },
+    {
+      "description": "minute 60",
+      "replace": {
+        "change": {
+          "type": "set_stop_field",
+          "stop": { "replica_id": "c3", "seq": 1 },
+          "field": "time",
+          "value": "09:60"
+        }
+      }
+    },
+    {
+      "description": "a time without zeros",
+      "replace": {
+        "change": {
+          "type": "set_stop_field",
+          "stop": { "replica_id": "c3", "seq": 1 },
+          "field": "time",
+          "value": "9:30"
+        }
+      }
+    },
+    {
+      "description": "a time with seconds",
+      "replace": {
+        "change": {
+          "type": "set_stop_field",
+          "stop": { "replica_id": "c3", "seq": 1 },
+          "field": "time",
+          "value": "09:30:00"
+        }
+      }
+    },
+    {
+      "description": "a time with a newline",
+      "replace": {
+        "change": {
+          "type": "set_stop_field",
+          "stop": { "replica_id": "c3", "seq": 1 },
+          "field": "time",
+          "value": "09:30\n"
+        }
+      }
+    },
+    {
+      "description": "a time in other digits",
+      "replace": {
+        "change": {
+          "type": "set_stop_field",
+          "stop": { "replica_id": "c3", "seq": 1 },
+          "field": "time",
+          "value": "٠٩:٣٠"
+        }
+      }
+    },
+    {
+      "description": "an empty link",
+      "replace": {
+        "change": {
+          "type": "set_stop_field",
+          "stop": { "replica_id": "c3", "seq": 1 },
+          "field": "link",
+          "value": ""
+        }
+      }
+    },
+    {
+      "description": "a link without a scheme",
+      "replace": {
+        "change": {
+          "type": "set_stop_field",
+          "stop": { "replica_id": "c3", "seq": 1 },
+          "field": "link",
+          "value": "example.com"
+        }
+      }
+    },
+    {
+      "description": "a link that runs a script",
+      "replace": {
+        "change": {
+          "type": "set_stop_field",
+          "stop": { "replica_id": "c3", "seq": 1 },
+          "field": "link",
+          "value": "javascript:alert(1)"
+        }
+      }
+    },
+    {
+      "description": "a link that runs a script on its first line",
+      "replace": {
+        "change": {
+          "type": "set_stop_field",
+          "stop": { "replica_id": "c3", "seq": 1 },
+          "field": "link",
+          "value": "javascript:alert(1)\nhttps://example.com"
+        }
+      }
+    },
+    {
+      "description": "a link that starts with a space",
+      "replace": {
+        "change": {
+          "type": "set_stop_field",
+          "stop": { "replica_id": "c3", "seq": 1 },
+          "field": "link",
+          "value": " https://example.com"
+        }
+      }
+    },
+    {
+      "description": "a location that is text",
+      "replace": {
+        "change": {
+          "type": "set_stop_location",
+          "stop": { "replica_id": "c3", "seq": 1 },
+          "location": "Kyoto"
+        }
+      }
+    },
+    {
+      "description": "a location that is an array",
+      "replace": {
+        "change": {
+          "type": "set_stop_location",
+          "stop": { "replica_id": "c3", "seq": 1 },
+          "location": [0, 0]
+        }
+      }
+    },
+    {
+      "description": "a location without a longitude",
+      "replace": {
+        "change": {
+          "type": "set_stop_location",
+          "stop": { "replica_id": "c3", "seq": 1 },
+          "location": { "latitude_e6": 0 }
+        }
+      }
+    },
+    {
+      "description": "a fractional latitude",
+      "replace": {
+        "change": {
+          "type": "set_stop_location",
+          "stop": { "replica_id": "c3", "seq": 1 },
+          "location": { "latitude_e6": 0.5, "longitude_e6": 0 }
+        }
+      }
+    },
+    {
+      "description": "a latitude past the north pole",
+      "replace": {
+        "change": {
+          "type": "set_stop_location",
+          "stop": { "replica_id": "c3", "seq": 1 },
+          "location": { "latitude_e6": 90000001, "longitude_e6": 0 }
+        }
+      }
+    },
+    {
+      "description": "a longitude past the date line",
+      "replace": {
+        "change": {
+          "type": "set_stop_location",
+          "stop": { "replica_id": "c3", "seq": 1 },
+          "location": { "latitude_e6": 0, "longitude_e6": -180000001 }
+        }
+      }
+    },
+    {
+      "description": "a vote without a value",
+      "replace": { "change": { "type": "set_vote", "stop": { "replica_id": "c3", "seq": 1 } } }
+    },
+    {
+      "description": "a vote on no stop",
+      "replace": { "change": { "type": "set_vote", "stop": null, "value": true } }
+    },
+    {
+      "description": "a vote that is a number",
+      "replace": {
+        "change": { "type": "set_vote", "stop": { "replica_id": "c3", "seq": 1 }, "value": 1 }
+      }
+    },
+    {
+      "description": "a vote that is text",
+      "replace": {
+        "change": { "type": "set_vote", "stop": { "replica_id": "c3", "seq": 1 }, "value": "yes" }
+      }
     }
   ]
 }

@@ -1,0 +1,119 @@
+{
+  "description": "Values that no replica starts from. Each one is the valid snapshot with some of its keys replaced.",
+  "snapshot": {
+    "format_version": 1,
+    "version_vector": { "a": 3 },
+    "latest_timestamp": { "wall_ms": 8, "counter": 0 },
+    "operations": [
+      {
+        "format_version": 1,
+        "id": { "replica_id": "a", "seq": 2 },
+        "timestamp": { "wall_ms": 7, "counter": 0 },
+        "author": "a11ce0",
+        "change": { "type": "add_day", "place": { "parent": null, "side": "right" } }
+      },
+      {
+        "format_version": 1,
+        "id": { "replica_id": "a", "seq": 3 },
+        "timestamp": { "wall_ms": 8, "counter": 0 },
+        "author": "a11ce0",
+        "change": {
+          "type": "add_stop",
+          "day": { "replica_id": "a", "seq": 2 },
+          "place": { "parent": null, "side": "right" }
+        }
+      }
+    ]
+  },
+  "refused": [
+    { "description": "an unknown key", "replace": { "extra": 1 } },
+    { "description": "format version 0", "replace": { "format_version": 0 } },
+    { "description": "a newer format version", "replace": { "format_version": 2 } },
+    { "description": "a boolean format version", "replace": { "format_version": true } },
+    { "description": "no version vector", "replace": { "version_vector": null } },
+    {
+      "description": "a version vector that is an array of pairs",
+      "replace": { "version_vector": [["a", 3]] }
+    },
+    {
+      "description": "a version vector that is an array of numbers",
+      "replace": { "version_vector": [3], "operations": [] }
+    },
+    {
+      "description": "a version vector that is an empty array",
+      "replace": { "version_vector": [], "operations": [] }
+    },
+    {
+      "description": "an uppercase replica ID",
+      "replace": { "version_vector": { "a": 3, "B": 1 } }
+    },
+    { "description": "an empty replica ID", "replace": { "version_vector": { "a": 3, "": 1 } } },
+    { "description": "sequence number 0", "replace": { "version_vector": { "a": 3, "b": 0 } } },
+    {
+      "description": "a fractional sequence number",
+      "replace": { "version_vector": { "a": 3.5 } }
+    },
+    { "description": "no latest timestamp", "replace": { "latest_timestamp": null } },
+    {
+      "description": "a negative latest timestamp",
+      "replace": { "latest_timestamp": { "wall_ms": -1, "counter": 0 } }
+    },
+    { "description": "no operations", "replace": { "operations": null } },
+    { "description": "operations that are an object", "replace": { "operations": {} } },
+    { "description": "an operation without keys", "replace": { "operations": [{}] } },
+    {
+      "description": "an empty version vector that does not cover the operations",
+      "replace": { "version_vector": {} }
+    },
+    {
+      "description": "a version vector that does not cover the last operation",
+      "replace": { "version_vector": { "a": 2 } }
+    },
+    {
+      "description": "an operation that is there twice",
+      "replace": {
+        "operations": [
+          {
+            "format_version": 1,
+            "id": { "replica_id": "a", "seq": 2 },
+            "timestamp": { "wall_ms": 7, "counter": 0 },
+            "author": "a11ce0",
+            "change": { "type": "add_day", "place": { "parent": null, "side": "right" } }
+          },
+          {
+            "format_version": 1,
+            "id": { "replica_id": "a", "seq": 2 },
+            "timestamp": { "wall_ms": 7, "counter": 0 },
+            "author": "a11ce0",
+            "change": { "type": "add_day", "place": { "parent": null, "side": "right" } }
+          }
+        ]
+      }
+    },
+    {
+      "description": "an operation before one that it refers to",
+      "replace": {
+        "operations": [
+          {
+            "format_version": 1,
+            "id": { "replica_id": "a", "seq": 3 },
+            "timestamp": { "wall_ms": 8, "counter": 0 },
+            "author": "a11ce0",
+            "change": {
+              "type": "add_stop",
+              "day": { "replica_id": "a", "seq": 2 },
+              "place": { "parent": null, "side": "right" }
+            }
+          },
+          {
+            "format_version": 1,
+            "id": { "replica_id": "a", "seq": 2 },
+            "timestamp": { "wall_ms": 7, "counter": 0 },
+            "author": "a11ce0",
+            "change": { "type": "add_day", "place": { "parent": null, "side": "right" } }
+          }
+        ]
+      }
+    }
+  ]
+}
