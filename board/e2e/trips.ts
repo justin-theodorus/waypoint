@@ -180,10 +180,32 @@ export async function expectGapless(
 }
 
 /** Makes a tab neither hear nor tell the others anything, as in a version without shared tabs. */
-export const KEEP_TO_ITSELF = `
+const KEEP_TO_ITSELF = `
   delete Navigator.prototype.locks
   window.BroadcastChannel = class extends EventTarget {
     postMessage() {}
     close() {}
   }
 `
+
+/** Another tab of the same browser that only shares its storage, and is offline from now on. */
+export async function openLoneTab(page: Page, tripId: string) {
+  const lone = await page.context().newPage()
+  await lone.addInitScript(KEEP_TO_ITSELF)
+  let isDown = false
+  await lone.routeWebSocket('**/api/sync', async (socket) => {
+    if (isDown) await socket.close()
+    else socket.connectToServer()
+  })
+  await lone.goto(`/trips/${tripId}`)
+  await expect(connection(lone)).toHaveText('Online')
+  isDown = true
+  await lone.evaluate('window.dispatchEvent(new Event("offline"))')
+  await expect(connection(lone)).toHaveText('Offline')
+  return {
+    lone,
+    goOnline: () => {
+      isDown = false
+    },
+  }
+}

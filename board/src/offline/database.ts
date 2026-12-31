@@ -49,8 +49,8 @@ interface Schema extends DBSchema {
   /** The one replica here, under CURRENT. It belongs to whoever signed in last. */
   replica: { key: string; value: SavedReplica }
   /**
-   * With the snapshot, the full copy of each trip. Pending operations are included. The last one of
-   * each replica is always here, also if the snapshot covers it.
+   * With the snapshot, the full copy of each trip. Pending operations are included. The last one
+   * made in this browser is always here, also if the snapshot covers it.
    */
   operations: { key: OperationKey; value: unknown }
   pending: { key: OperationKey; value: unknown }
@@ -72,7 +72,7 @@ let opening: Promise<IDBPDatabase<Schema>> | undefined
 let isBenchmark = false
 
 /** Use an empty database of its own on this page from now on, and leave the user's alone. */
-export async function emptyBenchmarkDatabase(): Promise<void> {
+export async function switchToEmptyBenchmarkDatabase(): Promise<void> {
   const before = opening
   isBenchmark = true
   opening = undefined

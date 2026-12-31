@@ -5,8 +5,6 @@ import { preview } from 'vite'
 
 const STARTUP_TIMEOUT_MS = 20_000
 const LOG_TIMEOUT_MS = 5_000
-/** More than the server needs to build one. */
-const RENAMES_FOR_A_SNAPSHOT = 501
 const root = fileURLToPath(new URL('../..', import.meta.url))
 
 export interface RunningServer {
@@ -92,10 +90,10 @@ const ADD_HISTORY = `
 import asyncio, os, sys, psycopg
 from waypoint_core import Replica
 from waypoint_server.history import append_operations, now_ms
-from waypoint_server.snapshots import load_replica, read_catch_up
+from waypoint_server.snapshots import OPERATIONS_PER_SNAPSHOT, load_replica, read_catch_up
 from waypoint_server.users import find_or_create_user, new_id
 
-async def main(trip_id, email, stop_name, renames):
+async def main(trip_id, email, stop_name, renames=OPERATIONS_PER_SNAPSHOT + 1):
     url = os.environ["WAYPOINT_DATABASE_URL"]
     async with await psycopg.AsyncConnection.connect(url) as database:
         user = await find_or_create_user(database, email)
@@ -135,9 +133,6 @@ export async function startServer(): Promise<RunningServer> {
     })
     const url = board.resolvedUrls?.local[0]
     if (!url) throw new Error('the board has no URL')
-    const addHistory = async (tripId: string, email: string, stopName: string, renames: number) => {
-      await finish('python', '-c', ADD_HISTORY, tripId, email, stopName, String(renames))
-    }
     const buildSnapshot = async (tripId: string) => {
       await runCommand('build-snapshot', tripId)
     }
@@ -156,9 +151,11 @@ export async function startServer(): Promise<RunningServer> {
       backdateTrip: async (tripId, byMs) => {
         await finish('python', '-c', BACKDATE, tripId, String(byMs))
       },
-      addHistory,
+      addHistory: async (tripId, email, stopName, renames) => {
+        await finish('python', '-c', ADD_HISTORY, tripId, email, stopName, String(renames))
+      },
       addLongHistory: async (tripId, email, stopName) => {
-        await addHistory(tripId, email, stopName, RENAMES_FOR_A_SNAPSHOT)
+        await finish('python', '-c', ADD_HISTORY, tripId, email, stopName)
         await buildSnapshot(tripId)
       },
       buildSnapshot,

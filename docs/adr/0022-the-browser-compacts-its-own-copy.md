@@ -8,7 +8,7 @@ Pending operations are left out of it and are never deleted by it. They may stil
 
 ## Consequences
 
-The last operation that the snapshot covers of each replica stays next to it. Another tab that has not heard of the snapshot looks only at the keys of the operations. They tell it that it is behind, and which sequence number of its own is the last. Without this it could use a sequence number twice, and the replicas would never agree again.
+The last operation that was made in this browser stays next to the snapshot that covers it. Before each change, a tab looks for later operations of its own replica than it knows, and only at their keys, because reading a snapshot each time would take too long. Without that one operation, a tab that has not heard of the snapshot would use a sequence number twice, and the replicas would never agree again. For simplicity the last operation of every other replica stays too, if the browser had saved it.
 
 The snapshot here and one from the server can each cover something that the other does not. The core combines the two into one that covers both, because the browser has the operations nowhere else.
 

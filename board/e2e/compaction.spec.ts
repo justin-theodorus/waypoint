@@ -9,9 +9,9 @@ import {
   connection,
   createTrip,
   expectGapless,
-  KEEP_TO_ITSELF,
   newEmail,
   openBrowser,
+  openLoneTab,
   stopsOn,
 } from './trips.ts'
 
@@ -29,28 +29,6 @@ async function openTrip(browser: Browser, server: RunningServer) {
   await page.goto(`/trips/${tripId}`)
   await expect(connection(page)).toHaveText('Online')
   return { page, tripId, link, email }
-}
-
-/** Another tab of the same browser that only shares its storage, and is offline from now on. */
-async function openLoneTab(page: Page, tripId: string) {
-  const lone = await page.context().newPage()
-  await lone.addInitScript(KEEP_TO_ITSELF)
-  let isDown = false
-  await lone.routeWebSocket('**/api/sync', async (socket) => {
-    if (isDown) await socket.close()
-    else socket.connectToServer()
-  })
-  await lone.goto(`/trips/${tripId}`)
-  await expect(connection(lone)).toHaveText('Online')
-  isDown = true
-  await lone.evaluate('window.dispatchEvent(new Event("offline"))')
-  await expect(connection(lone)).toHaveText('Offline')
-  return {
-    lone,
-    goOnline: () => {
-      isDown = false
-    },
-  }
 }
 
 /** Have so much happen on the trip, while this page is online, that its copy is compacted. */
@@ -251,6 +229,37 @@ test('a tab whose own operations were all compacted does not use their IDs again
   expect(stored.filter((id) => id.startsWith(`${replica} `)).toSorted()).toEqual(
     [1, 2, 3, 4, 5, 6, 7, 8].map((seq) => `${replica} ${seq}`),
   )
+})
+
+// Text, because these tests are not compiled for a browser.
+const HEAR_NOTHING_WHEN_DEAF = `{
+  const { addEventListener: listen } = BroadcastChannel.prototype
+  BroadcastChannel.prototype.addEventListener = function (type, listener) {
+    listen.call(this, type, (event) => window.isDeaf || listener(event))
+  }
+}`
+
+test('a tab that slept through a snapshot finds it without a network', async ({
+  browser,
+  server,
+}) => {
+  const { page, tripId, link, email } = await openTrip(browser, server)
+  const sleeping = await page.context().newPage()
+  await sleeping.addInitScript(HEAR_NOTHING_WHEN_DEAF)
+  await sleeping.goto(`/trips/${tripId}`)
+  await expect(connection(sleeping)).toHaveText('Online')
+  await sleeping.evaluate('window.isDeaf = true')
+  await link.cut()
+  await server.addLongHistory(tripId, email, 'Belém Tower')
+  link.restore()
+  await expect(stopsOn(page, 1)).toHaveText(['Belém Tower'])
+  await expect(connection(page)).toHaveText('Online')
+  await expect(stopsOn(sleeping, 1)).toHaveCount(0)
+
+  await link.cut()
+  await page.close()
+
+  await expect(stopsOn(sleeping, 1)).toHaveText(['Belém Tower'])
 })
 
 test('tabs can change the trip while its copy is compacted', async ({ browser, server }) => {

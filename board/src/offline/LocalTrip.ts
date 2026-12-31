@@ -60,6 +60,8 @@ export class LocalTrip {
   /** The user's role when this was opened, or null if the server has not said it yet. */
   readonly savedRole: Role | null
   private loaded: Loaded
+  /** How many operations that are not pending the last compaction had to leave. */
+  private leftCount = 0
 
   private constructor(tripId: string, userId: string, savedRole: Role | null, loaded: Loaded) {
     this.tripId = tripId
@@ -148,7 +150,11 @@ export class LocalTrip {
       const saved = keysUnder([this.userId, this.tripId])
       const keys = await transaction.objectStore('operations').getAllKeys(saved)
       const vector = this.versionVector()
-      if (keys.some(([, , replicaId, seq]) => seq > (vector[replicaId] ?? 0))) {
+      const snapshot = await readSnapshot(transaction, this.tripId, this.userId)
+      if (
+        keys.some(([, , replicaId, seq]) => seq > (vector[replicaId] ?? 0)) ||
+        (snapshot && !covers(vector, snapshot.versionVector))
+      ) {
         return this.readAll(transaction)
       }
       const pending = await readPending(transaction, this.tripId, this.userId)
@@ -212,7 +218,8 @@ export class LocalTrip {
         store.count(trip),
         transaction.objectStore('pending').getAllKeys(trip),
       ])
-      if (count - pendingKeys.length < OPERATIONS_BEFORE_COMPACTION) return
+      const newCount = count - pendingKeys.length - this.leftCount
+      if (newCount < OPERATIONS_BEFORE_COMPACTION) return
       const snapshot = await readSnapshot(transaction, this.tripId, this.userId)
       const operations = await readOperations(store, this.tripId, this.userId)
       const pendingIds = new Set(
@@ -221,6 +228,8 @@ export class LocalTrip {
       const accepted = new Replica(this.replicaId, this.userId, snapshot ?? undefined)
       accepted.receive(operations.filter(({ id }) => !pendingIds.has(idKey(id))))
       await this.replaceBySnapshot(transaction, accepted.snapshot())
+      // Held ones stay, so it would otherwise start again at the next message.
+      this.leftCount = (await store.count(trip)) - pendingKeys.length
     })
   }
 
@@ -425,8 +434,8 @@ export class LocalTrip {
    * Save a snapshot that covers at least as much as the saved one, and delete the operations that it
    * covers.
    *
-   * The last one of each replica stays. By its key alone other tabs see that they are behind, and
-   * which sequence number is the next.
+   * The last one of each replica stays if it is here. By its key alone other tabs see which sequence
+   * number of their own is the next.
    */
   private async replaceBySnapshot(transaction: Transaction, snapshot: Snapshot): Promise<void> {
     const store = transaction.objectStore('operations')
