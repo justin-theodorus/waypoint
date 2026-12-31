@@ -693,21 +693,21 @@ class ConvergenceMachine(RuleBasedStateMachine):
 
     @rule(replica_id=replica_ids, name=texts, now_ms=times)
     def add_traveller(self, replica_id: str, name: str, now_ms: int) -> None:
-        self.change_money(replica_id, self.replicas[replica_id].add_traveller(name, now_ms=now_ms))
+        self.record_change(replica_id, self.replicas[replica_id].add_traveller(name, now_ms=now_ms))
 
     @precondition(lambda self: self.shown_travellers())
     @rule(name=texts, now_ms=times, data=st.data())
     def set_traveller_name(self, name: str, now_ms: int, data: st.DataObject) -> None:
         replica_id, traveller = data.draw(st.sampled_from(self.shown_travellers()))
         replica = self.replicas[replica_id]
-        self.change_money(replica_id, replica.set_traveller_name(traveller, name, now_ms=now_ms))
+        self.record_change(replica_id, replica.set_traveller_name(traveller, name, now_ms=now_ms))
 
     @precondition(lambda self: self.shown_travellers())
     @rule(member=st.sampled_from([None, *USERS.values()]), now_ms=times, data=st.data())
     def set_traveller_member(self, member: str | None, now_ms: int, data: st.DataObject) -> None:
         replica_id, traveller = data.draw(st.sampled_from(self.shown_travellers()))
         replica = self.replicas[replica_id]
-        self.change_money(
+        self.record_change(
             replica_id, replica.set_traveller_member(traveller, member, now_ms=now_ms)
         )
 
@@ -716,7 +716,7 @@ class ConvergenceMachine(RuleBasedStateMachine):
     def delete_traveller(self, now_ms: int, data: st.DataObject) -> None:
         replica_id, traveller = data.draw(st.sampled_from(self.shown_travellers()))
         balances = self.replicas[replica_id].trip().balances
-        self.change_money(
+        self.record_change(
             replica_id, self.replicas[replica_id].delete_traveller(traveller, now_ms=now_ms)
         )
         assert self.replicas[replica_id].trip().balances == balances
@@ -725,7 +725,7 @@ class ConvergenceMachine(RuleBasedStateMachine):
     @rule(now_ms=times, data=st.data())
     def restore_traveller(self, now_ms: int, data: st.DataObject) -> None:
         replica_id, traveller = data.draw(st.sampled_from(self.restorable_travellers()))
-        self.change_money(
+        self.record_change(
             replica_id, self.replicas[replica_id].restore_traveller(traveller, now_ms=now_ms)
         )
 
@@ -734,7 +734,7 @@ class ConvergenceMachine(RuleBasedStateMachine):
     def add_expense(self, now_ms: int, data: st.DataObject) -> None:
         replica_id, travellers = data.draw(st.sampled_from(self.known_travellers()))
         revision = data.draw(revisions(travellers))
-        self.change_money(
+        self.record_change(
             replica_id, self.replicas[replica_id].add_expense(revision, now_ms=now_ms)
         )
 
@@ -744,14 +744,14 @@ class ConvergenceMachine(RuleBasedStateMachine):
         replica_id, expense = data.draw(st.sampled_from(self.shown_expenses()))
         revision = data.draw(revisions(dict(self.known_travellers())[replica_id]))
         replica = self.replicas[replica_id]
-        self.change_money(replica_id, replica.correct_expense(expense, revision, now_ms=now_ms))
+        self.record_change(replica_id, replica.correct_expense(expense, revision, now_ms=now_ms))
         assert Expense(expense, revision) in replica.trip().expenses
 
     @precondition(lambda self: self.shown_expenses())
     @rule(now_ms=times, data=st.data())
     def delete_expense(self, now_ms: int, data: st.DataObject) -> None:
         replica_id, expense = data.draw(st.sampled_from(self.shown_expenses()))
-        self.change_money(
+        self.record_change(
             replica_id, self.replicas[replica_id].delete_expense(expense, now_ms=now_ms)
         )
 
@@ -759,7 +759,7 @@ class ConvergenceMachine(RuleBasedStateMachine):
     @rule(now_ms=times, data=st.data())
     def restore_expense(self, now_ms: int, data: st.DataObject) -> None:
         replica_id, expense = data.draw(st.sampled_from(self.restorable_expenses()))
-        self.change_money(
+        self.record_change(
             replica_id, self.replicas[replica_id].restore_expense(expense, now_ms=now_ms)
         )
 
@@ -847,7 +847,7 @@ class ConvergenceMachine(RuleBasedStateMachine):
             if isinstance(operation.change, AddStop) and (replica_id, operation.id) not in shown
         ]
 
-    def change_money(self, replica_id: str, operation: Operation) -> None:
+    def record_change(self, replica_id: str, operation: Operation) -> None:
         """Record a change to the travellers or expenses, which must show here at once."""
         self.operations.append(operation)
         assert_expected_money(self.replicas[replica_id].trip(), self.applied(replica_id))

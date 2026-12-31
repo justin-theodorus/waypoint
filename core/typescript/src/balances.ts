@@ -14,16 +14,16 @@ export interface Balance {
  * currency always add up to zero.
  */
 export function balances(revisions: readonly Revision[]): Balance[] {
-  const totals = new Map<string, Balance>()
+  const amounts = new Map<string, Balance>()
   const add = (currency: string, traveller: OperationId, amount: number) => {
     const key = `${currency} ${idKey(traveller)}`
-    totals.set(key, { currency, traveller, amount: (totals.get(key)?.amount ?? 0) + amount })
+    amounts.set(key, { currency, traveller, amount: (amounts.get(key)?.amount ?? 0) + amount })
   }
   for (const revision of revisions) {
     add(revision.currency, revision.payer, revision.amount)
     for (const { traveller, amount } of shares(revision)) add(revision.currency, traveller, -amount)
   }
-  return [...totals.values()].toSorted(compareBalances)
+  return [...amounts.values()].toSorted(compareBalances)
 }
 
 /** What each traveller in the split carries. Together this is always the whole amount. */

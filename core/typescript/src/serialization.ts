@@ -20,7 +20,6 @@ import {
   STOP_FIELDS,
   type StopField,
   type Timestamp,
-  travellersIn,
   TRIP_FIELDS,
   type TripField,
 } from './operations.ts'
@@ -417,12 +416,7 @@ function readRevision(value: unknown): Revision {
   ) {
     throw new InvalidOperationError('shares must add up to the amount')
   }
-  const revision = { amount, currency: json.currency, payer: readId('payer', json.payer), split }
-  const [, ...travellers] = travellersIn(revision).map(idKey)
-  if (travellers.length === 0 || new Set(travellers).size < travellers.length) {
-    throw new InvalidOperationError('a split needs at least one traveller, and each only once')
-  }
-  return revision
+  return { amount, currency: json.currency, payer: readId('payer', json.payer), split }
 }
 
 function readSplit(value: unknown): Split {
@@ -430,15 +424,26 @@ function readSplit(value: unknown): Split {
   switch (type) {
     case 'equal': {
       const json = readObject('split', value, ['type', 'travellers'])
-      const travellers = readList('travellers', json.travellers)
-      return { type, travellers: travellers.map((each) => readId('traveller', each)) }
+      const travellers = readList('travellers', json.travellers).map((each) =>
+        readId('traveller', each),
+      )
+      requireDifferentTravellers(travellers)
+      return { type, travellers }
     }
     case 'exact': {
       const json = readObject('split', value, ['type', 'shares'])
-      return { type, shares: readList('shares', json.shares).map(readShare) }
+      const shares = readList('shares', json.shares).map(readShare)
+      requireDifferentTravellers(shares.map(({ traveller }) => traveller))
+      return { type, shares }
     }
     default:
       throw new InvalidOperationError('unknown split type')
+  }
+}
+
+function requireDifferentTravellers(travellers: readonly OperationId[]): void {
+  if (travellers.length === 0 || new Set(travellers.map(idKey)).size < travellers.length) {
+    throw new InvalidOperationError('a split needs at least one traveller, and each only once')
   }
 }
 
