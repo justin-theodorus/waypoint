@@ -3,16 +3,27 @@ import { readdirSync, readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import {
   InvalidOperationError,
-  type OperationId,
   operationFromJson,
   operationToJson,
   Replica,
-  type Trip,
+  snapshotFromJson,
+  snapshotToJson,
 } from '../src/index.ts'
+import { tripToJson } from './trip-json.ts'
+
+interface SnapshotJson {
+  operations: unknown[]
+}
 
 interface TripVector {
   description: string
-  steps: { receive: unknown[]; trip: unknown; version_vector: Record<string, number> }[]
+  start_from?: unknown
+  steps: {
+    receive: unknown[]
+    trip: unknown
+    version_vector: Record<string, number>
+    snapshot?: SnapshotJson
+  }[]
 }
 
 interface OperationVectors {
@@ -24,6 +35,11 @@ interface RefusedVectors {
   refused: { description: string; replace: Record<string, unknown> }[]
 }
 
+interface RefusedSnapshotVectors {
+  snapshot: Record<string, unknown>
+  refused: { description: string; replace: Record<string, unknown> }[]
+}
+
 const VECTORS = new URL('../../vectors/', import.meta.url)
 // No vector has operations from this replica.
 const READER_ID = 'f'
@@ -32,39 +48,46 @@ function readVectors(name: string): unknown {
   return JSON.parse(readFileSync(new URL(name, VECTORS), 'utf8'))
 }
 
-function idToJson(id: OperationId) {
-  return { replica_id: id.replicaId, seq: id.seq }
+function makeReader(startFrom: unknown) {
+  if (startFrom === undefined) return new Replica(READER_ID, 'f00d')
+  return new Replica(READER_ID, 'f00d', snapshotFromJson(startFrom))
 }
 
-function tripToJson(trip: Trip) {
-  return {
-    name: trip.name,
-    start_date: trip.startDate,
-    destination: trip.destination,
-    days: trip.days.map((day) => ({ id: idToJson(day.id), date: day.date })),
-  }
+/** The snapshot without the order of its operations, which depends on when they arrived. */
+function inAnyOrder(snapshot: SnapshotJson) {
+  const operations = snapshot.operations.map((each) =>
+    JSON.stringify(operationToJson(operationFromJson(each))),
+  )
+  return { ...snapshot, operations: operations.toSorted() }
 }
 
-const trips = readdirSync(new URL('trips/', VECTORS)).map((file) => ({
-  file,
-  steps: (readVectors(`trips/${file}`) as TripVector).steps,
-}))
+const trips = readdirSync(new URL('trips/', VECTORS)).map((file) => {
+  const { start_from: startFrom, steps } = readVectors(`trips/${file}`) as TripVector
+  return { file, startFrom, steps }
+})
 const { operations } = readVectors('operations.json') as OperationVectors
 const { operation: accepted, refused } = readVectors('refused-operations.json') as RefusedVectors
 
-describe.each(trips)('$file', ({ steps }) => {
+const refusedSnapshots = readVectors('refused-snapshots.json') as RefusedSnapshotVectors
+
+describe.each(trips)('$file', ({ startFrom, steps }) => {
   it('gives the expected trip after each step', () => {
-    const replica = new Replica(READER_ID, 'f00d')
+    const replica = makeReader(startFrom)
 
     for (const step of steps) {
       replica.receive(step.receive.map(operationFromJson))
       expect(tripToJson(replica.trip())).toStrictEqual(step.trip)
       expect(replica.versionVector()).toStrictEqual(step.version_vector)
+      const snapshot = snapshotToJson(replica.snapshot())
+      if (step.snapshot) expect(snapshot).toStrictEqual(step.snapshot)
+      const loaded = new Replica(READER_ID, 'f00d', snapshotFromJson(snapshot))
+      expect(tripToJson(loaded.trip())).toStrictEqual(step.trip)
+      expect(loaded.versionVector()).toStrictEqual(step.version_vector)
     }
   })
 
   it('gives the same trip in reverse order with duplicates', () => {
-    const replica = new Replica(READER_ID, 'f00d')
+    const replica = makeReader(startFrom)
     const received = steps.flatMap((step) => step.receive).map(operationFromJson)
 
     replica.receive(received.toReversed().flatMap((operation) => [operation, operation]))
@@ -72,6 +95,10 @@ describe.each(trips)('$file', ({ steps }) => {
     const last = steps.at(-1)
     expect(tripToJson(replica.trip())).toStrictEqual(last?.trip)
     expect(replica.versionVector()).toStrictEqual(last?.version_vector)
+    if (last?.snapshot) {
+      const snapshot = snapshotToJson(replica.snapshot()) as unknown as SnapshotJson
+      expect(inAnyOrder(snapshot)).toStrictEqual(inAnyOrder(last.snapshot))
+    }
   })
 })
 
@@ -86,5 +113,17 @@ describe('operation JSON', () => {
 
   it.each(refused)('refuses $description', ({ replace }) => {
     expect(() => operationFromJson({ ...accepted, ...replace })).toThrow(InvalidOperationError)
+  })
+})
+
+describe('snapshot JSON', () => {
+  const { snapshot: accepted, refused } = refusedSnapshots
+
+  it('accepts the snapshot that refused ones are made from', () => {
+    expect(snapshotToJson(snapshotFromJson(accepted))).toStrictEqual(accepted)
+  })
+
+  it.each(refused)('refuses $description', ({ replace }) => {
+    expect(() => snapshotFromJson({ ...accepted, ...replace })).toThrow(InvalidOperationError)
   })
 })

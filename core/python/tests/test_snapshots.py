@@ -260,28 +260,15 @@ def test_the_json_does_not_depend_on_the_order_in_which_replicas_were_heard() ->
     )
 
 
+# core/vectors has the rest. JavaScript cannot tell these from integers.
 @pytest.mark.parametrize(
     "replacement",
     [
-        {"extra": 1},
-        {"format_version": 0},
-        {"format_version": True},
-        {"version_vector": None},
-        {"version_vector": [["a", 2]]},
-        {"version_vector": {"A": 2}},
-        {"version_vector": {"a": 2, "b": 0}},
         {"version_vector": {"a": 2.0}},
-        {"latest_timestamp": None},
         {"latest_timestamp": {"wall_ms": 7.0, "counter": 0}},
-        {"operations": None},
-        {"operations": [{}]},
-        # It holds an operation that it does not cover, so the replica would apply it twice.
-        {"version_vector": {}},
-        {"version_vector": {"a": 1}},
-        {"operations": json.loads(SNAPSHOT_TEXT)["operations"] * 2},
     ],
 )
-def test_refuses_a_malformed_snapshot(replacement: dict[str, object]) -> None:
+def test_refuses_an_integer_written_as_a_float(replacement: dict[str, object]) -> None:
     value: dict[str, Any] = json.loads(SNAPSHOT_TEXT)
 
     with pytest.raises(InvalidOperationError):

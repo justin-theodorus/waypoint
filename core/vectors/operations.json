@@ -60,6 +60,90 @@
     {
       "description": "a restored day",
       "text": "{\"format_version\":1,\"id\":{\"replica_id\":\"a1\",\"seq\":3},\"timestamp\":{\"wall_ms\":1767225600000,\"counter\":2},\"author\":\"c0ffee\",\"change\":{\"type\":\"restore_day\",\"day\":{\"replica_id\":\"b2\",\"seq\":7}}}"
+    },
+    {
+      "description": "a stop added to Ideas",
+      "text": "{\"format_version\":1,\"id\":{\"replica_id\":\"a1\",\"seq\":3},\"timestamp\":{\"wall_ms\":1767225600000,\"counter\":2},\"author\":\"c0ffee\",\"change\":{\"type\":\"add_stop\",\"day\":null,\"place\":{\"parent\":null,\"side\":\"right\"}}}"
+    },
+    {
+      "description": "a stop added to a day",
+      "text": "{\"format_version\":1,\"id\":{\"replica_id\":\"a1\",\"seq\":3},\"timestamp\":{\"wall_ms\":1767225600000,\"counter\":2},\"author\":\"c0ffee\",\"change\":{\"type\":\"add_stop\",\"day\":{\"replica_id\":\"b2\",\"seq\":7},\"place\":{\"parent\":{\"replica_id\":\"a1\",\"seq\":2},\"side\":\"left\"}}}"
+    },
+    {
+      "description": "a stop moved to Ideas",
+      "text": "{\"format_version\":1,\"id\":{\"replica_id\":\"a1\",\"seq\":3},\"timestamp\":{\"wall_ms\":1767225600000,\"counter\":2},\"author\":\"c0ffee\",\"change\":{\"type\":\"move_stop\",\"stop\":{\"replica_id\":\"c3\",\"seq\":1},\"day\":null,\"place\":{\"parent\":null,\"side\":\"right\"}}}"
+    },
+    {
+      "description": "a stop moved to a day",
+      "text": "{\"format_version\":1,\"id\":{\"replica_id\":\"a1\",\"seq\":3},\"timestamp\":{\"wall_ms\":1767225600000,\"counter\":2},\"author\":\"c0ffee\",\"change\":{\"type\":\"move_stop\",\"stop\":{\"replica_id\":\"c3\",\"seq\":1},\"day\":{\"replica_id\":\"b2\",\"seq\":7},\"place\":{\"parent\":{\"replica_id\":\"a1\",\"seq\":2},\"side\":\"right\"}}}"
+    },
+    {
+      "description": "a stop name",
+      "text": "{\"format_version\":1,\"id\":{\"replica_id\":\"a1\",\"seq\":3},\"timestamp\":{\"wall_ms\":1767225600000,\"counter\":2},\"author\":\"c0ffee\",\"change\":{\"type\":\"set_stop_field\",\"stop\":{\"replica_id\":\"c3\",\"seq\":1},\"field\":\"name\",\"value\":\"Ramen 一蘭\"}}"
+    },
+    {
+      "description": "a cleared stop name",
+      "text": "{\"format_version\":1,\"id\":{\"replica_id\":\"a1\",\"seq\":3},\"timestamp\":{\"wall_ms\":1767225600000,\"counter\":2},\"author\":\"c0ffee\",\"change\":{\"type\":\"set_stop_field\",\"stop\":{\"replica_id\":\"c3\",\"seq\":1},\"field\":\"name\",\"value\":null}}"
+    },
+    {
+      "description": "the first time of a day",
+      "text": "{\"format_version\":1,\"id\":{\"replica_id\":\"a1\",\"seq\":3},\"timestamp\":{\"wall_ms\":1767225600000,\"counter\":2},\"author\":\"c0ffee\",\"change\":{\"type\":\"set_stop_field\",\"stop\":{\"replica_id\":\"c3\",\"seq\":1},\"field\":\"time\",\"value\":\"00:00\"}}"
+    },
+    {
+      "description": "the last time of a day",
+      "text": "{\"format_version\":1,\"id\":{\"replica_id\":\"a1\",\"seq\":3},\"timestamp\":{\"wall_ms\":1767225600000,\"counter\":2},\"author\":\"c0ffee\",\"change\":{\"type\":\"set_stop_field\",\"stop\":{\"replica_id\":\"c3\",\"seq\":1},\"field\":\"time\",\"value\":\"23:59\"}}"
+    },
+    {
+      "description": "notes with line breaks",
+      "text": "{\"format_version\":1,\"id\":{\"replica_id\":\"a1\",\"seq\":3},\"timestamp\":{\"wall_ms\":1767225600000,\"counter\":2},\"author\":\"c0ffee\",\"change\":{\"type\":\"set_stop_field\",\"stop\":{\"replica_id\":\"c3\",\"seq\":1},\"field\":\"notes\",\"value\":\"Book ahead\\nCash only\"}}"
+    },
+    {
+      "description": "an http link",
+      "text": "{\"format_version\":1,\"id\":{\"replica_id\":\"a1\",\"seq\":3},\"timestamp\":{\"wall_ms\":1767225600000,\"counter\":2},\"author\":\"c0ffee\",\"change\":{\"type\":\"set_stop_field\",\"stop\":{\"replica_id\":\"c3\",\"seq\":1},\"field\":\"link\",\"value\":\"http://example.com\"}}"
+    },
+    {
+      "description": "a link outside ASCII",
+      "text": "{\"format_version\":1,\"id\":{\"replica_id\":\"a1\",\"seq\":3},\"timestamp\":{\"wall_ms\":1767225600000,\"counter\":2},\"author\":\"c0ffee\",\"change\":{\"type\":\"set_stop_field\",\"stop\":{\"replica_id\":\"c3\",\"seq\":1},\"field\":\"link\",\"value\":\"https://example.com/a b?c=ü\"}}"
+    },
+    {
+      "description": "a stop location",
+      "text": "{\"format_version\":1,\"id\":{\"replica_id\":\"a1\",\"seq\":3},\"timestamp\":{\"wall_ms\":1767225600000,\"counter\":2},\"author\":\"c0ffee\",\"change\":{\"type\":\"set_stop_location\",\"stop\":{\"replica_id\":\"c3\",\"seq\":1},\"location\":{\"latitude_e6\":35011600,\"longitude_e6\":-135768100}}}"
+    },
+    {
+      "description": "the northeast corner of the map",
+      "text": "{\"format_version\":1,\"id\":{\"replica_id\":\"a1\",\"seq\":3},\"timestamp\":{\"wall_ms\":1767225600000,\"counter\":2},\"author\":\"c0ffee\",\"change\":{\"type\":\"set_stop_location\",\"stop\":{\"replica_id\":\"c3\",\"seq\":1},\"location\":{\"latitude_e6\":90000000,\"longitude_e6\":180000000}}}"
+    },
+    {
+      "description": "the southwest corner of the map",
+      "text": "{\"format_version\":1,\"id\":{\"replica_id\":\"a1\",\"seq\":3},\"timestamp\":{\"wall_ms\":1767225600000,\"counter\":2},\"author\":\"c0ffee\",\"change\":{\"type\":\"set_stop_location\",\"stop\":{\"replica_id\":\"c3\",\"seq\":1},\"location\":{\"latitude_e6\":-90000000,\"longitude_e6\":-180000000}}}"
+    },
+    {
+      "description": "a location at zero",
+      "text": "{\"format_version\":1,\"id\":{\"replica_id\":\"a1\",\"seq\":3},\"timestamp\":{\"wall_ms\":1767225600000,\"counter\":2},\"author\":\"c0ffee\",\"change\":{\"type\":\"set_stop_location\",\"stop\":{\"replica_id\":\"c3\",\"seq\":1},\"location\":{\"latitude_e6\":0,\"longitude_e6\":0}}}"
+    },
+    {
+      "description": "a cleared location",
+      "text": "{\"format_version\":1,\"id\":{\"replica_id\":\"a1\",\"seq\":3},\"timestamp\":{\"wall_ms\":1767225600000,\"counter\":2},\"author\":\"c0ffee\",\"change\":{\"type\":\"set_stop_location\",\"stop\":{\"replica_id\":\"c3\",\"seq\":1},\"location\":null}}"
+    },
+    {
+      "description": "a yes vote",
+      "text": "{\"format_version\":1,\"id\":{\"replica_id\":\"a1\",\"seq\":3},\"timestamp\":{\"wall_ms\":1767225600000,\"counter\":2},\"author\":\"c0ffee\",\"change\":{\"type\":\"set_vote\",\"stop\":{\"replica_id\":\"c3\",\"seq\":1},\"value\":true}}"
+    },
+    {
+      "description": "a no vote",
+      "text": "{\"format_version\":1,\"id\":{\"replica_id\":\"a1\",\"seq\":3},\"timestamp\":{\"wall_ms\":1767225600000,\"counter\":2},\"author\":\"c0ffee\",\"change\":{\"type\":\"set_vote\",\"stop\":{\"replica_id\":\"c3\",\"seq\":1},\"value\":false}}"
+    },
+    {
+      "description": "a vote taken back",
+      "text": "{\"format_version\":1,\"id\":{\"replica_id\":\"a1\",\"seq\":3},\"timestamp\":{\"wall_ms\":1767225600000,\"counter\":2},\"author\":\"c0ffee\",\"change\":{\"type\":\"set_vote\",\"stop\":{\"replica_id\":\"c3\",\"seq\":1},\"value\":null}}"
+    },
+    {
+      "description": "a deleted stop",
+      "text": "{\"format_version\":1,\"id\":{\"replica_id\":\"a1\",\"seq\":3},\"timestamp\":{\"wall_ms\":1767225600000,\"counter\":2},\"author\":\"c0ffee\",\"change\":{\"type\":\"delete_stop\",\"stop\":{\"replica_id\":\"c3\",\"seq\":1}}}"
+    },
+    {
+      "description": "a restored stop",
+      "text": "{\"format_version\":1,\"id\":{\"replica_id\":\"a1\",\"seq\":3},\"timestamp\":{\"wall_ms\":1767225600000,\"counter\":2},\"author\":\"c0ffee\",\"change\":{\"type\":\"restore_stop\",\"stop\":{\"replica_id\":\"c3\",\"seq\":1}}}"
     }
   ]
 }

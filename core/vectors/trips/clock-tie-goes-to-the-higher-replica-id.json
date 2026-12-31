@@ -18,7 +18,7 @@
           "change": { "type": "set_trip_field", "field": "name", "value": "a" }
         }
       ],
-      "trip": { "name": "ab", "start_date": null, "destination": null, "days": [] },
+      "trip": { "name": "ab", "start_date": null, "destination": null, "days": [], "ideas": [] },
       "version_vector": { "ab": 1, "a": 1 }
     },
     {
@@ -31,7 +31,7 @@
           "change": { "type": "set_trip_field", "field": "name", "value": "b" }
         }
       ],
-      "trip": { "name": "b", "start_date": null, "destination": null, "days": [] },
+      "trip": { "name": "b", "start_date": null, "destination": null, "days": [], "ideas": [] },
       "version_vector": { "ab": 1, "a": 1, "b": 1 }
     },
     {
@@ -51,7 +51,7 @@
           "change": { "type": "set_trip_field", "field": "destination", "value": "ten" }
         }
       ],
-      "trip": { "name": "b", "start_date": null, "destination": "nine", "days": [] },
+      "trip": { "name": "b", "start_date": null, "destination": "nine", "days": [], "ideas": [] },
       "version_vector": { "ab": 1, "a": 1, "b": 1, "9": 1, "10": 1 }
     }
   ]

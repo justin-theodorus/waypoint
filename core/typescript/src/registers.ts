@@ -1,4 +1,4 @@
-import { compareIds, compareTimestamps, type Operation } from './operations.ts'
+import { compareIds, compareTimestamps, type Operation, type OperationId } from './operations.ts'
 
 /** Last-writer-wins values by key. The later timestamp wins, then the higher replica ID. */
 export class Registers<Key extends string, Value> {
@@ -18,6 +18,11 @@ export class Registers<Key extends string, Value> {
 
   values(): Value[] {
     return [...this.winners.values()].map((winner) => winner.value)
+  }
+
+  /** The operations that gave the current values. */
+  winnerIds(): OperationId[] {
+    return [...this.winners.values()].map((winner) => winner.operation.id)
   }
 }
 

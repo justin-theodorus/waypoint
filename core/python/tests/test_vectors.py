@@ -9,9 +9,12 @@ from waypoint_core import (
     InvalidOperationError,
     OperationId,
     Replica,
+    Stop,
     Trip,
     operation_from_json,
     operation_to_json,
+    snapshot_from_json,
+    snapshot_to_json,
 )
 
 VECTORS = Path(__file__).parents[2] / "vectors"
@@ -32,37 +35,75 @@ def id_to_json(operation_id: OperationId) -> dict[str, object]:
     return {"replica_id": operation_id.replica_id, "seq": operation_id.seq}
 
 
+def stop_to_json(stop: Stop) -> dict[str, object]:
+    location = stop.location
+    return {
+        "id": id_to_json(stop.id),
+        "name": stop.name,
+        "time": stop.time,
+        "notes": stop.notes,
+        "link": stop.link,
+        "location": location
+        and {"latitude_e6": location.latitude_e6, "longitude_e6": location.longitude_e6},
+        "yes_votes": list(stop.yes_votes),
+        "no_votes": list(stop.no_votes),
+    }
+
+
 def trip_to_json(trip: Trip) -> dict[str, object]:
-    # The vectors have no stops until the TypeScript core does.
-    assert not trip.ideas
-    assert not any(day.stops for day in trip.days)
     return {
         "name": trip.name,
         "start_date": trip.start_date,
         "destination": trip.destination,
-        "days": [{"id": id_to_json(day.id), "date": day.date} for day in trip.days],
+        "days": [
+            {
+                "id": id_to_json(day.id),
+                "date": day.date,
+                "stops": [stop_to_json(stop) for stop in day.stops],
+            }
+            for day in trip.days
+        ],
+        "ideas": [stop_to_json(stop) for stop in trip.ideas],
     }
+
+
+def make_reader(vector: dict[str, Any]) -> Replica:
+    if "start_from" not in vector:
+        return Replica(READER_ID, "f00d")
+    return Replica(READER_ID, "f00d", snapshot_from_json(vector["start_from"]))
+
+
+def in_any_order(snapshot: dict[str, Any]) -> dict[str, Any]:
+    """The snapshot without the order of its operations, which depends on when they arrived."""
+    return {**snapshot, "operations": sorted(map(write_text, snapshot["operations"]))}
 
 
 TRIPS = {path.stem: read_vectors(f"trips/{path.name}") for path in (VECTORS / "trips").iterdir()}
 REFUSED = read_vectors("refused-operations.json")
+REFUSED_SNAPSHOTS = read_vectors("refused-snapshots.json")
 
 every_trip = pytest.mark.parametrize("vector", TRIPS.values(), ids=TRIPS.keys())
 
 
 @every_trip
 def test_each_step_gives_the_expected_trip(vector: dict[str, Any]) -> None:
-    replica = Replica(READER_ID, "f00d")
+    replica = make_reader(vector)
 
     for step in vector["steps"]:
         replica.receive(map(operation_from_json, step["receive"]))
         assert trip_to_json(replica.trip()) == step["trip"]
         assert replica.version_vector() == step["version_vector"]
+        snapshot = snapshot_to_json(replica.snapshot())
+        if "snapshot" in step:
+            assert snapshot == step["snapshot"]
+        loaded = Replica(READER_ID, "f00d", snapshot_from_json(snapshot))
+        assert trip_to_json(loaded.trip()) == step["trip"]
+        assert loaded.version_vector() == step["version_vector"]
 
 
 @every_trip
 def test_reverse_order_with_duplicates_gives_the_same_trip(vector: dict[str, Any]) -> None:
-    replica = Replica(READER_ID, "f00d")
+    replica = make_reader(vector)
     operations = [value for step in vector["steps"] for value in step["receive"]]
 
     replica.receive(operation_from_json(value) for value in reversed(operations) for _ in range(2))
@@ -70,6 +111,9 @@ def test_reverse_order_with_duplicates_gives_the_same_trip(vector: dict[str, Any
     last = vector["steps"][-1]
     assert trip_to_json(replica.trip()) == last["trip"]
     assert replica.version_vector() == last["version_vector"]
+    if "snapshot" in last:
+        snapshot = snapshot_to_json(replica.snapshot())
+        assert in_any_order(snapshot) == in_any_order(last["snapshot"])
 
 
 @pytest.mark.parametrize(
@@ -94,3 +138,21 @@ def test_accepts_the_operation_that_refused_ones_are_made_from() -> None:
 def test_refuses_what_the_other_language_refuses(replace: dict[str, object]) -> None:
     with pytest.raises(InvalidOperationError):
         operation_from_json({**REFUSED["operation"], **replace})
+
+
+def test_accepts_the_snapshot_that_refused_ones_are_made_from() -> None:
+    snapshot = REFUSED_SNAPSHOTS["snapshot"]
+
+    assert snapshot_to_json(snapshot_from_json(snapshot)) == snapshot
+
+
+@pytest.mark.parametrize(
+    "replace",
+    [
+        pytest.param(vector["replace"], id=vector["description"])
+        for vector in REFUSED_SNAPSHOTS["refused"]
+    ],
+)
+def test_refuses_the_snapshots_that_the_other_language_refuses(replace: dict[str, object]) -> None:
+    with pytest.raises(InvalidOperationError):
+        snapshot_from_json({**REFUSED_SNAPSHOTS["snapshot"], **replace})

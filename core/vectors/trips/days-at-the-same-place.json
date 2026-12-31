@@ -86,18 +86,19 @@
         "start_date": null,
         "destination": null,
         "days": [
-          { "id": { "replica_id": "9", "seq": 1 }, "date": null },
-          { "id": { "replica_id": "a", "seq": 1 }, "date": null },
-          { "id": { "replica_id": "a", "seq": 2 }, "date": null },
-          { "id": { "replica_id": "a", "seq": 3 }, "date": null },
-          { "id": { "replica_id": "a", "seq": 4 }, "date": null },
-          { "id": { "replica_id": "a", "seq": 5 }, "date": null },
-          { "id": { "replica_id": "a", "seq": 6 }, "date": null },
-          { "id": { "replica_id": "a", "seq": 7 }, "date": null },
-          { "id": { "replica_id": "a", "seq": 8 }, "date": null },
-          { "id": { "replica_id": "a", "seq": 9 }, "date": null },
-          { "id": { "replica_id": "a", "seq": 10 }, "date": null }
-        ]
+          { "id": { "replica_id": "9", "seq": 1 }, "date": null, "stops": [] },
+          { "id": { "replica_id": "a", "seq": 1 }, "date": null, "stops": [] },
+          { "id": { "replica_id": "a", "seq": 2 }, "date": null, "stops": [] },
+          { "id": { "replica_id": "a", "seq": 3 }, "date": null, "stops": [] },
+          { "id": { "replica_id": "a", "seq": 4 }, "date": null, "stops": [] },
+          { "id": { "replica_id": "a", "seq": 5 }, "date": null, "stops": [] },
+          { "id": { "replica_id": "a", "seq": 6 }, "date": null, "stops": [] },
+          { "id": { "replica_id": "a", "seq": 7 }, "date": null, "stops": [] },
+          { "id": { "replica_id": "a", "seq": 8 }, "date": null, "stops": [] },
+          { "id": { "replica_id": "a", "seq": 9 }, "date": null, "stops": [] },
+          { "id": { "replica_id": "a", "seq": 10 }, "date": null, "stops": [] }
+        ],
+        "ideas": []
       },
       "version_vector": { "a": 10, "9": 1 }
     }

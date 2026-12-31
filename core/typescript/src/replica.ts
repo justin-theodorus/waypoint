@@ -6,6 +6,7 @@ import {
   compareTimestamps,
   FORMAT_VERSION,
   idKey,
+  type Location,
   nextTimestamp,
   type Operation,
   operationFromJson,
@@ -13,27 +14,51 @@ import {
   operationToJson,
   type Place,
   references,
+  type Snapshot,
+  type StopField,
   type Timestamp,
   type TripField,
 } from './operations.ts'
 import { Registers } from './registers.ts'
 
 /**
- * A day that is on the trip.
+ * A stop that is on the trip. A detail is null until someone sets it, and once cleared.
+ *
+ * Votes are the IDs of the users who voted that way, in order. A user is in at most one of them.
+ */
+export interface Stop {
+  readonly id: OperationId
+  readonly name: string | null
+  readonly time: string | null
+  readonly notes: string | null
+  readonly link: string | null
+  readonly location: Location | null
+  readonly yesVotes: readonly string[]
+  readonly noVotes: readonly string[]
+}
+
+/**
+ * A day that is on the trip, with its stops in order.
  *
  * Its date is null until the trip has a start date, and past the last one a calendar can write.
  */
 export interface Day {
   readonly id: OperationId
   readonly date: string | null
+  readonly stops: readonly Stop[]
 }
 
-/** What a trip says now, with its days in order. A field is null until someone sets it. */
+/**
+ * What a trip says now, with its days in order. A field is null until someone sets it.
+ *
+ * Ideas end with the stops of deleted days, in the order those days had before any moves.
+ */
 export interface Trip {
   readonly name: string | null
   readonly startDate: string | null
   readonly destination: string | null
   readonly days: readonly Day[]
+  readonly ideas: readonly Stop[]
 }
 
 /** When a change is made: the wall clock in milliseconds since the Unix epoch. */
@@ -47,18 +72,51 @@ export interface DayPlacement extends ChangeTime {
 }
 
 /**
+ * Where a stop goes: in a day, or in Ideas if day is null.
+ *
+ * It goes directly after another stop shown there, or first if after is null.
+ */
+export interface StopPlacement extends ChangeTime {
+  readonly day: OperationId | null
+  readonly after: OperationId | null
+}
+
+/** The day that a stop was put in, or null for Ideas, and its place in the order. */
+interface StopPosition {
+  readonly stop: OperationId
+  readonly day: OperationId | null
+  readonly place: OperationId
+  /** The list that the place is in. */
+  readonly places: FugueList
+}
+
+interface Vote {
+  readonly user: string
+  readonly value: boolean | null
+}
+
+const EMPTY_SNAPSHOT: Snapshot = {
+  versionVector: {},
+  latestTimestamp: { wallMs: 0, counter: 0 },
+  operations: [],
+}
+
+/**
  * One replica's copy of one trip.
  *
  * Sequence numbers and version vectors belong to the trip, so a replica that holds several trips
- * counts from 1 in each. To reopen a saved replica, receive its saved operations before making a
- * change. Otherwise the change would reuse a sequence number.
+ * counts from 1 in each. To reopen a saved replica, start from its snapshot, if it has one, and
+ * receive its saved operations before making a change. Otherwise the change would reuse a sequence
+ * number.
  */
 export class Replica {
   private readonly replicaId: string
   private readonly author: string
-  private latest: Timestamp = { wallMs: 0, counter: 0 }
-  private readonly vector = new Map<string, number>()
-  // In the order they were applied, so nothing comes before an operation it depends on.
+  private readonly startedFrom: Snapshot
+  private latest: Timestamp
+  private readonly vector: Map<string, number>
+  // Those after the snapshot, in the order they were applied, so nothing comes before an operation
+  // it depends on.
   private readonly applied: Operation[] = []
   // Held operations, under the first missing operation that each one waits for.
   private readonly held = new Map<string, Map<string, Operation>>()
@@ -67,13 +125,29 @@ export class Replica {
   // Which place each day is in. The other places in the list are empty.
   private readonly dayPositions = new Registers<string, { day: OperationId; place: OperationId }>()
   private readonly dayDeletions = new Registers<string, boolean>()
+  // The stop places of each day and of Ideas, by listKey.
+  private readonly stopPlaces = new Map<string, FugueList>()
+  // Which of those lists each stop place is in.
+  private readonly listOfPlace = new Map<string, FugueList>()
+  private readonly stopPositions = new Registers<string, StopPosition>()
+  private readonly stopDeletions = new Registers<string, boolean>()
+  // One register for each field of each stop.
+  private readonly stopFields = new Registers<`${string} ${StopField}`, string | null>()
+  private readonly stopLocations = new Registers<string, Location | null>()
+  // The vote of each user on each stop.
+  private readonly votes = new Map<string, Registers<string, Vote>>()
 
-  constructor(replicaId: string, author: string) {
+  /** A snapshot is not checked again: snapshotFromJson does that. */
+  constructor(replicaId: string, author: string, snapshot: Snapshot = EMPTY_SNAPSHOT) {
     if (!isHexId(replicaId) || !isHexId(author)) {
       throw new Error('replicaId and author must be lowercase hexadecimal')
     }
     this.replicaId = replicaId
     this.author = author
+    this.startedFrom = snapshot
+    this.latest = snapshot.latestTimestamp
+    this.vector = new Map(Object.entries(snapshot.versionVector))
+    for (const operation of snapshot.operations) this.merge(operation)
   }
 
   /** Change a field here and return the operation to send to the other replicas. */
@@ -83,12 +157,12 @@ export class Replica {
 
   /** Add a day. The ID of the returned operation is the ID of the day. */
   addDay({ after, nowMs }: DayPlacement): Operation {
-    return this.change({ type: 'add_day', place: this.placeAfter(after) }, nowMs)
+    return this.change({ type: 'add_day', place: this.dayPlaceAfter(after) }, nowMs)
   }
 
   moveDay(day: OperationId, { after, nowMs }: DayPlacement): Operation {
     this.requireDay(day)
-    return this.change({ type: 'move_day', day, place: this.placeAfter(after) }, nowMs)
+    return this.change({ type: 'move_day', day, place: this.dayPlaceAfter(after) }, nowMs)
   }
 
   deleteDay(day: OperationId, { nowMs }: ChangeTime): Operation {
@@ -100,6 +174,51 @@ export class Replica {
   restoreDay(day: OperationId, { nowMs }: ChangeTime): Operation {
     if (!this.dayDeletions.get(idKey(day))) throw new Error('the day is not deleted')
     return this.change({ type: 'restore_day', day }, nowMs)
+  }
+
+  /** Add a stop. The ID of the returned operation is the ID of the stop. */
+  addStop({ day, after, nowMs }: StopPlacement): Operation {
+    return this.change({ type: 'add_stop', day, place: this.stopPlaceAfter(day, after) }, nowMs)
+  }
+
+  moveStop(stop: OperationId, { day, after, nowMs }: StopPlacement): Operation {
+    this.requireStop(stop)
+    const place = this.stopPlaceAfter(day, after)
+    return this.change({ type: 'move_stop', stop, day, place }, nowMs)
+  }
+
+  /** Change a field of a stop, or clear it with null. */
+  setStopField(
+    stop: OperationId,
+    field: StopField,
+    value: string | null,
+    { nowMs }: ChangeTime,
+  ): Operation {
+    this.requireStop(stop)
+    return this.change({ type: 'set_stop_field', stop, field, value }, nowMs)
+  }
+
+  /** Change the location of a stop, or clear it with null. */
+  setStopLocation(stop: OperationId, location: Location | null, { nowMs }: ChangeTime): Operation {
+    this.requireStop(stop)
+    return this.change({ type: 'set_stop_location', stop, location }, nowMs)
+  }
+
+  /** Vote yes (true) or no (false) as this replica's user, or take the vote back (null). */
+  setVote(stop: OperationId, value: boolean | null, { nowMs }: ChangeTime): Operation {
+    this.requireStop(stop)
+    return this.change({ type: 'set_vote', stop, value }, nowMs)
+  }
+
+  deleteStop(stop: OperationId, { nowMs }: ChangeTime): Operation {
+    this.requireStop(stop)
+    return this.change({ type: 'delete_stop', stop }, nowMs)
+  }
+
+  /** Bring back a deleted stop, with the changes and moves made to it meanwhile. */
+  restoreStop(stop: OperationId, { nowMs }: ChangeTime): Operation {
+    if (!this.stopDeletions.get(idKey(stop))) throw new Error('the stop is not deleted')
+    return this.change({ type: 'restore_stop', stop }, nowMs)
   }
 
   /**
@@ -127,6 +246,7 @@ export class Replica {
 
   trip(): Trip {
     const startDate = this.fields.get('start_date') ?? null
+    const stops = this.shownStops()
     return {
       name: this.fields.get('name') ?? null,
       startDate,
@@ -134,7 +254,9 @@ export class Replica {
       days: this.shownDays().map((id, index) => ({
         id,
         date: startDate === null ? null : dateAfter(startDate, index),
+        stops: stops.get(listKey(id)) ?? [],
       })),
+      ideas: stops.get(listKey(null)) ?? [],
     }
   }
 
@@ -143,9 +265,42 @@ export class Replica {
     return Object.fromEntries(this.vector)
   }
 
-  /** The operations applied here that a replica with this version vector does not have. */
+  /**
+   * The operations applied here that a replica with this version vector does not have.
+   *
+   * Throws if it lacks some that the snapshot this replica started from covers. They cannot be
+   * listed here, so it needs a snapshot instead.
+   */
   missingFrom(versionVector: Readonly<Record<string, number>>): Operation[] {
+    const covered = Object.entries(this.startedFrom.versionVector)
+    if (covered.some(([replicaId, seq]) => seq > (versionVector[replicaId] ?? 0))) {
+      throw new Error('operations from before the snapshot are missing')
+    }
     return this.applied.filter(({ id }) => id.seq > (versionVector[id.replicaId] ?? 0))
+  }
+
+  /** The trip as it is here, for a replica to start from. Held operations are left out. */
+  snapshot(): Snapshot {
+    const registers = [
+      this.fields,
+      this.dayDeletions,
+      this.stopDeletions,
+      this.stopFields,
+      this.stopLocations,
+      ...this.votes.values(),
+    ]
+    const winners = registers.flatMap((each) => each.winnerIds())
+    const needed = new Set([
+      ...[...this.dayPlaces, ...winners].map(idKey),
+      ...this.listOfPlace.keys(),
+    ])
+    return {
+      versionVector: this.versionVector(),
+      latestTimestamp: this.latest,
+      operations: [...this.startedFrom.operations, ...this.applied].filter(({ id }) =>
+        needed.has(idKey(id)),
+      ),
+    }
   }
 
   private change(change: Change, nowMs: number): Operation {
@@ -189,10 +344,14 @@ export class Replica {
   }
 
   private apply(operation: Operation): void {
-    const { id, timestamp, change } = operation
-    this.vector.set(id.replicaId, id.seq)
-    if (compareTimestamps(timestamp, this.latest) > 0) this.latest = timestamp
+    this.vector.set(operation.id.replicaId, operation.id.seq)
     this.applied.push(operation)
+    this.merge(operation)
+  }
+
+  private merge(operation: Operation): void {
+    const { id, timestamp, author, change } = operation
+    if (compareTimestamps(timestamp, this.latest) > 0) this.latest = timestamp
     switch (change.type) {
       case 'set_trip_field':
         this.fields.write(change.field, change.value, operation)
@@ -211,6 +370,29 @@ export class Replica {
       case 'restore_day':
         this.dayDeletions.write(idKey(change.day), false, operation)
         break
+      case 'add_stop':
+        this.putStop(id, change.day, change.place, operation)
+        break
+      case 'move_stop':
+        if (this.stopPositions.get(idKey(change.stop))) {
+          this.putStop(change.stop, change.day, change.place, operation)
+        }
+        break
+      case 'set_stop_field':
+        this.stopFields.write(`${idKey(change.stop)} ${change.field}`, change.value, operation)
+        break
+      case 'set_stop_location':
+        this.stopLocations.write(idKey(change.stop), change.location, operation)
+        break
+      case 'set_vote':
+        this.votesOn(change.stop).write(author, { user: author, value: change.value }, operation)
+        break
+      case 'delete_stop':
+        this.stopDeletions.write(idKey(change.stop), true, operation)
+        break
+      case 'restore_stop':
+        this.stopDeletions.write(idKey(change.stop), false, operation)
+        break
       default:
         change satisfies never
     }
@@ -220,6 +402,34 @@ export class Replica {
     // Throwing here would block the replica that made it, so it has no effect instead.
     if (!this.dayPlaces.add(operation.id, place)) return
     this.dayPositions.write(idKey(day), { day, place: operation.id }, operation)
+  }
+
+  private putStop(
+    stop: OperationId,
+    day: OperationId | null,
+    place: Place,
+    operation: Operation,
+  ): void {
+    if (day && !this.dayPositions.get(idKey(day))) return
+    const ownPlaces = this.stopPlacesOf(day)
+    const places = place.parent ? this.listOfPlace.get(idKey(place.parent)) : ownPlaces
+    // Only a stop in Ideas can be in another list, because it may follow one of a deleted day.
+    if (!places || (day && places !== ownPlaces)) return
+    places.add(operation.id, place)
+    this.listOfPlace.set(idKey(operation.id), places)
+    this.stopPositions.write(idKey(stop), { stop, day, place: operation.id, places }, operation)
+  }
+
+  private stopPlacesOf(day: OperationId | null): FugueList {
+    const places = this.stopPlaces.get(listKey(day)) ?? new FugueList()
+    this.stopPlaces.set(listKey(day), places)
+    return places
+  }
+
+  private votesOn(stop: OperationId): Registers<string, Vote> {
+    const votes = this.votes.get(idKey(stop)) ?? new Registers<string, Vote>()
+    this.votes.set(idKey(stop), votes)
+    return votes
   }
 
   private shownDays(): OperationId[] {
@@ -232,6 +442,54 @@ export class Replica {
     return [...this.dayPlaces].flatMap((place) => dayIn.get(idKey(place)) ?? [])
   }
 
+  /** The stops of each day on the trip and of Ideas, by listKey and in order. */
+  private shownStops(): Map<string, Stop[]> {
+    const positionIn = new Map(
+      this.stopPositions
+        .values()
+        .filter(({ stop }) => !this.stopDeletions.get(idKey(stop)))
+        .map((position) => [idKey(position.place), position]),
+    )
+    const shown = new Map<string, Stop[]>()
+    // By the first place of each day, which has its ID, so that moving a day leaves Ideas alone.
+    for (const day of [null, ...this.dayPlaces]) {
+      for (const place of this.stopPlaces.get(listKey(day)) ?? []) {
+        const position = positionIn.get(idKey(place))
+        if (!position) continue
+        const key = listKey(this.shownIn(position))
+        const stops = shown.get(key) ?? []
+        stops.push(this.readStop(position.stop))
+        shown.set(key, stops)
+      }
+    }
+    return shown
+  }
+
+  /** The day that shows a stop with this position, or null for Ideas. */
+  private shownIn({ day }: StopPosition): OperationId | null {
+    return day && !this.dayDeletions.get(idKey(day)) ? day : null
+  }
+
+  private readStop(id: OperationId): Stop {
+    const key = idKey(id)
+    const votes = this.votes.get(key)?.values() ?? []
+    const usersWith = (wanted: boolean) =>
+      votes
+        .filter(({ value }) => value === wanted)
+        .map(({ user }) => user)
+        .toSorted()
+    return {
+      id,
+      name: this.stopFields.get(`${key} name`) ?? null,
+      time: this.stopFields.get(`${key} time`) ?? null,
+      notes: this.stopFields.get(`${key} notes`) ?? null,
+      link: this.stopFields.get(`${key} link`) ?? null,
+      location: this.stopLocations.get(key) ?? null,
+      yesVotes: usersWith(true),
+      noVotes: usersWith(false),
+    }
+  }
+
   /** Throw unless the day is on the trip, and return its place. */
   private requireDay(day: OperationId): OperationId {
     const position = this.dayPositions.get(idKey(day))
@@ -241,7 +499,30 @@ export class Replica {
     return position.place
   }
 
-  private placeAfter(day: OperationId | null): Place {
+  private dayPlaceAfter(day: OperationId | null): Place {
     return this.dayPlaces.placeAfter(day && this.requireDay(day))
   }
+
+  private requireStop(stop: OperationId): StopPosition {
+    const position = this.stopPositions.get(idKey(stop))
+    if (!position || this.stopDeletions.get(idKey(stop))) {
+      throw new Error('the stop is not on the trip')
+    }
+    return position
+  }
+
+  private stopPlaceAfter(day: OperationId | null, stop: OperationId | null): Place {
+    if (day) this.requireDay(day)
+    if (!stop) return this.stopPlacesOf(day).placeAfter(null)
+    const position = this.requireStop(stop)
+    if (listKey(this.shownIn(position)) !== listKey(day)) {
+      throw new Error('the stop to follow is somewhere else')
+    }
+    return position.places.placeAfter(position.place)
+  }
+}
+
+/** Text that tells the list of each day from the others and from that of Ideas, which is null. */
+function listKey(day: OperationId | null): string {
+  return day ? idKey(day) : 'ideas'
 }

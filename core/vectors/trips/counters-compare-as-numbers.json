@@ -18,7 +18,7 @@
           "change": { "type": "set_trip_field", "field": "name", "value": "nine" }
         }
       ],
-      "trip": { "name": "ten", "start_date": null, "destination": null, "days": [] },
+      "trip": { "name": "ten", "start_date": null, "destination": null, "days": [], "ideas": [] },
       "version_vector": { "a": 1, "b": 1 }
     }
   ]
