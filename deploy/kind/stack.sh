@@ -22,7 +22,7 @@ state=$root/.kind/clusters/$cluster
 # Compose may have an image called waypoint-server.
 image=$cluster-kind-server
 wait_seconds=300
-# Nor its settings for commands.
+# Your own settings of kubectl are not used either.
 export KUBERC=off
 
 fail() { echo "stack.sh: $1" >&2; exit 1; }
@@ -68,17 +68,25 @@ get_tools() {
 
 kubectl() { "${on_this_cluster[@]}" "$@"; }
 
-ensure_cluster() {
+# Fails if the cluster is there but belongs to another checkout, or to something else entirely.
+is_there() {
   local clusters
-  (umask 077 && mkdir -p "$state")
-  clusters=$("$kind" get clusters 2>/dev/null)
-  if grep --quiet --line-regexp --fixed-strings "$cluster" <<<"$clusters"; then
+  # It says on stderr when there are none.
+  clusters=$("$kind" get clusters 2>/dev/null) || fail "kind does not work; is Docker running?"
+  grep --quiet --line-regexp --fixed-strings "$cluster" <<<"$clusters" || return 1
+  [ -d "$state" ] ||
+    fail "this checkout did not create the cluster $cluster; name another one in WAYPOINT_KIND_CLUSTER"
+}
+
+ensure_cluster() {
+  if is_there; then
     "$kind" export kubeconfig --name "$cluster" --kubeconfig "$state/kubeconfig" --quiet
     return
   fi
+  (umask 077 && mkdir -p "$state")
   # The port goes last, into the mapping that the file ends with.
   { cat "$manifests/cluster.yaml" && echo "        hostPort: ${WAYPOINT_PORT:-8080}"; } |
-    "$kind" create cluster --name "$cluster" --kubeconfig "$state/kubeconfig" --wait 180s --config -
+    "$kind" create cluster --name "$cluster" --kubeconfig "$state/kubeconfig" --wait "${wait_seconds}s" --config -
 }
 
 ensure_password() {
@@ -103,11 +111,28 @@ load_image() {
 
 # apply <stage>: apply that part of the stack and wait until it is ready.
 apply() {
-  local workload
+  local workload workloads
   kubectl apply --selector "stage=$1" --filename "$state/stack.yaml"
-  for workload in $(kubectl get statefulsets,deployments --selector "stage=$1" --output name); do
+  workloads=$(kubectl get statefulsets,deployments --selector "stage=$1" --output name)
+  for workload in $workloads; do
     kubectl rollout status "$workload" --timeout "${wait_seconds}s"
   done
+}
+
+migrate() {
+  local ended deadline=$((SECONDS + wait_seconds))
+  kubectl delete job migrate --ignore-not-found
+  apply migrate
+  # Not with `kubectl wait`, which would go on waiting when the job has failed.
+  until ended=$(kubectl get job migrate --output 'jsonpath={.status.conditions[*].type}') &&
+    [[ $ended =~ Complete|Failed ]]; do
+    [ "$SECONDS" -lt "$deadline" ] || fail "the migrations did not end in time"
+    sleep 1
+  done
+  [[ $ended != *Failed* ]] || {
+    kubectl logs --selector job-name=migrate --tail 20 >&2
+    fail "the migrations failed"
+  }
 }
 
 # The port leads to the proxy only a moment after the proxy is ready.
@@ -143,9 +168,7 @@ up() {
   kubectl kustomize --load-restrictor LoadRestrictionsNone "$state" >"$state/stack.yaml"
 
   apply databases
-  kubectl delete job migrate --ignore-not-found
-  apply migrate
-  kubectl wait --for condition=complete job migrate --timeout "${wait_seconds}s"
+  migrate
   [ -z "$with_monitoring" ] || apply monitoring
   apply servers
   wait_for_address "http://$(docker port "$cluster-control-plane" 30080/tcp | head -1)"
@@ -153,6 +176,7 @@ up() {
 
 down() {
   local images
+  is_there || echo "There is no cluster $cluster"
   "$kind" delete cluster --name "$cluster" --kubeconfig "$state/kubeconfig"
   images=$(docker image ls --filter "reference=$image" --format '{{.Repository}}:{{.Tag}}')
   # Without quotes, because it takes each as an argument.

@@ -17,7 +17,7 @@ It is at an early stage: you can sign in, create a trip, invite others with a li
 | `board` | Trip board, React and Vite (`@waypoint/board`) |
 | `server/simulation` | Simulated members, on the Python core and the real protocol, and the users and trips of the chaos and load tests |
 | `server/chaos` | Chaos tests |
-| `deploy` | Container image of the server, the proxy in front of several, and the setup of Prometheus, Tempo, Grafana and Toxiproxy. `deploy/kind` runs all of it on Kubernetes |
+| `deploy` | Container image of the server, the proxy in front of several, and the setup of Prometheus, Tempo, Grafana and Toxiproxy. `deploy/kind` runs the servers on Kubernetes |
 | `scripts` | Setup, checks and the load test, the same for people and CI |
 
 ## Install
@@ -177,7 +177,7 @@ Traces contain no emails, names, trip contents or queries, and no IDs of users, 
 deploy/kind/stack.sh up
 ```
 
-This creates a [kind](https://kind.sigs.k8s.io) cluster of one node, which is one Docker container, and starts Postgres, Redis, two sync servers and the proxy in it. The address is again `http://127.0.0.1:8080`. It needs only Docker, `curl` and `openssl`, on macOS or Linux. `kind` and `kubectl` are downloaded in fixed versions to `.kind` in this checkout, and your own `~/.kube/config` is neither read nor changed. Run `up` again after a change: it builds the image, migrates the database and replaces the servers one after another, without an interruption for anyone's edits.
+This creates a [kind](https://kind.sigs.k8s.io) cluster of one node, which is one Docker container, and starts Postgres, Redis, two sync servers and the proxy in it. The address is again `http://127.0.0.1:8080`. It needs only Docker, `curl` and `openssl`, on macOS or Linux. `kind` and `kubectl` are downloaded in fixed versions to `.kind` in this checkout, and your own `~/.kube/config` is neither read nor changed. Run `up` again after a change: it builds the image, migrates the database and replaces the servers one after another, while everyone can go on. It refuses a cluster that another checkout has created. Give yours another name in `WAYPOINT_KIND_CLUSTER` then, and another port.
 
 ```sh
 deploy/kind/stack.sh kubectl get pods                       # any command of kubectl
@@ -262,7 +262,7 @@ To kill pods instead, in a kind cluster that the command creates and deletes aga
 uv run python -m server.chaos --kubernetes
 ```
 
-The scenarios there are `kill-server`, `restart-postgres`, `restart-redis` and `rolling-restart`, in which every server is stopped and replaced in turn. That one also fails if a server did not stop by itself in time. The checks and the report are the same. Kubernetes replaces a killed pod at once, also before the time for the fault is over. CI runs this too. [ADR 0027](docs/adr/0027-chaos-runs-compare-operations-not-counts.md) has the reasons.
+The scenarios there are `kill-server`, `restart-postgres`, `restart-redis` and `rolling-restart`, in which every server is stopped and replaced in turn. That one also fails if a server did not stop by itself in time. The checks and the report are the same. Kubernetes replaces a killed pod at once, also before the time for the fault is over. CI runs this too. [ADR 0027](docs/adr/0027-chaos-runs-compare-operations-not-counts.md) and [ADR 0029](docs/adr/0029-ready-needs-postgres-and-alive-does-not.md) have the reasons.
 
 ### Server settings
 
