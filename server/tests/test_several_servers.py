@@ -2,7 +2,6 @@
 
 import contextlib
 import time
-from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict
 from uuid import uuid4
@@ -20,7 +19,6 @@ from .sync_client import (
     create_trip,
     end_blocked_connection,
     join_trip,
-    open_socket,
     relay_of,
 )
 
@@ -231,7 +229,7 @@ def test_everyone_catches_up_again_when_storing_fails_on_another_server(
 
 
 def test_members_of_a_killed_server_carry_on_at_another_without_losing_anything(
-    servers: tuple[Server, Server], create_users: CreateUsers
+    servers: tuple[Server, Server], create_users: CreateUsers, postgres_url: str
 ) -> None:
     killed, other = servers
     [ada] = create_users(1)
@@ -248,11 +246,18 @@ def test_members_of_a_killed_server_carry_on_at_another_without_losing_anything(
         for each in editing:
             each.result()
 
-    stored = _read_everything(other, ada, trip_id)
+    with join_trip(other, ada, trip_id) as connection:
+        opened = connection.replica.version_vector()
+    with psycopg.connect(postgres_url) as postgres:
+        rows = postgres.execute(
+            "SELECT operation FROM operations WHERE trip_id = %s", [trip_id]
+        ).fetchall()
+    stored = [operation for (operation,) in rows]
     acknowledged = [operation for editor in editors for operation in editor.acknowledged]
     assert len(acknowledged) == len(editors) * _Editor.EDITS
     for operation in acknowledged:
         assert operation_to_json(operation) in stored
+        assert opened[operation.id.replica_id] >= operation.id.seq
 
 
 class _Editor:
@@ -290,16 +295,3 @@ class _Editor:
         assert message["op_ids"] == [asdict(each.id) for each in self._pending]
         self.acknowledged += self._pending
         self._pending = []
-
-
-def _read_everything(server: Server, user: SignedInUser, trip_id: str) -> list[dict[str, object]]:
-    with _new_replica(server, user) as connection:
-        answer = connection.join(trip_id)
-    operations: list[dict[str, object]] = answer["ops"]
-    return operations
-
-
-@contextlib.contextmanager
-def _new_replica(server: Server, user: SignedInUser) -> Iterator[Connection]:
-    with open_socket(server, user.session) as socket:
-        yield Connection(socket, Replica(uuid4().hex, user.id))
