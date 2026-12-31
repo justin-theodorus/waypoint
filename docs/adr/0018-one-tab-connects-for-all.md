@@ -6,9 +6,9 @@ A lock alone is not enough on a phone, which suspends hidden tabs and leaves the
 
 ## Consequences
 
-Messages between tabs are only the fast way. A tab saves its operations before it tells the others, and a tab that gets the connection first reads what is pending from the storage. So when a tab dies between saving and telling, its operations are still sent. A tab that may have missed something says which operations it has, and the tab with the connection sends it the rest.
+Messages between tabs are only the fast way. A tab saves its operations before it tells the others, and a tab that gets the connection first reads what is pending from the storage. So when a tab dies between saving and telling, its operations are still sent. A tab that may have missed something says which operations it has, and the tab with the connection sends it the rest. All of them do so when another tab gets the connection.
 
-For a moment two tabs may both be connected, when a suspended one wakes up. That does no harm, because the server stores each operation once (ADR 0012).
+The connection of a suspended tab stays open until it wakes up or the server notices. Until then the server sees two from this browser. That does no harm, because the server stores each operation once (ADR 0012).
 
 Switching between tabs moves the connection, which costs a short catch-up.
 

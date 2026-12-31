@@ -2,12 +2,11 @@ import {
   type Operation,
   operationFromJson,
   operationToJson,
-  type Snapshot,
   snapshotFromJson,
   snapshotToJson,
 } from '@waypoint/core'
 import type { Role } from '@/api'
-import type { VersionVector } from '@/offline/LocalTrip'
+import type { Received, VersionVector } from '@/offline/LocalTrip'
 import type { ConnectionStatus } from '@/trip/TripSync'
 
 /** What the tabs that have the same trip open tell each other. */
@@ -16,10 +15,10 @@ export type TabMessage =
   | { type: 'hello'; replicaId: string; versionVector: VersionVector }
   /** Pending operations that a tab has saved. */
   | { type: 'made'; replicaId: string; ops: readonly Operation[] }
-  /** Operations from the server, after the snapshot if there is one. */
-  | { type: 'received'; snapshot: Snapshot | null; ops: readonly Operation[] }
+  /** What the server sent, or what a tab lacks. That may include pending operations. */
+  | ({ type: 'received'; replicaId: string } & Received)
   /** What the server has stored, as the last sequence number of each replica. */
-  | { type: 'stored'; versionVector: VersionVector }
+  | { type: 'acknowledged'; versionVector: VersionVector }
   /** How the tab with the connection is doing, and the role that it heard. */
   | { type: 'connection'; connection: ConnectionStatus; role: Role | null }
   /** The saved copy belongs to this replica now. */
@@ -43,7 +42,7 @@ export function writeTabMessage(message: TabMessage): object {
   }
 }
 
-/** Read what writeTabMessage wrote, or throw if this version of the app cannot. */
+/** Read what writeTabMessage wrote, or throw if this version of the app cannot read an operation. */
 export function readTabMessage(data: unknown): TabMessage {
   const message = data as TabMessage
   switch (message.type) {

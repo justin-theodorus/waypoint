@@ -87,7 +87,6 @@ export class TripSync {
         this.expectConnection()
         void this.withCopy(async (local) => {
           await this.refresh(local)
-          this.tellConnection()
           this.openSocket()
         })
       },
@@ -182,12 +181,16 @@ export class TripSync {
     })
   }
 
-  /** Take in what other tabs saved. If they replaced the replica, start with the new one. */
+  /**
+   * Take in what other tabs saved, and send what is new. If they replaced the replica, start with
+   * the new one.
+   */
   private async refresh(local: LocalTrip): Promise<void> {
-    const { replicaId } = local
+    const { replicaId, pending } = local
     await local.refresh()
     this.update({ trip: local.trip() ?? this.state.trip })
     if (local.replicaId !== replicaId) this.reopenSocket()
+    else this.sendIfCaughtUp(without(local.pending, pending))
   }
 
   private openSocket(): void {
@@ -314,17 +317,25 @@ export class TripSync {
         break
       case 'made': {
         const { pending } = local
-        const isKnown = message.replicaId === local.replicaId && local.addPending(message.ops)
-        if (isKnown) this.update({ trip: local.trip() })
-        else await this.refresh(local)
+        if (message.replicaId !== local.replicaId || !local.addPending(message.ops)) {
+          await this.refresh(local)
+          break
+        }
+        this.update({ trip: local.trip() })
         this.sendIfCaughtUp(without(local.pending, pending))
         break
       }
       case 'received':
+        if (message.replicaId !== local.replicaId) await this.refresh(local)
+        if (message.replicaId !== local.replicaId) {
+          // It may include refused operations, from a tab that has not heard of that yet.
+          this.sayHello(local)
+          break
+        }
         local.takeIn(message)
         this.update({ trip: local.trip() ?? this.state.trip })
         break
-      case 'stored':
+      case 'acknowledged':
         local.forgetPending(message.versionVector)
         break
       case 'connection': {
@@ -356,7 +367,7 @@ export class TripSync {
       this.tell({ type: 'replaced', replicaId: local.replicaId, isRefused: false })
     }
     const missing = local.missingFrom(versionVector)
-    if (missing) this.tell({ type: 'received', ...missing })
+    if (missing) this.tell({ type: 'received', replicaId: local.replicaId, ...missing })
     this.tellConnection()
   }
 
@@ -400,12 +411,12 @@ export class TripSync {
       // They are shown, and will be missing from the copy until the next catch-up.
       console.error('Operations from the server could not be saved', error)
     }
-    this.tell({ type: 'received', ...received })
+    this.tell({ type: 'received', replicaId: local.replicaId, ...received })
   }
 
   private async acknowledge(stored: VersionVector, local: LocalTrip): Promise<void> {
     await local.acknowledge(stored)
-    this.tell({ type: 'stored', versionVector: stored })
+    this.tell({ type: 'acknowledged', versionVector: stored })
   }
 
   private async setRole(role: Role, local: LocalTrip): Promise<void> {

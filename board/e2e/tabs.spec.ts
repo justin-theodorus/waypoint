@@ -184,6 +184,69 @@ test('another tab takes over when the connected one crashes', async ({ browser, 
   expect(new Set(link.acknowledged()).size).toBe(4)
 })
 
+test('what a tab saved but did not tell before it died still reaches everyone', async ({
+  browser,
+  server,
+}) => {
+  const { first, second, link, tripId } = await openTabs(browser, server)
+  const others = [await openTab(first, tripId), await openTab(first, tripId)]
+  await second.evaluate('BroadcastChannel.prototype.postMessage = () => undefined')
+  await addStop(second, 1, 'Never told')
+  await expect(stopsOn(second, 1)).toHaveText(['Never told'])
+  await second.close()
+  expect(link.sent()).toEqual([])
+
+  await first.close()
+
+  for (const page of others) await expect(stopsOn(page, 1)).toHaveText(['Never told'])
+  await expect.poll(link.acknowledged).toHaveLength(2)
+})
+
+test('a page that the browser keeps after leaving it gives up the connection', async ({
+  browser,
+  server,
+}) => {
+  const { first, second, tabs, link } = await openTabs(browser, server)
+  await first.evaluate("window.dispatchEvent(new PageTransitionEvent('pagehide'))")
+
+  await addStop(second, 1, 'Alfama')
+  await expect.poll(link.acknowledged).toHaveLength(2)
+  expect(link.openCount()).toBe(1)
+  await first.evaluate("window.dispatchEvent(new PageTransitionEvent('pageshow'))")
+
+  await addStop(first, 1, 'Belém')
+  for (const page of tabs) {
+    await expect(stopsOn(page, 1)).toHaveText(['Alfama', 'Belém'])
+    await expect(connection(page)).toHaveText('Online')
+  }
+  expect(link.openCount()).toBe(1)
+})
+
+test('without locks every tab connects for itself and stays connected', async ({
+  browser,
+  server,
+}) => {
+  const ada = await openBrowser(browser, server, newEmail())
+  await ada.context().addInitScript('delete Navigator.prototype.locks')
+  const tripId = await createTrip(ada)
+  const link = await SyncLink.of(ada.context())
+  await ada.goto(`/trips/${tripId}`)
+  await expect(connection(ada)).toHaveText('Online')
+  // Longer than a tab waits for another one to answer.
+  await ada.waitForTimeout(1_500)
+  await addStop(ada, 1, 'Alfama')
+  await expect.poll(link.acknowledged).toHaveLength(2)
+
+  const second = await openTab(ada, tripId)
+  await addStop(second, 1, 'Belém')
+
+  expect(link.openCount()).toBe(2)
+  for (const page of [ada, second]) {
+    await expect(stopsOn(page, 1)).toHaveText(['Alfama', 'Belém'])
+    await expect(connection(page)).toHaveText('Online')
+  }
+})
+
 test('the tab that is shown takes over from one that is hidden', async ({ browser, server }) => {
   const { first, second, tabs, link } = await openTabs(browser, server)
   await show(second, 'hidden')

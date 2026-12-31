@@ -11,7 +11,9 @@ interface Handlers {
 }
 
 type ElectionMessage =
-  { readonly type: 'who-leads' } | { readonly type: 'leading'; readonly canStay: boolean }
+  | { readonly type: 'who-leads' }
+  /** It can stay unless a visible tab needs the connection more. */
+  | { readonly type: 'leading'; readonly canStay: boolean; readonly isNew: boolean }
 
 /**
  * The tabs of this browser that keep the same trip in step. They elect one to hold the connection,
@@ -72,7 +74,7 @@ export class TripTabs {
   }
 
   private standDown(): void {
-    if (this.hasLock) this.postElection({ type: 'leading', canStay: false })
+    if (this.hasLock) this.postElection({ type: 'leading', canStay: false, isNew: false })
     this.hasLock = false
     clearTimeout(this.waitingForAnswer)
     this.withdraw?.()
@@ -113,19 +115,19 @@ export class TripTabs {
   private lead(): void {
     clearTimeout(this.waitingForAnswer)
     this.hasLock = true
-    this.sayLeading()
+    this.sayLeading({ isNew: true })
     this.handlers.onElected()
   }
 
-  private sayLeading(): void {
-    this.postElection({ type: 'leading', canStay: this.needsConnection() })
+  private sayLeading({ isNew = false } = {}): void {
+    this.postElection({ type: 'leading', canStay: this.needsConnection(), isNew })
   }
 
   private askWhoLeads(): void {
     this.handlers.onMayBeBehind()
     this.postElection({ type: 'who-leads' })
     clearTimeout(this.waitingForAnswer)
-    if (!isVisible()) return
+    if (this.hasLock || !isVisible()) return
     this.waitingForAnswer = setTimeout(() => {
       if (isVisible()) this.requestLock({ steal: true })
     }, ANSWER_TIMEOUT_MS)
@@ -149,6 +151,8 @@ export class TripTabs {
       return
     }
     clearTimeout(this.waitingForAnswer)
+    // The last one may have died before it told everything, and nobody answered meanwhile.
+    if (data.isNew) this.handlers.onMayBeBehind()
     if (!data.canStay && !this.hasLock && this.needsConnection()) this.requestLock({ steal: true })
   }
 

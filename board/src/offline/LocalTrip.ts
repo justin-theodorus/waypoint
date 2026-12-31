@@ -124,10 +124,17 @@ export class LocalTrip {
 
   /** Take in what other tabs saved, also if this one was never told. */
   async refresh(): Promise<void> {
-    this.loaded = await transact('relaxed', async (transaction) => ({
-      ...(await this.readOtherTabs(transaction)),
-      pending: await readPending(transaction, this.tripId, this.userId),
-    }))
+    this.loaded = await transact('relaxed', async (transaction) => {
+      if (!(await this.isCurrent(transaction))) return load(transaction, this.tripId, this.userId)
+      const saved = keysUnder([this.userId, this.tripId])
+      const keys = await transaction.objectStore('operations').getAllKeys(saved)
+      const vector = this.versionVector()
+      if (keys.some(([, , replicaId, seq]) => seq > (vector[replicaId] ?? 0))) {
+        return this.readAll(transaction)
+      }
+      const pending = await readPending(transaction, this.tripId, this.userId)
+      return { ...this.loaded, pending }
+    })
   }
 
   /**
@@ -225,8 +232,12 @@ export class LocalTrip {
   private async readOtherTabs(transaction: Transaction): Promise<Loaded> {
     if (!(await this.isCurrent(transaction))) return load(transaction, this.tripId, this.userId)
     if ((await this.countUnseen(transaction, this.loaded)) === 0) return this.loaded
-
     // All of them, because those operations may depend on others that are only in the other tab.
+    return this.readAll(transaction)
+  }
+
+  /** What is here, with everything that is saved. */
+  private async readAll(transaction: Transaction): Promise<Loaded> {
     const snapshot = await readSnapshot(transaction, this.tripId, this.userId)
     const loaded = snapshot ? startFrom(snapshot, this.loaded, this.userId) : this.loaded
     const store = transaction.objectStore('operations')
