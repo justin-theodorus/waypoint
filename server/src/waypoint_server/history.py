@@ -70,7 +70,7 @@ def read_operation(value: object, author: User, received_ms: int) -> Operation:
 async def append_operations(
     connection: AsyncConnection, trip_id: str, author: User, operations: Sequence[Operation]
 ) -> Appended:
-    """Store operations that one replica made, up to the first that cannot be (ADR 0011).
+    """Store operations that one replica made, up to the first that cannot be (ADR 0012).
 
     They are durable once this returns. One that is already stored stays as it is.
     """

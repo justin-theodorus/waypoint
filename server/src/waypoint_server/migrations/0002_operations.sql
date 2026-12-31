@@ -1,4 +1,4 @@
--- The last sequence number stored from each replica, and the one user it belongs to (ADR 0011).
+-- The last sequence number stored from each replica, and the one user it belongs to (ADR 0012).
 CREATE TABLE replicas (
   trip_id hex_id NOT NULL REFERENCES trips,
   replica_id hex_id NOT NULL,
