@@ -229,6 +229,12 @@ test('an unclear or impossible amount is refused', async ({ browser, server }) =
     await expect(amount).toBeFocused()
     await expect(amount).toHaveAttribute('aria-invalid', 'true')
   }
+  // In dinars, which have three decimal places, this could mean two amounts.
+  await ada.getByLabel('Currency').selectOption('KWD')
+  await amount.fill('1,200')
+  await save(ada)
+  await expect(amount).toBeFocused()
+  await ada.getByLabel('Currency').selectOption('EUR')
   await amount.fill('10000000000')
   await save(ada)
   await expect(expenses(ada)).toContainText(['€10,000,000,000.00'])
@@ -436,6 +442,35 @@ test('a form in use is not mixed with the correction of someone else', async ({
   await save(grace)
 
   for (const page of [ada, grace]) await expect(expenses(page)).toContainText(['€16.00'])
+})
+
+test('a form in use keeps everyone in it', async ({ browser, server }) => {
+  const [ada, grace] = await openSharedExpenses(browser, server, 'Ada', 'Grace', 'Linus')
+  await addExpense(ada, { ...dinner, amount: '30' })
+  await openExpense(grace, 'Dinner')
+  await grace.getByLabel('What was it for?').fill('Dinner by the river')
+
+  await travellers(ada).getByRole('button', { name: 'Linus' }).click()
+  await editor(ada).getByRole('button', { name: 'Remove traveller' }).click()
+  await expect(travellers(ada)).toHaveText(['Ada', 'Grace'])
+  await openExpense(ada, 'Dinner')
+  await ada.getByRole('checkbox', { name: 'Linus (removed)' }).click()
+  await save(ada)
+  // Nothing on the trip mentions Linus any more.
+  await expect(balances(ada, 'EUR')).toHaveText(['Ada is owed €15.00', 'Grace owes €15.00'])
+
+  await expect(
+    grace.getByRole('alert').filter({ hasText: 'Saving replaces their correction' }),
+  ).toBeVisible()
+  await expect(grace.getByRole('checkbox', { name: 'Linus' })).toBeChecked()
+  await save(grace)
+  for (const page of [ada, grace]) {
+    await expect(balances(page, 'EUR')).toHaveText([
+      'Ada is owed €20.00',
+      'Grace owes €10.00',
+      'Linus (removed) owes €10.00',
+    ])
+  }
 })
 
 test('an expense that someone deletes can be restored from its form', async ({

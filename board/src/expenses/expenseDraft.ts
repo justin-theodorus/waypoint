@@ -16,9 +16,11 @@ export function newDraft(
   currency: string,
 ): ExpenseDraft {
   const present = travellers.filter(({ isRemoved }) => !isRemoved)
+  const [you, ...others] = present.filter(({ member }) => member === userId)
   return {
     currency,
-    payer: present.find(({ member }) => member === userId)?.key ?? '',
+    // With several travellers linked to the user, only they know who paid.
+    payer: you && others.length === 0 ? you.key : '',
     split: 'equal',
     ...Object.fromEntries(present.map(({ key }) => [inField(key), IS_IN])),
   }

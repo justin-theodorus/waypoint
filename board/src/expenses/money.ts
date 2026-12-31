@@ -11,7 +11,7 @@ const CODES_BY_DIGITS = [
       'GYD HKD HNL HTG HUF IDR ILS INR IRR JMD KES KGS KHR KPW KYD KZT LAK LBP LKR LRD LSL MAD ' +
       'MDL MGA MKD MMK MNT MOP MRU MUR MVR MWK MXN MYR MZN NAD NGN NIO NOK NPR NZD PAB PEN PGK ' +
       'PHP PKR PLN QAR RON RSD RUB SAR SBD SCR SDG SEK SGD SHP SLE SOS SRD SSP STN SVC SYP SZL ' +
-      'THB TJS TMT TOP TRY TTD TWD TZS UAH USD UYU UZS VES WST XCD XCG YER ZAR ZMW ZWG',
+      'THB TJS TMT TOP TRY TTD TWD TZS UAH USD UYU UZS VED VES WST XCD XCG YER ZAR ZMW ZWG',
   ],
   [3, 'BHD IQD JOD KWD LYD OMR TND'],
 ] as const
@@ -59,9 +59,10 @@ export function amountText(amount: number, currency: string): string {
  * mean either.
  */
 export function parseAmount(text: string, currency: string): number | null {
-  const [, whole, fraction = ''] = /^(\d+)(?:[.,](\d+))?$/.exec(text.trim()) ?? []
+  const typed = text.trim()
+  const [, whole, fraction = ''] = /^(\d+)(?:[.,](\d+))?$/.exec(typed) ?? []
   const digits = digitsOf(currency)
-  if (whole === undefined || fraction.length > digits) return null
+  if (whole === undefined || fraction.length > digits || /,\d{3}$/.test(typed)) return null
   const amount = Number(whole + fraction.padEnd(digits, '0'))
   return amount <= MAX_AMOUNT ? amount : null
 }

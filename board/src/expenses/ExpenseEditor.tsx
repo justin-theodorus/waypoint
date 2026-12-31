@@ -10,6 +10,7 @@ import {
   inField,
   isSameRevision,
   readDraft,
+  shareField,
 } from '@/expenses/expenseDraft'
 import { GoneNotice } from '@/expenses/GoneNotice'
 import { MoneyFields } from '@/expenses/MoneyFields'
@@ -60,9 +61,18 @@ export function ExpenseEditor(props: Props) {
   const isOutdated = corrected !== null && latest !== null && !isSameRevision(corrected, latest)
   if (isOutdated && !hasTyped) setCorrected(latest)
 
-  const travellers = props.travellers.filter(
-    ({ key, isRemoved }) => !isRemoved || saved[inField(key)] || saved.payer === key,
-  )
+  // Someone who is no longer part of anything on the trip must not drop out of a form in use.
+  const [known, setKnown] = useState(props.travellers)
+  if (!hasTyped && known !== props.travellers) setKnown(props.travellers)
+  const current = new Set(props.travellers.map(({ key }) => key))
+  const gone = known.filter(({ key }) => !current.has(key))
+  const isInForm = (key: string) =>
+    [saved.payer, field('payer').value].includes(key) ||
+    [inField(key), shareField(key)].some((name) => saved[name] || field(name).value)
+  const travellers = [
+    ...props.travellers.filter(({ key, isRemoved }) => !isRemoved || isInForm(key)),
+    ...gone.filter(({ key }) => isInForm(key)),
+  ]
   const read = readDraft((name) => field(name).value, travellers)
 
   async function save(revision: Revision) {
