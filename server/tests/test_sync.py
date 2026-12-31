@@ -469,6 +469,7 @@ HELLO = {"type": "hello", "trip_id": "ab" * 16, "version_vector": {}, "format_ve
         json.dumps({**HELLO, "version_vector": {"\0": 1}}),
         json.dumps({**HELLO, "version_vector": {"ab": 2**70}}),
         json.dumps({**HELLO, "format_version": "1"}),
+        json.dumps({**HELLO, "is_reconnect": "yes"}),
         json.dumps({"type": "vector", "version_vector": {}}),
     ],
 )

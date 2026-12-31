@@ -13,6 +13,7 @@ from psycopg_pool import AsyncConnectionPool
 
 from waypoint_server.history import MAX_OPERATION_BYTES, read_version_vectors
 from waypoint_server.members import Role, find_roles, lock_role
+from waypoint_server.metrics import ROOMS, Propagation, PropagationPath
 from waypoint_server.server_link import ServerLink
 from waypoint_server.users import User
 
@@ -46,7 +47,7 @@ class Connection:
 
     def __init__(self, websocket: WebSocket) -> None:
         self._websocket = websocket
-        self._outbox = asyncio.Queue[str]()
+        self._outbox = asyncio.Queue[tuple[str, Propagation | None]]()
         # What the replica was last told. Read and sent under the lock, so that the last role that
         # it hears is the current one.
         self.role: Role | None = None
@@ -59,10 +60,10 @@ class Connection:
     def send(self, message: Mapping[str, object]) -> None:
         self.send_text(json.dumps(message))
 
-    def send_text(self, text: str) -> None:
+    def send_text(self, text: str, propagation: Propagation | None = None) -> None:
         # Once the connection is closing, the replica gets this when it comes back.
         with suppress(asyncio.QueueShutDown):
-            self._outbox.put_nowait(text)
+            self._outbox.put_nowait((text, propagation))
 
     def tell_stored(self, version_vector: Mapping[str, int]) -> None:
         """Say what is stored, so that a replica that lacks some of it asks for that."""
@@ -99,7 +100,10 @@ class Connection:
         with suppress(WebSocketDisconnect):
             with suppress(asyncio.QueueShutDown):
                 while True:
-                    await self._websocket.send_text(await self._outbox.get())
+                    text, propagation = await self._outbox.get()
+                    await self._websocket.send_text(text)
+                    if propagation:
+                        propagation.note_sent()
             await self._websocket.close()
 
 
@@ -123,7 +127,7 @@ class Rooms:
         """Stay in step with the other servers."""
         async with asyncio.TaskGroup() as tasks:
 
-            def take(message: Mapping[str, str]) -> None:
+            def take(message: Mapping[str, Any]) -> None:
                 self._take_from_another_server(message, tasks)
 
             background = [
@@ -138,22 +142,33 @@ class Rooms:
 
     def enter(self, trip_id: str, connection: Connection, user: User) -> None:
         self._rooms.setdefault(trip_id, {})[connection] = user
+        ROOMS.set(len(self._rooms))
 
     def leave(self, trip_id: str, connection: Connection) -> None:
         room = self._rooms.get(trip_id, {})
         room.pop(connection, None)
         if not room:
             self._rooms.pop(trip_id, None)
+        ROOMS.set(len(self._rooms))
 
     def close(self, trip_id: str) -> None:
         self._close_here(trip_id)
         self._link.send({"type": "close", "trip_id": trip_id})
 
-    def relay(self, trip_id: str, sender: Connection, message: Mapping[str, object]) -> None:
-        """Send a message to everyone on the trip except its sender, whatever their server."""
+    def relay(
+        self, trip_id: str, sender: Connection, message: Mapping[str, object], received_at: float
+    ) -> None:
+        """Send a message to everyone on the trip except its sender, whatever their server.
+
+        It came at this time by the wall clock, from which its propagation is measured.
+        """
         text = json.dumps(message)
-        self._relay_here(trip_id, text, sender)
-        self._link.send({"type": "relay", "trip_id": trip_id, "text": text})
+        self._relay_here(
+            trip_id, text, Propagation(PropagationPath.SAME_SERVER, received_at), sender
+        )
+        self._link.send(
+            {"type": "relay", "trip_id": trip_id, "text": text, "received_at": received_at}
+        )
 
     async def recheck_access(self, trip_id: str, user_id: str) -> None:
         """Apply a changed role or a removal to the user's open connections (ADR 0014).
@@ -164,12 +179,19 @@ class Rooms:
         await self._recheck_here(trip_id, user_id)
 
     def _take_from_another_server(
-        self, message: Mapping[str, str], tasks: asyncio.TaskGroup
+        self, message: Mapping[str, Any], tasks: asyncio.TaskGroup
     ) -> None:
         trip_id = message["trip_id"]
         match message["type"]:
             case "relay":
-                self._relay_here(trip_id, message["text"])
+                # A server of an earlier version does not say when it was received.
+                received_at = message.get("received_at")
+                propagation = (
+                    Propagation(PropagationPath.REDIS, received_at)
+                    if isinstance(received_at, float)
+                    else None
+                )
+                self._relay_here(trip_id, message["text"], propagation)
             case "close":
                 self._close_here(trip_id)
             case "recheck_access":
@@ -178,9 +200,15 @@ class Rooms:
             case unknown:
                 raise ValueError(f"unknown type {unknown}")
 
-    def _relay_here(self, trip_id: str, text: str, sender: Connection | None = None) -> None:
+    def _relay_here(
+        self,
+        trip_id: str,
+        text: str,
+        propagation: Propagation | None,
+        sender: Connection | None = None,
+    ) -> None:
         for connection in self._rooms.get(trip_id, {}).keys() - {sender}:
-            connection.send_text(text)
+            connection.send_text(text, propagation)
 
     def _close_here(self, trip_id: str) -> None:
         for connection in self._rooms.get(trip_id, {}):

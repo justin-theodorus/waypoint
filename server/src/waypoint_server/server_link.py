@@ -4,6 +4,7 @@ import asyncio
 import json
 import logging
 from collections.abc import Callable, Mapping
+from typing import Any
 from uuid import uuid4
 
 from redis.asyncio import Redis
@@ -35,7 +36,7 @@ class ServerLink:
         # Whether messages get through in each direction, once that is known.
         self._gets_through: dict[str, bool] = {}
 
-    def send(self, message: Mapping[str, str]) -> None:
+    def send(self, message: Mapping[str, object]) -> None:
         try:
             self._waiting.put_nowait(json.dumps({**message, "server": self._server_id}))
         except asyncio.QueueFull:
@@ -57,7 +58,7 @@ class ServerLink:
             else:
                 self._note("to")
 
-    async def receive(self, handle: Callable[[Mapping[str, str]], None]) -> None:
+    async def receive(self, handle: Callable[[Mapping[str, Any]], None]) -> None:
         """Hand over every message from other servers, until cancelled."""
         while True:
             try:
@@ -72,7 +73,7 @@ class ServerLink:
                 self._note("from", repr(error))
             await asyncio.sleep(RECONNECT_DELAY_SECONDS)
 
-    def _read(self, data: bytes, handle: Callable[[Mapping[str, str]], None]) -> None:
+    def _read(self, data: bytes, handle: Callable[[Mapping[str, Any]], None]) -> None:
         try:
             message = json.loads(data)
             if message["server"] != self._server_id:

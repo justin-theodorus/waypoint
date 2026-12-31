@@ -133,6 +133,20 @@ def count_operations(version_vector: Mapping[str, int]) -> int:
     return sum(version_vector.values())
 
 
+async def read_log_size(connection: AsyncConnection) -> tuple[int, int]:
+    """How many operations are stored, of all trips, and their bytes on disk with indexes."""
+    # Not count(*), which would read every operation.
+    cursor = await connection.execute(
+        """
+        SELECT coalesce(sum(last_seq), 0)::bigint, pg_total_relation_size('operations')
+        FROM replicas
+        """
+    )
+    row = await cursor.fetchone()
+    assert row is not None
+    return row[0], row[1]
+
+
 async def find_missing_operations(
     connection: AsyncConnection, trip_id: str, version_vector: Mapping[str, int]
 ) -> list[dict[str, object]]:

@@ -77,7 +77,12 @@ class Connection:
         assert isinstance(message, dict)
         return message
 
-    def join(self, trip_id: str, version_vector: Mapping[str, int] | None = None) -> dict[str, Any]:
+    def join(
+        self,
+        trip_id: str,
+        version_vector: Mapping[str, int] | None = None,
+        is_reconnect: bool = False,
+    ) -> dict[str, Any]:
         """Say hello and return the answer."""
         vector = self.replica.version_vector() if version_vector is None else version_vector
         self.send(
@@ -86,6 +91,7 @@ class Connection:
                 "trip_id": trip_id,
                 "version_vector": dict(vector),
                 "format_version": FORMAT_VERSION,
+                "is_reconnect": is_reconnect,
             }
         )
         # The server may relay operations of others before it answers.
@@ -133,11 +139,12 @@ def join_trip(
     trip_id: str,
     replica: Replica | None = None,
     origin: str | None = None,
+    is_reconnect: bool = False,
 ) -> Iterator[Connection]:
     """Connect as a new replica, or as an existing one, and catch up."""
     with open_socket(server, user.session, origin) as socket:
         connection = Connection(socket, replica or Replica(uuid4().hex, user.id))
-        answer = connection.join(trip_id)
+        answer = connection.join(trip_id, is_reconnect=is_reconnect)
         assert answer["type"] == "catchup", answer
         yield replace(connection, role=answer["role"])
 
