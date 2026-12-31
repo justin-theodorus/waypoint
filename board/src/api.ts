@@ -23,6 +23,12 @@ export interface Member extends User {
   role: Role
 }
 
+/** What every member may know about the others. */
+export interface MemberName {
+  id: string
+  name: string
+}
+
 export interface Invite {
   id: string
   role: InvitedRole
@@ -63,6 +69,9 @@ export const deleteTrip = (tripId: string) =>
   request<void>(`/api/trips/${tripId}`, undefined, 'DELETE')
 
 export const getMembers = (tripId: string) => request<Member[]>(`/api/trips/${tripId}/members`)
+
+export const getMemberNames = (tripId: string) =>
+  request<MemberName[]>(`/api/trips/${tripId}/member-names`)
 
 export const changeRole = (tripId: string, memberId: string, role: InvitedRole) =>
   request<void>(`/api/trips/${tripId}/members/${memberId}`, { role }, 'PATCH')

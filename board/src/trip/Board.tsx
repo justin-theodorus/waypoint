@@ -21,7 +21,9 @@ import { stopMoves } from '@/trip/stopMoves'
 import { stopName } from '@/trip/stopName'
 import { hasDay, tripChanges } from '@/trip/tripChanges'
 import type { TripSync } from '@/trip/TripSync'
+import type { NameOf } from '@/trip/useMemberNames'
 import { type Means, useMove } from '@/trip/useMove'
+import { Votes } from '@/trip/Votes'
 
 type Deleted =
   | { readonly type: 'stop'; readonly stop: Stop }
@@ -30,10 +32,12 @@ type Deleted =
 interface Props {
   trip: Trip
   sync: TripSync
+  userId: string
+  nameOf: NameOf
 }
 
 /** Ideas and the days of a trip, and everything that changes them. */
-export function Board({ trip, sync }: Props) {
+export function Board({ trip, sync, userId, nameOf }: Props) {
   const changes = stopChanges(sync)
   const dayChanges = tripChanges(sync)
   const stopHelpId = useId()
@@ -151,6 +155,14 @@ export function Board({ trip, sync }: Props) {
         isMoving={isMoving}
         isLifted={isMoving && move.by === 'keyboard'}
         moveHelpId={stopHelpId}
+        votes={
+          <Votes
+            stop={stop}
+            userId={userId}
+            nameOf={nameOf}
+            onVote={(value) => void changes.vote(stop.id, value)}
+          />
+        }
         showRequest={requestFor(stop.id)}
         onShown={clearShowRequest}
         onOpen={() => setOpened(stop)}

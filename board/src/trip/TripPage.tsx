@@ -13,6 +13,7 @@ import { ConnectionIndicator } from '@/trip/ConnectionIndicator'
 import { ReadOnlyBoard } from '@/trip/ReadOnlyBoard'
 import { TripHeader } from '@/trip/TripHeader'
 import { hasUnsent, type TripState } from '@/trip/TripSync'
+import { useMemberNames } from '@/trip/useMemberNames'
 import { useTripSync } from '@/trip/useTripSync'
 
 interface Props {
@@ -38,6 +39,8 @@ function OpenTrip({
   const { sync, state } = useTripSync(tripId, user.id, signIns)
   const { status, connection, trip, role, isUpdateNeeded } = state
   const isUsable = status === 'open' || status === 'signed-out'
+  const isConnected = connection !== 'offline'
+  const nameOf = useMemberNames(tripId, user.id, { trip, isConnected })
   const [isSharing, setIsSharing] = useState(false)
   const navigate = useNavigate()
 
@@ -101,7 +104,11 @@ function OpenTrip({
           {isSharing && role === 'owner' && (
             <Sharing key={signIns} tripId={tripId} onSignedOut={onSignedOut} />
           )}
-          {canEdit(role) ? <Board trip={trip} sync={sync} /> : <ReadOnlyBoard trip={trip} />}
+          {canEdit(role) ? (
+            <Board trip={trip} sync={sync} userId={user.id} nameOf={nameOf} />
+          ) : (
+            <ReadOnlyBoard trip={trip} nameOf={nameOf} />
+          )}
         </>
       )}
     </div>

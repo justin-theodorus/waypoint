@@ -38,6 +38,12 @@ export const stopChanges = (sync: TripSync) => ({
       for (const { field, value } of changes) replica.setStopField(stop, field, value, { nowMs })
     }),
 
+  /** Vote yes or no, or take the vote back with null, unless someone has just deleted the stop. */
+  vote: (stop: OperationId, value: boolean | null) =>
+    sync.change((replica, nowMs) => {
+      if (findStop(replica.trip(), stop)) replica.setVote(stop, value, { nowMs })
+    }),
+
   delete: (stop: OperationId) =>
     sync.change((replica, nowMs) => replica.deleteStop(stop, { nowMs })),
 
