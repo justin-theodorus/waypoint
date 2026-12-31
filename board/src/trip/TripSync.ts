@@ -261,11 +261,11 @@ export class TripSync {
     this.openSocket()
   }
 
-  private reconnect(): void {
+  private reconnect(delayMs = this.backoff.nextDelayMs()): void {
     if (this.isCaughtUp && !this.isInBackground) this.hasLostConnection = true
     this.closeSocket()
     this.update({ connection: 'offline' })
-    this.reconnecting = setTimeout(() => this.reopenSocket(), this.backoff.nextDelayMs())
+    this.reconnecting = setTimeout(() => this.reopenSocket(), delayMs)
   }
 
   /** The browser keeps the socket for a while when the network goes, but nothing gets through. */
@@ -526,7 +526,7 @@ export class TripSync {
       console.error("The server's time could not be saved", error)
     }
     if (outcome === 'replaced') await this.refresh(local)
-    if (outcome === 'late') this.reconnect()
+    if (outcome === 'late') this.reconnect(this.backoff.correctionDelayMs())
     if (outcome === 'replaced' || outcome === 'late') return false
     // An acknowledgement may have been lost with the last connection.
     this.tell({ type: 'acknowledged', versionVector: stored })
@@ -603,7 +603,7 @@ export class TripSync {
     const nowMs = serverMs + performance.now() - elapsedMs
     if (operations.some((operation) => isTooFarAhead(operation, nowMs))) {
       // Someone set the clock here since the catch-up. The next one corrects them.
-      this.reconnect()
+      this.reconnect(this.backoff.correctionDelayMs())
       return
     }
     for (const batch of inBatches(operations)) this.socket?.send(opsMessage(batch))

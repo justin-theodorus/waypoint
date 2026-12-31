@@ -14,23 +14,13 @@ import {
   openLoneTab,
   openStop,
   save,
+  setClock,
   stopsOn,
 } from './trips.ts'
 
 const DAY_MS = 24 * 60 * 60 * 1_000
 const HOUR_MS = 60 * 60 * 1_000
 const MINUTE_MS = 60 * 1_000
-
-/** Set the clock of this page, also after it is loaded again. */
-async function setClock(page: Page, leadMs: number) {
-  // Text, because these tests are not compiled for a browser.
-  const script = `{
-    window.rightNow ??= Date.now.bind(Date)
-    Date.now = () => window.rightNow() + ${leadMs}
-  }`
-  await page.context().addInitScript(script)
-  await page.evaluate(script)
-}
 
 /** Two editors with the same trip open, and the link of the first one. */
 async function openTrip(browser: Browser, server: RunningServer) {
@@ -220,7 +210,7 @@ test('a fast clock is corrected after the copy was compacted', async ({ browser,
   expect(await countOperations(reopened, tripId, 'pending')).toBe(0)
   // This tab still has the operations with their old timestamps.
   await addStop(lone, 2, 'Third')
-  goOnline()
+  await goOnline()
   await expect(connection(lone)).toHaveText('Online')
   await link.cut()
   await reopened.reload()

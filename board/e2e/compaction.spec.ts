@@ -129,7 +129,7 @@ test('pending operations of another tab survive it, and none of its IDs is used 
   await addStop(lone, 3, 'Old copy')
   await expect(stopsOn(lone, 3)).toHaveText(['Pending in the other tab', 'Old copy'])
   await expect(stopsOn(lone, 1)).toHaveText(['Alfama', 'Belém Tower'])
-  goOnline()
+  await goOnline()
 
   await expect(connection(lone)).toHaveText('Online')
   await expect(stopsOn(page, 3)).toHaveText(['Pending in the other tab', 'Old copy'])
@@ -220,7 +220,7 @@ test('a tab whose own operations were all compacted does not use their IDs again
   await expect(stopsOn(lone, 2)).toHaveCount(0)
   await addStop(lone, 2, 'Four')
   await expect(stopsOn(lone, 2)).toHaveText(['One', 'Two', 'Three', 'Four'])
-  goOnline()
+  await goOnline()
 
   await expect(connection(lone)).toHaveText('Online')
   await expect.poll(async () => countOperations(lone, tripId, 'pending')).toBe(0)

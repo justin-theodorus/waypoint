@@ -94,7 +94,7 @@ test('a tab with an old copy carries on from the snapshot of another tab', async
 
   await expect(stopsOn(old, 1)).toHaveCount(3)
   await expect(old.getByRole('alert').filter({ hasText: 'could not be saved' })).toHaveCount(0)
-  goOnline()
+  await goOnline()
   await expect(connection(old)).toHaveText('Online')
   for (const page of [ada, old]) {
     await expect(stopsOn(page, 1).filter({ hasText: 'Old tab' })).toHaveCount(1)

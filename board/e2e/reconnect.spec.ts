@@ -2,13 +2,14 @@ import type { Browser, Page } from '@playwright/test'
 import { type RunningServer, startServer } from './server.ts'
 import { SyncLink } from './sync-link.ts'
 import { expect, test } from './test.ts'
-import { connection, createTrip, newEmail, openBrowser } from './trips.ts'
+import { addStop, connection, createTrip, newEmail, openBrowser, setClock } from './trips.ts'
 
 const BOARDS = 20
 const WINDOW_MS = 250
 const RECONNECT_TIMEOUT_MS = 30_000
 const TEST_TIMEOUT_MS = 90_000
 const SETTLE_MS = 300
+const DAY_MS = 24 * 60 * 60 * 1_000
 
 test('the board waits longer after each failed attempt, until the network is back', async ({
   browser,
@@ -43,6 +44,32 @@ test('the board also waits longer when its connections do not last', async ({
     await expectAttemptAfter(seconds, page, link)
     await expect(connection(page)).toHaveText('Online')
   }
+})
+
+test('a clock that is set makes the board wait only a moment, also after failures', async ({
+  browser,
+  server,
+}) => {
+  const { page, link } = await openWithStoppedClock(browser, server)
+  await page.clock.runFor(60_000)
+  for (const seconds of [2, 4, 8]) {
+    await link.drop()
+    await expect(connection(page)).toHaveText('Offline')
+    await expectAttemptAfter(seconds, page, link)
+    await expect(connection(page)).toHaveText('Online')
+  }
+
+  await setClock(page, DAY_MS)
+  await addStop(page, 1, 'Alfama')
+  await expect(connection(page)).toHaveText('Offline')
+  await expectAttemptAfter(1, page, link)
+  await expect(connection(page)).toHaveText('Online')
+  await expect.poll(() => link.acknowledged().length).toBeGreaterThan(0)
+
+  // The day does not count as time that the connection lasted, so the failures still do.
+  await link.drop()
+  await expect(connection(page)).toHaveText('Offline')
+  await expectAttemptAfter(16, page, link)
 })
 
 for (const { end, message, make } of [
