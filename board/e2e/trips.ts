@@ -164,3 +164,26 @@ const COUNT_SAVED_TRIPS = `new Promise((resolve, reject) => {
 
 /** How many trips this browser has a copy of. */
 export const savedTripCount = (page: Page) => page.evaluate<number>(COUNT_SAVED_TRIPS)
+
+/** Every operation of the trip once, and none missing. */
+export async function expectGapless(
+  server: RunningServer,
+  tripId: string,
+  madeHere: readonly string[],
+) {
+  const stored = await server.storedOperations(tripId)
+  expect(new Set(stored).size).toBe(stored.length)
+  const made = new Set(madeHere)
+  expect(stored).toEqual(expect.arrayContaining([...made]))
+  const seqs = [...made].map((id) => Number(id.split(' ')[1])).toSorted((a, b) => a - b)
+  expect(seqs).toEqual(seqs.map((_, index) => index + 1))
+}
+
+/** Makes a tab neither hear nor tell the others anything, as in a version without shared tabs. */
+export const KEEP_TO_ITSELF = `
+  delete Navigator.prototype.locks
+  window.BroadcastChannel = class extends EventTarget {
+    postMessage() {}
+    close() {}
+  }
+`

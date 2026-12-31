@@ -5,6 +5,8 @@ import { preview } from 'vite'
 
 const STARTUP_TIMEOUT_MS = 20_000
 const LOG_TIMEOUT_MS = 5_000
+/** More than the server needs to build one. */
+const RENAMES_FOR_A_SNAPSHOT = 501
 const root = fileURLToPath(new URL('../..', import.meta.url))
 
 export interface RunningServer {
@@ -17,8 +19,11 @@ export interface RunningServer {
   addMember(tripId: string, email: string, role: 'editor' | 'viewer'): Promise<void>
   /** Make a trip look as if it had been created earlier. */
   backdateTrip(tripId: string, byMs: number): Promise<void>
-  /** Have this member rename a new stop on day 1 so often that the trip gets a snapshot. */
+  /** Have this member rename a new stop on day 1 this often. The last name is the given one. */
+  addHistory(tripId: string, email: string, stopName: string, renames: number): Promise<void>
+  /** The same, so often that the trip gets a snapshot. */
   addLongHistory(tripId: string, email: string, stopName: string): Promise<void>
+  buildSnapshot(tripId: string): Promise<void>
   /** The IDs of all operations of a trip in Postgres, as text. */
   storedOperations(tripId: string): Promise<string[]>
   /** The timestamp of each of them, by that ID. */
@@ -83,16 +88,14 @@ with psycopg.connect(os.environ["WAYPOINT_DATABASE_URL"]) as database:
     )
 `
 
-const ADD_LONG_HISTORY = `
+const ADD_HISTORY = `
 import asyncio, os, sys, psycopg
 from waypoint_core import Replica
 from waypoint_server.history import append_operations, now_ms
-from waypoint_server.snapshots import (
-    OPERATIONS_PER_SNAPSHOT, build_snapshot, load_replica, read_catch_up
-)
+from waypoint_server.snapshots import load_replica, read_catch_up
 from waypoint_server.users import find_or_create_user, new_id
 
-async def main(trip_id, email, stop_name):
+async def main(trip_id, email, stop_name, renames):
     url = os.environ["WAYPOINT_DATABASE_URL"]
     async with await psycopg.AsyncConnection.connect(url) as database:
         user = await find_or_create_user(database, email)
@@ -100,7 +103,7 @@ async def main(trip_id, email, stop_name):
         replica = Replica(new_id(), user.id, stored.snapshot())
         before = replica.version_vector()
         stop = replica.add_stop(day=replica.trip().days[0].id, after=None, now_ms=now_ms()).id
-        for number in range(OPERATIONS_PER_SNAPSHOT):
+        for number in range(int(renames) - 1):
             replica.set_stop_field(stop, "name", f"Name {number}", now_ms=now_ms())
         replica.set_stop_field(stop, "name", stop_name, now_ms=now_ms())
         appended = await append_operations(
@@ -108,7 +111,6 @@ async def main(trip_id, email, stop_name):
         )
         if appended.refusal:
             raise appended.refusal
-        await build_snapshot(database, trip_id)
 
 asyncio.run(main(*sys.argv[1:]))
 `
@@ -133,6 +135,12 @@ export async function startServer(): Promise<RunningServer> {
     })
     const url = board.resolvedUrls?.local[0]
     if (!url) throw new Error('the board has no URL')
+    const addHistory = async (tripId: string, email: string, stopName: string, renames: number) => {
+      await finish('python', '-c', ADD_HISTORY, tripId, email, stopName, String(renames))
+    }
+    const buildSnapshot = async (tripId: string) => {
+      await runCommand('build-snapshot', tripId)
+    }
     return {
       url,
       loggedCode: (email) =>
@@ -148,9 +156,12 @@ export async function startServer(): Promise<RunningServer> {
       backdateTrip: async (tripId, byMs) => {
         await finish('python', '-c', BACKDATE, tripId, String(byMs))
       },
+      addHistory,
       addLongHistory: async (tripId, email, stopName) => {
-        await finish('python', '-c', ADD_LONG_HISTORY, tripId, email, stopName)
+        await addHistory(tripId, email, stopName, RENAMES_FOR_A_SNAPSHOT)
+        await buildSnapshot(tripId)
       },
+      buildSnapshot,
       storedOperations: async (tripId) =>
         JSON.parse(await finish('python', '-c', LIST_OPERATIONS, tripId)) as string[],
       storedTimestamps: async (tripId) =>

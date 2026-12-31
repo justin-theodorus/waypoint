@@ -1,6 +1,15 @@
 import { replicaOf, SyncLink } from './sync-link.ts'
 import { expect, test } from './test.ts'
-import { addStop, connection, createTrip, newEmail, openBrowser, signIn, stopsOn } from './trips.ts'
+import {
+  addStop,
+  connection,
+  createTrip,
+  KEEP_TO_ITSELF,
+  newEmail,
+  openBrowser,
+  signIn,
+  stopsOn,
+} from './trips.ts'
 
 test('a trip with a long history opens from a snapshot', async ({ browser, server }) => {
   const adaEmail = newEmail()
@@ -62,15 +71,6 @@ test('changes made offline survive catching up from a snapshot', async ({ browse
   await expect(stopsOn(other, 1)).toHaveText(['Belém Tower'])
   await expect(stopsOn(other, 2)).toHaveText(['Sent', 'Pending', 'After the reload'])
 })
-
-// Text, because these tests are not compiled for a browser. As in a version without shared tabs.
-const KEEP_TO_ITSELF = `
-  delete Navigator.prototype.locks
-  window.BroadcastChannel = class extends EventTarget {
-    postMessage() {}
-    close() {}
-  }
-`
 
 test('a tab with an old copy carries on from the snapshot of another tab', async ({
   browser,

@@ -23,6 +23,8 @@ export class SyncLink {
   losesRoles = false
   /** Whether the next operations from the server get lost, as between two servers. */
   losesNextOperations = false
+  /** Whether nothing arrives of what others do, or that they did anything. */
+  losesNews = false
   /** Whether the connection is cut once the server has said that something is wrong. */
   cutsAfterErrors = false
   /** Whether operations from the board stay on the way, also when the connection is cut. */
@@ -128,6 +130,7 @@ export class SyncLink {
       this.messages.push({ from: 'server', message })
       if (message.type === 'ack' && this.losesAcks) return
       if (message.type === 'role' && this.losesRoles) return
+      if ((message.type === 'ops' || message.type === 'vector') && this.losesNews) return
       if (message.type === 'ops' && this.losesNextOperations) {
         this.losesNextOperations = false
         return

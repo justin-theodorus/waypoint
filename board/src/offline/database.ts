@@ -47,12 +47,15 @@ export interface SavedClock {
 interface Schema extends DBSchema {
   /** The one replica here, under CURRENT. It belongs to whoever signed in last. */
   replica: { key: string; value: SavedReplica }
-  /** With the snapshot, the full copy of each trip. Pending operations are included. */
+  /**
+   * With the snapshot, the full copy of each trip. Pending operations are included. The last one of
+   * each replica is always here, also if the snapshot covers it.
+   */
   operations: { key: OperationKey; value: unknown }
   pending: { key: OperationKey; value: unknown }
   /** What the user may do on each trip, as the server last said. */
   roles: { key: TripKey; value: Role }
-  /** Where the copy of a trip starts from, if the server sent a snapshot. Since version 3. */
+  /** Where the copy of a trip starts from, once it is long. Since version 3. */
   snapshots: { key: TripKey; value: unknown }
   /** Whoever signed in last, under CURRENT, to open the app without a network. Since version 4. */
   user: { key: string; value: User }

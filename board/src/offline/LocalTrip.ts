@@ -25,6 +25,8 @@ import { dropTrip, tellTripGone } from '@/offline/savedUser'
 
 const REPLICA_ID_BYTES = 16
 const CURRENT = 'current'
+/** As many as the server waits for before it builds a snapshot (ADR 0016). */
+const OPERATIONS_BEFORE_COMPACTION = 500
 
 export type VersionVector = Readonly<Record<string, number>>
 
@@ -193,6 +195,32 @@ export class LocalTrip {
         ops.map((operation) => store.put(operationToJson(operation), this.keyOf(operation))),
       )
       return true
+    })
+  }
+
+  /**
+   * Replace what is saved by a snapshot of it, once there are many operations that are not pending.
+   *
+   * It is made from what is saved and not from what this tab has, because another tab may have
+   * saved more (ADR 0024).
+   */
+  async compact(): Promise<void> {
+    await transact('relaxed', async (transaction) => {
+      const trip = keysUnder([this.userId, this.tripId])
+      const store = transaction.objectStore('operations')
+      const [count, pendingKeys] = await Promise.all([
+        store.count(trip),
+        transaction.objectStore('pending').getAllKeys(trip),
+      ])
+      if (count - pendingKeys.length < OPERATIONS_BEFORE_COMPACTION) return
+      const snapshot = await readSnapshot(transaction, this.tripId, this.userId)
+      const operations = await readOperations(store, this.tripId, this.userId)
+      const pendingIds = new Set(
+        pendingKeys.map(([, , replicaId, seq]) => idKey({ replicaId, seq })),
+      )
+      const accepted = new Replica(this.replicaId, this.userId, snapshot ?? undefined)
+      accepted.receive(operations.filter(({ id }) => !pendingIds.has(idKey(id))))
+      await this.replaceBySnapshot(transaction, accepted.snapshot())
     })
   }
 
@@ -386,14 +414,30 @@ export class LocalTrip {
     return transaction.objectStore('operations').count(unseen)
   }
 
-  /** Operations that it covers stay, because other tabs find the last sequence number in them. */
   private async saveSnapshot(transaction: Transaction, snapshot: Snapshot): Promise<void> {
     const saved = await readSnapshot(transaction, this.tripId, this.userId)
     // Another tab may have a newer one, and saved only the operations after that.
     if (saved && covers(saved.versionVector, snapshot.versionVector)) return
-    await transaction
-      .objectStore('snapshots')
-      .put(snapshotToJson(snapshot), [this.userId, this.tripId])
+    await this.replaceBySnapshot(transaction, combine(saved, snapshot))
+  }
+
+  /**
+   * Save a snapshot that covers at least as much as the saved one, and delete the operations that it
+   * covers.
+   *
+   * The last one of each replica stays. By its key alone other tabs see that they are behind, and
+   * which sequence number is the next.
+   */
+  private async replaceBySnapshot(transaction: Transaction, snapshot: Snapshot): Promise<void> {
+    const store = transaction.objectStore('operations')
+    await Promise.all([
+      transaction
+        .objectStore('snapshots')
+        .put(snapshotToJson(snapshot), [this.userId, this.tripId]),
+      ...Object.entries(snapshot.versionVector)
+        .filter(([, seq]) => seq > 1)
+        .map(([replicaId, seq]) => store.delete(this.keysOf(replicaId, 1, seq - 1))),
+    ])
   }
 
   private async isCurrent(transaction: Transaction): Promise<boolean> {
@@ -447,11 +491,18 @@ async function load(transaction: Transaction, tripId: string, userId: string): P
 function startFrom(snapshot: Snapshot, loaded: Loaded, userId: string): Loaded {
   const { replicaId, replica, pending } = loaded
   if (covers(replica.versionVector(), snapshot.versionVector)) return loaded
-  const started = new Replica(replicaId, userId, snapshot)
-  started.receive(replica.missingFrom(snapshot.versionVector))
+  const start = combine(loaded.snapshot, snapshot)
+  const started = new Replica(replicaId, userId, start)
+  started.receive(replica.missingFrom(start.versionVector))
   // Also those that were held until now.
   started.receive(pending)
-  return { ...loaded, replica: started, snapshot }
+  return { ...loaded, replica: started, snapshot: start }
+}
+
+/** One of them may cover operations that the other lacks, and the browser has them nowhere else. */
+function combine(saved: Snapshot | null, snapshot: Snapshot): Snapshot {
+  if (!saved || covers(snapshot.versionVector, saved.versionVector)) return snapshot
+  return Replica.combineSnapshots(saved, snapshot)
 }
 
 /** The trip as the group has it, as far as this browser knows. */

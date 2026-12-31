@@ -331,6 +331,17 @@ export class TripSync {
         message satisfies never
     }
     this.showProgress()
+    await this.compact(local)
+  }
+
+  /** Whatever the server says can leave more operations that are not pending. */
+  private async compact(local: LocalTrip): Promise<void> {
+    try {
+      await local.compact()
+    } catch (error) {
+      // The copy is as complete as before, only larger.
+      console.error('The copy in this browser could not be compacted', error)
+    }
   }
 
   private async catchUp(
