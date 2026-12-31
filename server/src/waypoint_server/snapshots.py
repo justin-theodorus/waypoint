@@ -18,7 +18,7 @@ from waypoint_core import (
     snapshot_to_json,
 )
 
-from waypoint_server.history import find_missing_operations, read_version_vector
+from waypoint_server.history import count_operations, find_missing_operations, read_version_vector
 from waypoint_server.users import new_id
 
 OPERATIONS_PER_SNAPSHOT = 500
@@ -47,7 +47,9 @@ async def read_catch_up(
     With a snapshot come all operations after it, also those that the replica has already.
     """
     snapshot: str | None = None
-    if await _is_snapshot_shorter(connection, trip_id, version_vector):
+    covered, held_count = await _read_covered(connection, trip_id)
+    lacking = sum(max(0, seq - version_vector.get(each, 0)) for each, seq in covered.items())
+    if lacking >= max(OPERATIONS_PER_SNAPSHOT, held_count):
         cursor = await connection.execute(
             "SELECT version_vector, snapshot::text FROM snapshots WHERE trip_id = %s", [trip_id]
         )
@@ -109,14 +111,14 @@ class SnapshotBuilder:
     def __init__(self, postgres: AsyncConnectionPool) -> None:
         self._postgres = postgres
         self._due = asyncio.Queue[str]()
-        # How many operations each trip had when it was last looked at here.
-        self._seen: dict[str, int] = {}
+        # The operation count of each trip from which the next snapshot is counted.
+        self._last_count: dict[str, int] = {}
 
     def note_stored(self, trip_id: str, operation_count: int) -> None:
         """Have a snapshot built if the trip has enough operations since the last one."""
-        if operation_count - self._seen.get(trip_id, 0) >= OPERATIONS_PER_SNAPSHOT:
+        if operation_count - self._last_count.get(trip_id, 0) >= OPERATIONS_PER_SNAPSHOT:
             # Now and not once it is built, so that one that fails is not tried again at once.
-            self._seen[trip_id] = operation_count
+            self._last_count[trip_id] = operation_count
             self._due.put_nowait(trip_id)
 
     @asynccontextmanager
@@ -140,11 +142,11 @@ class SnapshotBuilder:
     async def _build_if_due(self, trip_id: str) -> None:
         async with self._postgres.connection() as connection:
             stored = await read_version_vector(connection, trip_id)
-            covered = await _read_covered(connection, trip_id)
-        covered_count = sum(covered.values())
-        if sum(stored.values()) - covered_count < OPERATIONS_PER_SNAPSHOT:
+            covered, _ = await _read_covered(connection, trip_id)
+        covered_count = count_operations(covered)
+        if count_operations(stored) - covered_count < OPERATIONS_PER_SNAPSHOT:
             # Another server built one, or this one did before it was restarted.
-            self._seen[trip_id] = covered_count
+            self._last_count[trip_id] = covered_count
             return
         await _build_in_another_process(trip_id)
 
@@ -154,8 +156,7 @@ async def _build_in_another_process(trip_id: str) -> None:
         sys.executable, "-m", "waypoint_server", "build-snapshot", trip_id
     )
     try:
-        async with asyncio.timeout(BUILD_TIMEOUT_SECONDS):
-            status = await process.wait()
+        status = await process.wait()
     finally:
         if process.returncode is None:
             process.kill()
@@ -164,26 +165,10 @@ async def _build_in_another_process(trip_id: str) -> None:
         raise RuntimeError(f"the process exited with status {status}")
 
 
-async def _read_covered(connection: AsyncConnection, trip_id: str) -> dict[str, int]:
-    """The version vector that the snapshot of a trip covers. Empty if there is none."""
-    cursor = await connection.execute(
-        "SELECT version_vector FROM snapshots WHERE trip_id = %s", [trip_id]
-    )
-    row = await cursor.fetchone()
-    return {} if row is None else dict(row[0])
-
-
-async def _is_snapshot_shorter(
-    connection: AsyncConnection, trip_id: str, version_vector: Mapping[str, int]
-) -> bool:
-    """Whether a snapshot saves a replica enough operations to be worth starting again from."""
+async def _read_covered(connection: AsyncConnection, trip_id: str) -> tuple[dict[str, int], int]:
+    """What the snapshot of a trip covers, and how many operations it holds. Empty without one."""
     cursor = await connection.execute(
         "SELECT version_vector, operation_count FROM snapshots WHERE trip_id = %s", [trip_id]
     )
     row = await cursor.fetchone()
-    if row is None:
-        return False
-    covered, operation_count = row
-    # Sequence numbers have no gaps, so they count the operations.
-    lacking = sum(max(0, seq - version_vector.get(each, 0)) for each, seq in covered.items())
-    return bool(lacking >= max(OPERATIONS_PER_SNAPSHOT, operation_count))
+    return ({}, 0) if row is None else (row[0], row[1])

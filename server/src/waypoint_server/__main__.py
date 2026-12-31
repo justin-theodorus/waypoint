@@ -4,6 +4,7 @@ import argparse
 import asyncio
 import json
 import os
+import signal
 import sys
 
 from psycopg import AsyncConnection
@@ -14,7 +15,7 @@ from waypoint_server.members import Role, add_member
 from waypoint_server.migrate import migrate
 from waypoint_server.sessions import create_session
 from waypoint_server.settings import Settings, load_settings
-from waypoint_server.snapshots import build_snapshot
+from waypoint_server.snapshots import BUILD_TIMEOUT_SECONDS, build_snapshot
 from waypoint_server.users import Email, find_or_create_user
 
 BUILD_NICENESS = 10
@@ -93,6 +94,8 @@ async def _add_member(settings: Settings, trip_id: str, email: str, role: Role) 
 async def _build_snapshot(settings: Settings, trip_id: str) -> None:
     # Whoever is editing on this machine goes first.
     os.nice(BUILD_NICENESS)
+    # Ends this process, also when the server that started it is gone.
+    signal.alarm(BUILD_TIMEOUT_SECONDS)
     async with await AsyncConnection.connect(settings.database_url) as connection:
         await build_snapshot(connection, trip_id)
 

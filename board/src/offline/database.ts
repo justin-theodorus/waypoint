@@ -8,7 +8,7 @@ const STORES = ['replica', 'operations', 'pending', 'roles', 'snapshots'] as con
 /** The user, the trip, the replica and the sequence number, so that a key range covers a trip. */
 export type OperationKey = [userId: string, tripId: string, replicaId: string, seq: number]
 
-export type TripKey = [userId: string, tripId: string]
+type TripKey = [userId: string, tripId: string]
 
 /** Everything Waypoint keeps in this browser profile. Operations are JSON, as they are sent. */
 interface Schema extends DBSchema {
