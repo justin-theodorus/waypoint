@@ -5,11 +5,13 @@ import {
   type OperationId,
   operationToJson,
 } from '@waypoint/core'
+import type { Role } from '@/api'
 
 /** What the server sends. The time it sends with a catch-up is not used yet. */
 export type ServerMessage =
-  | { type: 'catchup'; ops: Operation[]; versionVector: Record<string, number> }
+  | { type: 'catchup'; role: Role; ops: Operation[]; versionVector: Record<string, number> }
   | { type: 'ops'; ops: Operation[] }
+  | { type: 'role'; role: Role }
   | { type: 'ack'; opIds: OperationId[] }
   | { type: 'error'; code: string; message: string }
 
@@ -21,11 +23,14 @@ export function readServerMessage(data: unknown): ServerMessage {
     case 'catchup':
       return {
         type: 'catchup',
+        role: readRole(message.role),
         ops: readList(message.ops).map(operationFromJson),
         versionVector: readVersionVector(message.version_vector),
       }
     case 'ops':
       return { type: 'ops', ops: readList(message.ops).map(operationFromJson) }
+    case 'role':
+      return { type: 'role', role: readRole(message.role) }
     case 'ack':
       return { type: 'ack', opIds: readList(message.op_ids).map(readId) }
     case 'error':
@@ -58,6 +63,13 @@ function readId(value: unknown): OperationId {
     throw new Error('the message has an unreadable operation ID')
   }
   return { replicaId: value.replica_id, seq: value.seq }
+}
+
+function readRole(value: unknown): Role {
+  if (value !== 'owner' && value !== 'editor' && value !== 'viewer') {
+    throw new Error('the message has an unknown role')
+  }
+  return value
 }
 
 function readVersionVector(value: unknown): Record<string, number> {

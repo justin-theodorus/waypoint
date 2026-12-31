@@ -1,8 +1,9 @@
 import { type DBSchema, type IDBPDatabase, type IDBPTransaction, openDB } from 'idb'
+import type { Role } from '@/api'
 
 const NAME = 'waypoint'
-const VERSION = 1
-const STORES = ['replica', 'operations', 'pending'] as const
+const VERSION = 2
+const STORES = ['replica', 'operations', 'pending', 'roles'] as const
 
 /** The user, the trip, the replica and the sequence number, so that a key range covers a trip. */
 export type OperationKey = [userId: string, tripId: string, replicaId: string, seq: number]
@@ -14,6 +15,8 @@ interface Schema extends DBSchema {
   /** The full copy of each trip, pending operations included. */
   operations: { key: OperationKey; value: unknown }
   pending: { key: OperationKey; value: unknown }
+  /** What the user may do on each trip, as the server last said. */
+  roles: { key: [userId: string, tripId: string]; value: Role }
 }
 
 export type Transaction = IDBPTransaction<Schema, (typeof STORES)[number][], 'readwrite'>
@@ -51,7 +54,9 @@ export async function transact<Result>(
 async function openDatabase(): Promise<IDBPDatabase<Schema>> {
   opening ??= openDB<Schema>(NAME, VERSION, {
     upgrade(database) {
-      for (const store of STORES) database.createObjectStore(store)
+      for (const store of STORES) {
+        if (!database.objectStoreNames.contains(store)) database.createObjectStore(store)
+      }
     },
     // The browser or another tab wants to delete or upgrade it.
     blocking(_current, _blocked, event) {

@@ -15,6 +15,8 @@ interface Message {
 export class SyncLink {
   /** Whether acknowledgements get lost on the way. */
   losesAcks = false
+  /** Whether news of a changed role gets lost on the way. */
+  losesRoles = false
   private isCut = false
   private open: WebSocketRoute[] = []
   private messages: { from: 'server' | 'board'; message: Message }[] = []
@@ -73,6 +75,7 @@ export class SyncLink {
       const message = JSON.parse(data.toString()) as Message
       this.messages.push({ from: 'server', message })
       if (message.type === 'ack' && this.losesAcks) return
+      if (message.type === 'role' && this.losesRoles) return
       socket.send(data)
     })
   }

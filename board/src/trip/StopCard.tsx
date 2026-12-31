@@ -81,6 +81,15 @@ export function StopCard(props: Props) {
   )
 }
 
+/** Shows all of a stop, because a viewer has no editor to open for the rest. */
+export function ReadOnlyStopCard({ stop }: { stop: Stop }) {
+  return (
+    <li className={cn(CARD, 'pl-3')}>
+      <StopDetails stop={stop} />
+    </li>
+  )
+}
+
 /** The stop under the pointer during a drag. */
 export function DraggedStop({ stop }: { stop: Stop }) {
   return (
@@ -95,24 +104,34 @@ export function DraggedStop({ stop }: { stop: Stop }) {
 
 interface DetailsProps {
   stop: Stop
-  name: RefObject<HTMLButtonElement | null>
-  onOpen: () => void
+  name?: RefObject<HTMLButtonElement | null>
+  /** Without it, the stop cannot be opened. */
+  onOpen?: () => void
 }
 
 function StopDetails({ stop, name, onOpen }: DetailsProps) {
   return (
     <div className="flex min-w-0 grow flex-col items-start gap-1 pr-2 pb-1">
-      <Button
-        ref={name}
-        variant="link"
-        className="h-auto min-h-8 w-full justify-start px-0 py-1.5 text-left leading-snug whitespace-normal"
-        onClick={onOpen}
-      >
-        <span className="min-w-0 break-words">{stopName(stop)}</span>
-      </Button>
+      {onOpen ? (
+        <Button
+          ref={name}
+          variant="link"
+          className="h-auto min-h-8 w-full justify-start px-0 py-1.5 text-left leading-snug whitespace-normal"
+          onClick={onOpen}
+        >
+          <span className="min-w-0 break-words">{stopName(stop)}</span>
+        </Button>
+      ) : (
+        <p className="w-full py-1.5 leading-snug font-medium break-words">{stopName(stop)}</p>
+      )}
       {stop.time && <p className="text-muted-foreground">{stop.time}</p>}
       {stop.notes && (
-        <p className="line-clamp-3 w-full break-words whitespace-pre-line text-muted-foreground">
+        <p
+          className={cn(
+            'w-full break-words whitespace-pre-line text-muted-foreground',
+            onOpen && 'line-clamp-3',
+          )}
+        >
           {stop.notes}
         </p>
       )}

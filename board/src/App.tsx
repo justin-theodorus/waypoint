@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { Navigate, Route, Routes, useMatch } from 'react-router'
 import { ApiError, getMe, type User } from '@/api'
 import { LoadError } from '@/LoadError'
+import { JoinTrip } from '@/sharing/JoinTrip'
 import { SignIn } from '@/sign-in/SignIn'
 import { TripPage } from '@/trip/TripPage'
 import { useSendPending } from '@/trip/useSendPending'
@@ -45,6 +46,7 @@ function SignedIn({ user, onSignedOut }: { user: User; onSignedOut: () => void }
     <Routes>
       <Route path="/" element={<Trips user={user} onSignedOut={onSignedOut} />} />
       <Route path={TRIP_PATH} element={<TripPage user={user} onSignedOut={onSignedOut} />} />
+      <Route path="/join" element={<JoinTrip onSignedOut={onSignedOut} />} />
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
   )

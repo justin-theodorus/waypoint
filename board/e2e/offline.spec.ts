@@ -3,6 +3,7 @@ import { replicaOf, SyncLink } from './sync-link.ts'
 import { expect, test } from './test.ts'
 import {
   addStop,
+  changeRole,
   connection,
   createTrip,
   day,
@@ -306,24 +307,81 @@ test('a change refused while its trip is closed is reported when it is opened', 
   server,
 }) => {
   const ada = await openBrowser(browser, server, newEmail())
-  const viewerEmail = newEmail()
-  const viewer = await openBrowser(browser, server, viewerEmail)
+  const graceEmail = newEmail()
+  const grace = await openBrowser(browser, server, graceEmail)
   const tripId = await createTrip(ada, 'Lisbon')
-  await server.addMember(tripId, viewerEmail, 'viewer')
-  const link = await SyncLink.of(viewer.context())
-  await viewer.goto(`/trips/${tripId}`)
-  await expect(connection(viewer)).toHaveText('Online')
+  await server.addMember(tripId, graceEmail, 'editor')
+  const link = await SyncLink.of(grace.context())
+  await grace.goto(`/trips/${tripId}`)
+  await expect(connection(grace)).toHaveText('Online')
   await link.cut()
-  await addStop(viewer, 1, 'Not allowed')
-  await expect(stopsOn(viewer, 1)).toHaveText(['Not allowed'])
+  await addStop(grace, 1, 'Not allowed')
+  await expect(stopsOn(grace, 1)).toHaveText(['Not allowed'])
+  await changeRole(ada, tripId, graceEmail, 'viewer')
 
-  await viewer.getByRole('link', { name: 'Your trips' }).click()
+  await grace.getByRole('link', { name: 'Your trips' }).click()
   link.restore()
   await expect.poll(link.sent).toHaveLength(2)
-  await viewer.getByRole('link', { name: 'Lisbon' }).click()
+  await grace.getByRole('link', { name: 'Lisbon' }).click()
 
-  await expect(viewer.getByRole('alert').filter({ hasText: 'not accepted' })).toBeVisible()
-  await expect(stopsOn(viewer, 1)).toHaveCount(0)
+  await expect(grace.getByRole('alert').filter({ hasText: 'not accepted' })).toBeVisible()
+  await expect(stopsOn(grace, 1)).toHaveCount(0)
+})
+
+test('a viewer who is offline still sees a read-only board', async ({ browser, server }) => {
+  const ada = await openBrowser(browser, server, newEmail())
+  const graceEmail = newEmail()
+  const grace = await openBrowser(browser, server, graceEmail)
+  const tripId = await createTrip(ada)
+  await server.addMember(tripId, graceEmail, 'viewer')
+  await ada.goto(`/trips/${tripId}`)
+  await addStop(ada, 1, 'Alfama')
+  const link = await SyncLink.of(grace.context())
+  await grace.goto(`/trips/${tripId}`)
+  await expect(stopsOn(grace, 1)).toHaveText(['Alfama'])
+  await expect(connection(grace)).toHaveText('Online')
+
+  await link.cut()
+  await grace.reload()
+
+  await expect(stopsOn(grace, 1)).toHaveText(['Alfama'])
+  await expect(
+    grace.getByRole('alert').filter({ hasText: 'You see the trip as it was' }),
+  ).toBeVisible()
+  await expect(grace.getByText('You can follow this trip, but not change it.')).toBeVisible()
+  await expect(grace.getByRole('textbox')).toHaveCount(0)
+  await expect(grace.getByRole('button')).toHaveCount(0)
+})
+
+// The database as it was before it kept roles.
+const CREATE_FIRST_VERSION = `new Promise((resolve, reject) => {
+  const opening = indexedDB.open('waypoint', 1)
+  opening.onerror = () => reject(opening.error)
+  opening.onupgradeneeded = () => {
+    for (const store of ['replica', 'operations', 'pending'])
+      opening.result.createObjectStore(store)
+  }
+  opening.onsuccess = () => {
+    opening.result.close()
+    resolve()
+  }
+})`
+
+test('a browser with an earlier version of the database keeps working', async ({
+  browser,
+  server,
+}) => {
+  const ada = await openBrowser(browser, server, newEmail())
+  const tripId = await createTrip(ada)
+  // A page of the same site that does not open the database.
+  await ada.goto('/api/me')
+  await ada.evaluate(CREATE_FIRST_VERSION)
+
+  await ada.goto(`/trips/${tripId}`)
+  await addStop(ada, 1, 'Alfama')
+
+  await expect(stopsOn(ada, 1)).toHaveText(['Alfama'])
+  await expect(connection(ada)).toHaveText('Online')
 })
 
 // Text, because these tests are not compiled for a browser.
