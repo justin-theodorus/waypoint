@@ -53,14 +53,20 @@ export function landingAt(trip: Trip, stop: OperationId, spot: Spot): Landing | 
   return { day: day.id, above: above.map(({ id }) => id) }
 }
 
-/** The spot below the lowest of the named stops that is still there, or null without the day. */
+/** The index below the last of the named stops or days that is still there. */
+export function indexBelow(
+  others: readonly { readonly id: OperationId }[],
+  above: readonly OperationId[],
+): number {
+  const lowest = above.findLast((id) => others.some((other) => isSameId(other.id, id)))
+  return lowest ? others.findIndex(({ id }) => isSameId(id, lowest)) + 1 : 0
+}
+
+/** The spot below the last of the named stops that is still there, or null without the day. */
 export function resolveLanding(trip: Trip, stop: OperationId, landing: Landing): Spot | null {
   const dayIndex = trip.days.findIndex(({ id }) => isSameId(id, landing.day))
   if (dayIndex < 0) return null
-  const others = otherStops(trip.days[dayIndex], stop)
-  const lowest = landing.above.findLast((id) => others.some((other) => isSameId(other.id, id)))
-  const index = lowest ? others.findIndex(({ id }) => isSameId(id, lowest)) + 1 : 0
-  return { dayIndex, index }
+  return { dayIndex, index: indexBelow(otherStops(trip.days[dayIndex], stop), landing.above) }
 }
 
 /** One step away, or the same spot at the edge of the trip. */

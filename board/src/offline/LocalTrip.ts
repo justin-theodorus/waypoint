@@ -77,6 +77,8 @@ export class LocalTrip {
     this.loaded = await transact('strict', async (transaction) => {
       const { replicaId, replica, pending } = await this.readOtherTabs(transaction)
       const before = replica.versionVector()
+      // Without this, a change to something that is not there could look like it was made.
+      if (Object.keys(before).length === 0) throw new Error('the copy of the trip was lost')
       make(replica, Date.now())
       const made = replica.missingFrom(before)
       await Promise.all(

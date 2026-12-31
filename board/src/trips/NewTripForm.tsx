@@ -3,11 +3,8 @@ import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Field, FieldError, FieldGroup, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
-import { MAX_TITLE_LENGTH } from '@/limits'
+import { LAST_START_DATE, MAX_DAYS, MAX_TITLE_LENGTH } from '@/limits'
 import { useSubmit } from '@/useSubmit'
-
-// The server enforces this too.
-const MAX_DAYS = 60
 
 interface Props {
   onCreate: (trip: NewTrip) => Promise<void>
@@ -42,7 +39,7 @@ export function NewTripForm({ onCreate, onCancel }: Props) {
             </Field>
             <Field>
               <FieldLabel htmlFor="start_date">Start date</FieldLabel>
-              <Input id="start_date" name="start_date" type="date" required />
+              <Input id="start_date" name="start_date" type="date" max={LAST_START_DATE} required />
             </Field>
             <Field>
               <FieldLabel htmlFor="day_count">Number of days</FieldLabel>

@@ -13,7 +13,7 @@ test('two members see each other add stops', async ({ browser, server }) => {
   for (const page of [ada, grace]) {
     await page.goto('/')
     await page.getByRole('link', { name: 'Lisbon with friends' }).click()
-    await expect(page.getByRole('region')).toHaveCount(3)
+    await expect(page.getByRole('region', { name: /^Day / })).toHaveCount(3)
     await expect(day(page, 1)).toContainText('Sat, May 1')
     await expect(day(page, 3)).toContainText('Mon, May 3')
   }
