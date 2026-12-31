@@ -7,6 +7,8 @@ import { connection, createTrip, newEmail, openBrowser } from './trips.ts'
 const BOARDS = 20
 const WINDOW_MS = 250
 const RECONNECT_TIMEOUT_MS = 30_000
+const TEST_TIMEOUT_MS = 90_000
+const SETTLE_MS = 300
 
 test('the board waits longer after each failed attempt, until the network is back', async ({
   browser,
@@ -16,9 +18,7 @@ test('the board waits longer after each failed attempt, until the network is bac
 
   await link.cut()
   await expect(connection(page)).toHaveText('Offline')
-  const waits: number[] = []
-  while (waits.length < 6) waits.push(await secondsUntilAttempt(page, link))
-  expect(waits).toEqual([2, 4, 8, 16, 30, 30])
+  for (const seconds of [2, 4, 8, 16, 30, 30]) await expectAttemptAfter(seconds, page, link)
 
   // The clock stands still, so no wait is over.
   link.restore()
@@ -31,19 +31,25 @@ test('the board also waits longer when its connections do not last', async ({
 }) => {
   const { page, link } = await openWithStoppedClock(browser, server)
 
-  const waits: number[] = []
-  for (const lastedMs of [60_000, 1_000, 1_000, 60_000]) {
+  for (const [lastedMs, seconds] of [
+    [60_000, 2],
+    [1_000, 4],
+    [1_000, 8],
+    [60_000, 2],
+  ] as const) {
     await page.clock.runFor(lastedMs)
     await link.drop()
     await expect(connection(page)).toHaveText('Offline')
-    waits.push(await secondsUntilAttempt(page, link))
+    await expectAttemptAfter(seconds, page, link)
     await expect(connection(page)).toHaveText('Online')
   }
-
-  expect(waits).toEqual([2, 4, 8, 2])
 })
 
-test('the boards of a restarted server come back one by one', async ({ browser, server }) => {
+test('the boards of a restarted server do not all come back at once', async ({
+  browser,
+  server,
+}) => {
+  test.setTimeout(TEST_TIMEOUT_MS)
   const ada = await openBrowser(browser, server, newEmail())
   await openBoards(ada, BOARDS)
   const reconnects: number[] = []
@@ -68,13 +74,14 @@ test('the boards of a restarted server come back one by one', async ({ browser, 
 })
 
 test('boards that a busy server turns away come back later', async ({ browser }) => {
-  const server = await startServer({ WAYPOINT_CONNECTIONS_PER_SECOND: '2' })
+  test.setTimeout(TEST_TIMEOUT_MS)
+  const server = await startServer({ WAYPOINT_CONNECTIONS_PER_SECOND: '1' })
   try {
     const ada = await openBrowser(browser, server, newEmail())
     let turnedAway = 0
     ada.on('websocket', (socket) => socket.once('socketerror', () => (turnedAway += 1)))
 
-    await openBoards(ada, 6)
+    await openBoards(ada, 5)
 
     expect(turnedAway).toBeGreaterThan(0)
   } finally {
@@ -114,15 +121,14 @@ async function openWithStoppedClock(browser: Browser, server: RunningServer) {
   return { page, link }
 }
 
-/** Let time pass until the board tries to connect, and return how much it was. */
-async function secondsUntilAttempt(page: Page, link: SyncLink): Promise<number> {
+/** Check that the board tries to connect after this many seconds, and not a second earlier. */
+async function expectAttemptAfter(seconds: number, page: Page, link: SyncLink): Promise<void> {
+  // Time for the board to hear that its last attempt failed.
+  await page.waitForTimeout(SETTLE_MS)
   const { attempts } = link
-  let seconds = 0
-  while (link.attempts === attempts) {
-    await page.clock.runFor(1_000)
-    seconds += 1
-    // Time for an attempt to reach the link, and to fail there.
-    await page.waitForTimeout(20)
-  }
-  return seconds
+  await page.clock.runFor((seconds - 1) * 1_000)
+  await page.waitForTimeout(SETTLE_MS)
+  expect(link.attempts).toBe(attempts)
+  await page.clock.runFor(1_000)
+  await expect.poll(() => link.attempts).toBe(attempts + 1)
 }

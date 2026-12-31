@@ -36,6 +36,7 @@ from waypoint_server.history import (
 )
 from waypoint_server.members import Role, lock_role
 from waypoint_server.metrics import CAUGHT_UP_OPERATIONS, CONNECTIONS, RECONNECTS, CatchUpReason
+from waypoint_server.rate_limit import ConnectionLimit
 from waypoint_server.rooms import (
     MAX_OPERATIONS_PER_MESSAGE,
     ClosingError,
@@ -48,7 +49,6 @@ from waypoint_server.sessions import SESSION_COOKIE, Session, find_session
 from waypoint_server.snapshots import CatchUp, SnapshotBuilder, read_catch_up
 from waypoint_server.tracing import start_step, start_trace, trace_step
 from waypoint_server.users import User
-from waypoint_server.websockets import ConnectionLimit
 
 logger = logging.getLogger(__name__)
 

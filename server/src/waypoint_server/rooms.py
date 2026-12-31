@@ -14,16 +14,18 @@ from opentelemetry.trace import INVALID_SPAN, Span
 from psycopg_pool import AsyncConnectionPool
 from waypoint_core import FORMAT_VERSION
 
-from waypoint_server.history import newest_format, read_version_vectors
+from waypoint_server.history import MAX_OPERATION_BYTES, newest_format, read_version_vectors
 from waypoint_server.members import Role, find_roles, lock_role
 from waypoint_server.metrics import ROOMS, Propagation, PropagationPath
 from waypoint_server.server_link import ServerLink
 from waypoint_server.tracing import continue_trace, start_step
 from waypoint_server.users import User
-from waypoint_server.websockets import cut_off
+from waypoint_server.websocket_protocol import cut_off_after
 
 MAX_OPERATIONS_PER_MESSAGE = 100
 COMPARE_TIMEOUT_SECONDS = 30
+# With some room for what is around each operation.
+MAX_MESSAGE_BYTES = MAX_OPERATIONS_PER_MESSAGE * (MAX_OPERATION_BYTES + 1024)
 # What may wait for one replica, in characters. Thousands of ordinary operations.
 MAX_WAITING_LENGTH = 1024 * 1024
 CLOSE_TIMEOUT_SECONDS = 5
@@ -168,7 +170,7 @@ class Connection:
             return
         self.is_finished = True
         self._outbox.shutdown()
-        asyncio.get_running_loop().call_later(CLOSE_TIMEOUT_SECONDS, cut_off, self._websocket)
+        cut_off_after(self._websocket, CLOSE_TIMEOUT_SECONDS)
 
     async def write(self) -> None:
         # A replica that is gone shows in receive, which ends the connection.

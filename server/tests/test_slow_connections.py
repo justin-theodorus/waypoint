@@ -4,15 +4,16 @@ import contextlib
 import random
 import socket
 import subprocess
+import threading
 import time
 from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
 from urllib.parse import urlsplit
 from uuid import uuid4
 
+import psycopg
 from waypoint_core import Operation, Replica
 from websockets.exceptions import ConnectionClosed, InvalidStatus
-from websockets.sync.client import connect
 
 from .conftest import AddMember, CreateUsers, Server, SignedInUser, StartServer
 from .metrics_client import start_measured, wait_for_metric
@@ -22,7 +23,9 @@ from .sync_client import (
     create_trip,
     join_trip,
     now_ms,
+    open_socket,
     relay_of,
+    wait_for_blocked_connection,
 )
 
 MEGABYTE = 1_000_000
@@ -37,7 +40,7 @@ UNREAD_MESSAGES = 200
 MESSAGES_PER_MEASUREMENT = 10
 MAX_GROWTH_BYTES = 20 * MEGABYTE
 # More than the server lets wait for one connection, if it were not a catch-up.
-LONG_CATCH_UP_MESSAGES = 25
+LONG_CATCH_UP_NOTES = 35
 # Small, so that the system does not take much on behalf of a stalled reader.
 RECEIVE_BUFFER_BYTES = 65_536
 
@@ -51,9 +54,9 @@ def test_a_stalled_reader_takes_little_memory_and_nobody_waits_for_it(
     add_member(trip_id, grace)
 
     with (
-        _open_plain(server, ada) as author,
-        _open_plain(server, ada) as other,
-        _open_plain(server, grace) as stalled,
+        _open_plain(server, ada) as (author, _),
+        _open_plain(server, ada) as (other, _),
+        _open_plain(server, grace) as (stalled, may_read),
         ThreadPoolExecutor(max_workers=2) as pool,
     ):
         for each in (author, other, stalled):
@@ -72,6 +75,7 @@ def test_a_stalled_reader_takes_little_memory_and_nobody_waits_for_it(
 
         for _ in range(WARM_UP_MESSAGES):
             write(other, stalled)
+        may_read.clear()
         before = _memory_of(server)
         largest = before
         for _ in range(UNREAD_MESSAGES // MESSAGES_PER_MEASUREMENT):
@@ -83,6 +87,7 @@ def test_a_stalled_reader_takes_little_memory_and_nobody_waits_for_it(
         assert largest - before < MAX_GROWTH_BYTES
         # Cut off, or the server would keep the last messages for as long as the reader likes.
         wait_for_metric(server, "waypoint_connections", 2)
+        may_read.set()
         with contextlib.suppress(ConnectionClosed):
             while True:
                 stalled.receive()
@@ -91,28 +96,36 @@ def test_a_stalled_reader_takes_little_memory_and_nobody_waits_for_it(
             assert returned.replica.trip() == author.replica.trip()
 
 
-def test_a_replica_can_take_its_time_for_a_long_catch_up(
-    start_server: StartServer, create_users: CreateUsers
+def test_a_long_catch_up_is_sent_however_much_is_already_waiting(
+    server: Server, create_users: CreateUsers, postgres_url: str
 ) -> None:
-    server = start_measured(start_server)
     [ada] = create_users(1)
     trip_id = create_trip(server, ada)
-    with join_trip(server, ada, trip_id) as author:
+    with (
+        _open_plain(server, ada) as (author, _),
+        _open_plain(server, ada) as (joining, may_read),
+        psycopg.connect(postgres_url, autocommit=True) as postgres,
+    ):
+        author.join(trip_id)
         stop = _add_stop(author)
-        for _ in range(LONG_CATCH_UP_MESSAGES):
-            notes = _write_notes(author, stop)
-            author.send_operations(*notes)
-            assert author.receive() == ack_of(*notes)
+        with postgres.transaction():
+            # Holds the server up after it has begun to relay to this connection, but before it
+            # reads the catch-up.
+            postgres.execute("LOCK TABLE snapshots IN ACCESS EXCLUSIVE MODE")
+            may_read.clear()
+            joining.say_hello(trip_id)
+            wait_for_blocked_connection(postgres)
+            # Longer than the bound, so the next one has to wait until some of it has been read.
+            for operations in (_write_notes(author, stop, LONG_CATCH_UP_NOTES), [author.add_day()]):
+                author.send_operations(*operations)
+                assert author.receive() == ack_of(*operations)
 
-        with _open_plain(server, ada) as opened:
-            opened.say_hello(trip_id)
-            wait_for_metric(server, "waypoint_connections", 2)
-            following = author.add_day()
-            author.send_operations(following)
-            assert author.receive() == ack_of(following)
-
-            while opened.replica.trip() != author.replica.trip():
-                assert opened.receive()["type"] in ("catchup", "ops")
+        # By the time that a later one has its catch-up, this one's is waiting too.
+        with join_trip(server, ada, trip_id):
+            pass
+        may_read.set()
+        while joining.replica.trip() != author.replica.trip():
+            assert joining.receive()["type"] in ("catchup", "ops")
 
 
 def test_connections_that_come_too_fast_are_turned_away_and_can_come_back(
@@ -153,36 +166,48 @@ def _add_stop(author: Connection) -> Operation:
     return stop
 
 
-def _write_notes(author: Connection, stop: Operation) -> list[Operation]:
+def _write_notes(
+    author: Connection, stop: Operation, count: int = NOTES_PER_MESSAGE
+) -> list[Operation]:
     """Several long notes that cannot be compressed much."""
     return [
         author.replica.set_stop_field(
             stop.id, "notes", "".join(random.choices(LETTERS, k=NOTE_LENGTH)), now_ms=now_ms()
         )
-        for _ in range(NOTES_PER_MESSAGE)
+        for _ in range(count)
     ]
 
 
+class _PausableSocket(socket.socket):
+    """Takes nothing from the network while it is paused."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.may_read = threading.Event()
+        self.may_read.set()
+
+    def recv(self, bufsize: int, flags: int = 0) -> bytes:
+        self.may_read.wait()
+        return super().recv(bufsize, flags)
+
+
 @contextlib.contextmanager
-def _open_plain(server: Server, user: SignedInUser) -> Iterator[Connection]:
-    """A connection that takes little from the network until someone calls receive.
+def _open_plain(server: Server, user: SignedInUser) -> Iterator[tuple[Connection, threading.Event]]:
+    """A connection, and an event to clear when it has to stop reading.
 
     Without compression, which would take most of the time.
     """
     address = urlsplit(server.url)
-    with socket.socket() as plain:
+    with _PausableSocket() as plain:
         plain.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, RECEIVE_BUFFER_BYTES)
         plain.connect((address.hostname, address.port))
-        with connect(
-            f"{server.url.replace('http', 'ws', 1)}/api/sync",
-            sock=plain,
-            additional_headers={"Cookie": f"waypoint_session={user.session}"},
-            compression=None,
-            max_size=None,
-            max_queue=1,
-            close_timeout=0,
+        with open_socket(
+            server, user.session, sock=plain, compression=None, close_timeout=0
         ) as opened:
-            yield Connection(opened, Replica(uuid4().hex, user.id))
+            try:
+                yield Connection(opened, Replica(uuid4().hex, user.id)), plain.may_read
+            finally:
+                plain.may_read.set()
 
 
 def _memory_of(server: Server) -> int:

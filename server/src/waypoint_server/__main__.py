@@ -15,11 +15,12 @@ from pydantic import TypeAdapter
 
 from waypoint_server.members import Role, add_member
 from waypoint_server.migrate import migrate
+from waypoint_server.rooms import MAX_MESSAGE_BYTES
 from waypoint_server.sessions import create_session
 from waypoint_server.settings import Settings, load_settings
 from waypoint_server.snapshots import BUILD_TIMEOUT_SECONDS, build_snapshot
 from waypoint_server.users import Email, find_or_create_user
-from waypoint_server.websockets import MAX_MESSAGE_BYTES, CuttableProtocol
+from waypoint_server.websocket_protocol import CuttableProtocol
 
 BUILD_NICENESS = 10
 

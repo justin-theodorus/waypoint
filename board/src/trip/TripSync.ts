@@ -132,7 +132,7 @@ export class TripSync {
     this.isStarted = true
     if (this.state.status === 'signed-out') this.update({ status: 'open' })
     window.addEventListener('offline', this.onOffline)
-    window.addEventListener('online', this.stopWaiting)
+    window.addEventListener('online', this.onOnline)
     document.addEventListener('visibilitychange', this.onVisibilityChange)
     void this.enqueue(async () => {
       if (!this.local) await this.openCopy()
@@ -273,12 +273,10 @@ export class TripSync {
     if (this.socket) this.reconnect()
   }
 
-  /** Connect at once, also if an attempt from before the network came back is still going on. */
-  private readonly stopWaiting = (): void => {
-    const isConnecting = this.socket?.readyState === WebSocket.CONNECTING
-    if (this.reconnecting === undefined && !isConnecting) return
-    this.backoff.reset()
-    this.reopenSocket()
+  private readonly onOnline = (): void => {
+    // An attempt from before the network came back may never get an answer.
+    if (this.socket?.readyState === WebSocket.CONNECTING) this.reconnect()
+    this.stopWaiting()
   }
 
   /** A phone may have been asleep, and whoever looks at the board again wants it up to date. */
@@ -286,10 +284,16 @@ export class TripSync {
     if (document.visibilityState === 'visible') this.stopWaiting()
   }
 
+  private stopWaiting(): void {
+    if (this.reconnecting === undefined) return
+    this.backoff.reset()
+    this.reopenSocket()
+  }
+
   private disconnect(): void {
     this.isStarted = false
     window.removeEventListener('offline', this.onOffline)
-    window.removeEventListener('online', this.stopWaiting)
+    window.removeEventListener('online', this.onOnline)
     document.removeEventListener('visibilitychange', this.onVisibilityChange)
     this.tabs.leave()
     this.closeSocket()
