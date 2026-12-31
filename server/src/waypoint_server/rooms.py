@@ -5,6 +5,7 @@ import json
 import logging
 from collections.abc import AsyncIterator, Mapping, Sequence
 from contextlib import asynccontextmanager, suppress
+from dataclasses import dataclass
 from typing import Any
 
 import psycopg
@@ -13,16 +14,19 @@ from opentelemetry.trace import INVALID_SPAN, Span
 from psycopg_pool import AsyncConnectionPool
 from waypoint_core import FORMAT_VERSION
 
-from waypoint_server.history import MAX_OPERATION_BYTES, newest_format, read_version_vectors
+from waypoint_server.history import newest_format, read_version_vectors
 from waypoint_server.members import Role, find_roles, lock_role
 from waypoint_server.metrics import ROOMS, Propagation, PropagationPath
 from waypoint_server.server_link import ServerLink
 from waypoint_server.tracing import continue_trace, start_step
 from waypoint_server.users import User
+from waypoint_server.websockets import cut_off
 
 MAX_OPERATIONS_PER_MESSAGE = 100
 COMPARE_TIMEOUT_SECONDS = 30
-MAX_MESSAGE_LENGTH = MAX_OPERATIONS_PER_MESSAGE * MAX_OPERATION_BYTES
+# What may wait for one replica, in characters. Thousands of ordinary operations.
+MAX_WAITING_LENGTH = 1024 * 1024
+CLOSE_TIMEOUT_SECONDS = 5
 # The same for both, so that nobody can find out which trips exist.
 NO_ACCESS = "This trip does not exist, or you are not a member of it."
 
@@ -45,12 +49,22 @@ def no_access() -> ClosingError:
     return ClosingError("no_access", NO_ACCESS)
 
 
+@dataclass(frozen=True)
+class Outgoing:
+    text: str
+    propagation: Propagation | None
+    span: Span
+    # How much of MAX_WAITING_LENGTH it takes up.
+    counted_length: int
+
+
 class Connection:
     """Sends in the background, so that a slow replica does not hold up the others."""
 
     def __init__(self, websocket: WebSocket) -> None:
         self._websocket = websocket
-        self._outbox = asyncio.Queue[tuple[str, Propagation | None, Span]]()
+        self._outbox = asyncio.Queue[Outgoing]()
+        self._waiting_length = 0
         # What the replica was last told. Read and sent under the lock, so that the last role that
         # it hears is the current one.
         self.role: Role | None = None
@@ -70,10 +84,33 @@ class Connection:
     def send_text(
         self, text: str, propagation: Propagation | None = None, span: Span = INVALID_SPAN
     ) -> None:
-        """The span ends once this is sent. If it never is, it stays out of the trace."""
+        """Send this once the replica has taken what is before it.
+
+        If too much is waiting, close the connection instead. The replica gets what it missed when
+        it comes back. The span ends once this is sent. If it never is, it stays out of the trace.
+        """
+        if (
+            not self.is_finished
+            and self._waiting_length
+            and self._waiting_length + len(text) > MAX_WAITING_LENGTH
+        ):
+            logger.warning("Closed a connection because its replica reads too slowly")
+            self.finish()
+            self._outbox.shutdown(immediate=True)
+        self._put(Outgoing(text, propagation, span, len(text)))
+
+    def send_catch_up(self, text: str) -> None:
+        """Send what the replica lacks of the trip, however much that is.
+
+        It comes only once, and a trip that is over the bound could otherwise never be opened.
+        """
+        self._put(Outgoing(text, None, INVALID_SPAN, 0))
+
+    def _put(self, outgoing: Outgoing) -> None:
         # Once the connection is closing, the replica gets this when it comes back.
-        with suppress(asyncio.QueueShutDown):
-            self._outbox.put_nowait((text, propagation, span))
+        if not self.is_finished:
+            self._outbox.put_nowait(outgoing)
+            self._waiting_length += outgoing.counted_length
 
     def send_operations(
         self,
@@ -117,8 +154,6 @@ class Connection:
             text = await self._websocket.receive_text()
         except KeyError as error:
             raise malformed("Messages must be text.") from error
-        if len(text) > MAX_MESSAGE_LENGTH:
-            raise malformed("The message is too large.")
         try:
             message = json.loads(text)
         except (ValueError, RecursionError) as error:
@@ -128,20 +163,24 @@ class Connection:
         return message
 
     def finish(self) -> None:
-        """Send what is left, then close."""
+        """Send what is left, then close, also if the replica does not take it in time."""
+        if self.is_finished:
+            return
         self.is_finished = True
         self._outbox.shutdown()
+        asyncio.get_running_loop().call_later(CLOSE_TIMEOUT_SECONDS, cut_off, self._websocket)
 
     async def write(self) -> None:
         # A replica that is gone shows in receive, which ends the connection.
         with suppress(WebSocketDisconnect):
             with suppress(asyncio.QueueShutDown):
                 while True:
-                    text, propagation, span = await self._outbox.get()
-                    await self._websocket.send_text(text)
-                    span.end()
-                    if propagation:
-                        propagation.note_sent()
+                    outgoing = await self._outbox.get()
+                    await self._websocket.send_text(outgoing.text)
+                    outgoing.span.end()
+                    self._waiting_length -= outgoing.counted_length
+                    if outgoing.propagation:
+                        outgoing.propagation.note_sent()
             await self._websocket.close()
 
 

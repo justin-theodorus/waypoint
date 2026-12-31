@@ -73,7 +73,7 @@ export WAYPOINT_DATABASE_URL=postgresql://waypoint:waypoint@127.0.0.1:5432/waypo
 export WAYPOINT_REDIS_URL=redis://127.0.0.1:6379
 export WAYPOINT_LOCAL=1
 uv run waypoint-server migrate
-uv run uvicorn --factory waypoint_server.app:create_app --reload
+uv run waypoint-server serve --reload
 ```
 
 In another terminal, start the board with `pnpm --filter @waypoint/board dev` and open the address it prints. It expects the server at `http://127.0.0.1:8000`, or at `WAYPOINT_SERVER_URL`.
@@ -183,5 +183,6 @@ Traces contain no emails, names, trip contents or queries, and no IDs of users, 
 | `WAYPOINT_METRICS_ADDRESS` | Where to serve metrics for Prometheus, such as `127.0.0.1:9464`. There is no sign-in, so it must be reachable only from a private network. Not served by default |
 | `WAYPOINT_TRACES_URL` | Where to send traces, over OTLP and HTTP, such as `http://127.0.0.1:4318/v1/traces`. Nothing is traced by default |
 | `WAYPOINT_TRACE_RATIO` | The share of messages with operations to trace, from `0` to `1`. The server that receives a message decides for the others too. `1` by default |
+| `WAYPOINT_CONNECTIONS_PER_SECOND` | How many new connections a server takes on per second. It turns the rest away, and they try again later. 100 by default |
 | `WAYPOINT_LOCAL` | `1` prints sign-in codes to the log when no mail server is set, and lets the session cookie travel over plain HTTP. Never set it on a public server |
 | `FORWARDED_ALLOW_IPS` | Uvicorn's list of proxies to trust. Behind a proxy it must name that proxy, or everyone shares one rate limit. Never use `*`, which lets clients invent addresses |

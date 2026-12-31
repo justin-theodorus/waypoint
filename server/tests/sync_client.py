@@ -84,6 +84,18 @@ class Connection:
         is_reconnect: bool = False,
     ) -> dict[str, Any]:
         """Say hello and return the answer."""
+        self.say_hello(trip_id, version_vector, is_reconnect)
+        # The server may relay operations of others before it answers.
+        while (answer := self.receive())["type"] == "ops":
+            pass
+        return answer
+
+    def say_hello(
+        self,
+        trip_id: str,
+        version_vector: Mapping[str, int] | None = None,
+        is_reconnect: bool = False,
+    ) -> None:
         vector = self.replica.version_vector() if version_vector is None else version_vector
         self.send(
             {
@@ -94,10 +106,6 @@ class Connection:
                 "is_reconnect": is_reconnect,
             }
         )
-        # The server may relay operations of others before it answers.
-        while (answer := self.receive())["type"] == "ops":
-            pass
-        return answer
 
     def _start_from(self, snapshot: Snapshot) -> None:
         """Replace the replica by the same one with this snapshot, keeping what is only here."""

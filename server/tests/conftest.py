@@ -206,8 +206,8 @@ def _spawn(env: dict[str, str], output: IO[bytes]) -> tuple[subprocess.Popen[byt
         port: int = listener.getsockname()[1]
         process = subprocess.Popen(
             [
-                *(sys.executable, "-m", "uvicorn", "--factory"),
-                *("waypoint_server.app:create_app", "--fd", str(listener.fileno())),
+                *(sys.executable, "-m", "waypoint_server"),
+                *("serve", "--fd", str(listener.fileno())),
             ],
             env=env,
             pass_fds=[listener.fileno()],

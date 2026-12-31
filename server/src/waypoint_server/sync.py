@@ -11,7 +11,7 @@ from typing import Annotated, Any
 from urllib.parse import urlsplit
 
 import psycopg
-from fastapi import APIRouter, Cookie, WebSocket, WebSocketDisconnect
+from fastapi import APIRouter, Cookie, Response, WebSocket, WebSocketDisconnect, status
 from psycopg_pool import AsyncConnectionPool
 from waypoint_core import (
     InvalidOperationError,
@@ -48,6 +48,7 @@ from waypoint_server.sessions import SESSION_COOKIE, Session, find_session
 from waypoint_server.snapshots import CatchUp, SnapshotBuilder, read_catch_up
 from waypoint_server.tracing import start_step, start_trace, trace_step
 from waypoint_server.users import User
+from waypoint_server.websockets import ConnectionLimit
 
 logger = logging.getLogger(__name__)
 
@@ -63,9 +64,13 @@ class Hello:
 
 
 def sync_routes(
-    postgres: AsyncConnectionPool, rooms: Rooms, snapshots: SnapshotBuilder
+    postgres: AsyncConnectionPool,
+    rooms: Rooms,
+    snapshots: SnapshotBuilder,
+    connections_per_second: int,
 ) -> APIRouter:
     router = APIRouter()
+    limit = ConnectionLimit(connections_per_second)
 
     @router.websocket("/api/sync")
     async def sync(
@@ -74,6 +79,12 @@ def sync_routes(
     ) -> None:
         if not _is_from_own_site(websocket):
             await websocket.close()
+            return
+        if not limit.admits():
+            # Before anything that costs more. The replica tries again later without a reason.
+            await websocket.send_denial_response(
+                Response(status_code=status.HTTP_503_SERVICE_UNAVAILABLE)
+            )
             return
         # Accepted before the other checks, because a browser cannot read why it was refused.
         await websocket.accept()
@@ -123,7 +134,7 @@ def sync_routes(
                     CAUGHT_UP_OPERATIONS.labels(reason).inc(lacking)
                 connection.role = role
                 connection.told_vector = catch_up.version_vector
-                connection.send_text(_write_catch_up(catch_up, role))
+                connection.send_catch_up(_write_catch_up(catch_up, role))
                 if catch_up.needs_update:
                     connection.ask_to_update()
             snapshots.note_opened(trip_id, catch_up)

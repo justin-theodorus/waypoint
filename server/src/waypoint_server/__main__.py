@@ -1,4 +1,5 @@
-"""Command line: prepare the database, create test users, add members and build snapshots."""
+"""Command line: run the server, prepare the database, create test users, add members and build
+snapshots."""
 
 import argparse
 import asyncio
@@ -7,6 +8,7 @@ import os
 import signal
 import sys
 
+import uvicorn
 from psycopg import AsyncConnection
 from psycopg.errors import CheckViolation, ForeignKeyViolation, UniqueViolation
 from pydantic import TypeAdapter
@@ -17,6 +19,7 @@ from waypoint_server.sessions import create_session
 from waypoint_server.settings import Settings, load_settings
 from waypoint_server.snapshots import BUILD_TIMEOUT_SECONDS, build_snapshot
 from waypoint_server.users import Email, find_or_create_user
+from waypoint_server.websockets import MAX_MESSAGE_BYTES, CuttableProtocol
 
 BUILD_NICENESS = 10
 
@@ -24,6 +27,11 @@ BUILD_NICENESS = 10
 def main() -> None:
     parser = argparse.ArgumentParser(prog="waypoint-server", description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
+    serve = commands.add_parser("serve", help="run the sync server")
+    serve.add_argument("--host", default="127.0.0.1")
+    serve.add_argument("--port", type=int, default=8000, help="0 picks a free one")
+    serve.add_argument("--fd", type=int, help="use this open socket instead of a host and port")
+    serve.add_argument("--reload", action="store_true", help="start again when the code changes")
     commands.add_parser("migrate", help="apply new database migrations")
     create_user = commands.add_parser(
         "create-user",
@@ -49,7 +57,9 @@ def main() -> None:
     arguments = parser.parse_args()
 
     settings = load_settings()
-    if arguments.command == "migrate":
+    if arguments.command == "serve":
+        _serve(arguments.host, arguments.port, arguments.fd, arguments.reload)
+    elif arguments.command == "migrate":
         asyncio.run(_migrate(settings))
     elif arguments.command == "add-member":
         asyncio.run(_add_member(settings, arguments.trip_id, arguments.email, arguments.role))
@@ -61,6 +71,19 @@ def main() -> None:
 
 def _email(value: str) -> str:
     return TypeAdapter[str](Email).validate_python(value)
+
+
+def _serve(host: str, port: int, fd: int | None, reload: bool) -> None:
+    uvicorn.run(
+        "waypoint_server.app:create_app",
+        factory=True,
+        host=host,
+        port=port,
+        fd=fd,
+        reload=reload,
+        ws=CuttableProtocol,
+        ws_max_size=MAX_MESSAGE_BYTES,
+    )
 
 
 async def _migrate(settings: Settings) -> None:

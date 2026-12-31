@@ -10,6 +10,9 @@ SESSION_LIFETIME_SECONDS = 90 * 24 * 60 * 60
 # How long someone may miss what a lost message between servers was about.
 COMPARE_INTERVAL_SECONDS = 5
 
+# Leaves a server time for those who are already connected.
+CONNECTIONS_PER_SECOND = 100
+
 
 @dataclass(frozen=True)
 class SmtpSettings:
@@ -36,6 +39,7 @@ class Settings:
     session_lifetime_seconds: int
     secure_cookies: bool
     compare_interval_seconds: int
+    connections_per_second: int
     # None serves no metrics.
     metrics_address: Address | None
     # Where a collector takes traces over OTLP. None traces nothing.
@@ -50,13 +54,18 @@ def load_settings() -> Settings:
         database_url=_required("WAYPOINT_DATABASE_URL"),
         redis_url=_required("WAYPOINT_REDIS_URL"),
         smtp=_smtp(is_local),
-        code_lifetime_seconds=_seconds("WAYPOINT_CODE_LIFETIME_SECONDS", CODE_LIFETIME_SECONDS),
-        session_lifetime_seconds=_seconds(
+        code_lifetime_seconds=_whole_number(
+            "WAYPOINT_CODE_LIFETIME_SECONDS", CODE_LIFETIME_SECONDS
+        ),
+        session_lifetime_seconds=_whole_number(
             "WAYPOINT_SESSION_LIFETIME_SECONDS", SESSION_LIFETIME_SECONDS
         ),
         secure_cookies=not is_local,
-        compare_interval_seconds=_seconds(
+        compare_interval_seconds=_whole_number(
             "WAYPOINT_COMPARE_INTERVAL_SECONDS", COMPARE_INTERVAL_SECONDS
+        ),
+        connections_per_second=_whole_number(
+            "WAYPOINT_CONNECTIONS_PER_SECOND", CONNECTIONS_PER_SECOND
         ),
         metrics_address=_address("WAYPOINT_METRICS_ADDRESS"),
         traces_url=_http_url("WAYPOINT_TRACES_URL"),
@@ -81,12 +90,12 @@ def _smtp(is_local: bool) -> SmtpSettings | None:
     )
 
 
-def _seconds(name: str, default: int) -> int:
+def _whole_number(name: str, default: int) -> int:
     value = os.environ.get(name)
     if not value:
         return default
     if not value.isdecimal() or int(value) == 0:
-        raise RuntimeError(f"{name} must be a whole number of seconds above zero")
+        raise RuntimeError(f"{name} must be a whole number above zero")
     return int(value)
 
 
