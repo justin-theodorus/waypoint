@@ -2,7 +2,7 @@
 
 Waypoint is a shared trip board that a group edits together, online or offline. Everyone's changes merge when they reconnect, with no conflict dialogs. Underneath is a custom CRDT with a Python reference and a TypeScript port.
 
-It is at an early stage: the projects and their checks exist, and the features do not yet.
+It is at an early stage: the Python core merges changes to a trip's name, start date and destination, and there is nothing to use yet.
 
 [CONTEXT.md](CONTEXT.md) defines the words used here, and [docs/adr](docs/adr) records the technical decisions and their reasons.
 
@@ -44,6 +44,12 @@ To run one check at a time:
 | Tests | `scripts/with-services.sh uv run pytest` | `pnpm test` |
 
 `scripts/with-services.sh` starts Postgres and Redis from `compose.yaml` for one command, on free ports, and removes them afterwards. The core's tests need neither: `uv run pytest core/python`.
+
+The core's convergence test makes random changes on several replicas and delivers them in random orders with duplicates. It does a quick 200 runs by default, in CI too. To do more:
+
+```sh
+WAYPOINT_CONVERGENCE_RUNS=10000 uv run pytest core/python/tests/test_convergence.py
+```
 
 ## Run it locally
 
