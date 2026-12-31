@@ -22,3 +22,6 @@ test-results/
 
 # Chaos tests
 reports/
+
+# Kubernetes: kind, kubectl and the files of each cluster (deploy/kind)
+.kind/

@@ -1,0 +1,79 @@
+# Postgres and Redis. Only pods of this cluster reach them.
+apiVersion: v1
+kind: Service
+metadata:
+  name: postgres
+  labels: { stage: databases }
+spec:
+  selector: { app: postgres }
+  ports: [{ port: 5432 }]
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: postgres
+  labels: { stage: databases }
+spec:
+  serviceName: postgres
+  selector:
+    matchLabels: { app: postgres }
+  template:
+    metadata:
+      labels: { app: postgres }
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      containers:
+        - name: postgres
+          image: postgres:18-alpine
+          env:
+            - { name: POSTGRES_USER, value: waypoint }
+            - { name: POSTGRES_DB, value: waypoint }
+            - name: POSTGRES_PASSWORD
+              valueFrom: { secretKeyRef: { name: postgres, key: password } }
+          readinessProbe:
+            # Over TCP, which the server refuses until its first-start setup is finished.
+            exec: { command: [pg_isready, -h, 127.0.0.1, -U, waypoint, -d, waypoint] }
+            periodSeconds: 1
+            timeoutSeconds: 5
+          volumeMounts:
+            - { name: data, mountPath: /var/lib/postgresql }
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: [ReadWriteOnce]
+        resources: { requests: { storage: 5Gi } }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: redis
+  labels: { stage: databases }
+spec:
+  selector: { app: redis }
+  ports: [{ port: 6379 }]
+---
+# It may lose everything it has: messages between servers, and how often someone asked for a code.
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: redis
+  labels: { stage: databases }
+spec:
+  serviceName: redis
+  selector:
+    matchLabels: { app: redis }
+  template:
+    metadata:
+      labels: { app: redis }
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      containers:
+        - name: redis
+          image: redis:8-alpine
+          readinessProbe:
+            exec: { command: [redis-cli, ping] }
+            periodSeconds: 1
+            timeoutSeconds: 5

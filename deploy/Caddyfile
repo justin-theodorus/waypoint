@@ -5,7 +5,7 @@
 
 :80 {
 	reverse_proxy {
-		# Asks Docker's DNS, which knows the servers that are running.
+		# Asks the DNS of Docker or Kubernetes, which knows the servers that are running.
 		dynamic a server 8000 {
 			refresh 1s
 		}
