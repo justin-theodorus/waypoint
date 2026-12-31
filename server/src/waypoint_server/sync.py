@@ -30,6 +30,7 @@ from waypoint_server.history import (
     append_operations,
     count_lacking,
     find_missing_operations,
+    newest_format,
     now_ms,
     read_operation,
 )
@@ -57,6 +58,7 @@ class Hello:
     # The user that the replica belongs to, if it says so.
     user_id: str | None
     version_vector: dict[str, int]
+    format_version: int
     is_reconnect: bool
 
 
@@ -95,6 +97,7 @@ def sync_routes(
     async def _serve(connection: Connection, user: User) -> None:
         hello = _read_hello(await connection.receive())
         trip_id = hello.trip_id
+        connection.format_version = hello.format_version
         if hello.user_id not in (None, user.id):
             # Its operations are by the other user, so all of them would be rejected.
             raise ClosingError("signed_out", "Someone else has signed in.")
@@ -110,14 +113,19 @@ def sync_routes(
                     rooms.enter(trip_id, connection, user)
                 if hello.is_reconnect:
                     RECONNECTS.inc()
-                catch_up = await read_catch_up(database, trip_id, hello.version_vector)
-                reason = CatchUpReason.RECONNECT if hello.is_reconnect else CatchUpReason.OPEN
-                # Not how many are sent, which leaves out those inside a snapshot.
-                lacking = count_lacking(catch_up.version_vector, hello.version_vector)
-                CAUGHT_UP_OPERATIONS.labels(reason).inc(lacking)
+                catch_up = await read_catch_up(
+                    database, trip_id, hello.version_vector, hello.format_version
+                )
+                if not catch_up.needs_update:
+                    reason = CatchUpReason.RECONNECT if hello.is_reconnect else CatchUpReason.OPEN
+                    # Not how many are sent, which leaves out those inside a snapshot.
+                    lacking = count_lacking(catch_up.version_vector, hello.version_vector)
+                    CAUGHT_UP_OPERATIONS.labels(reason).inc(lacking)
                 connection.role = role
                 connection.told_vector = catch_up.version_vector
                 connection.send_text(_write_catch_up(catch_up, role))
+                if catch_up.needs_update:
+                    connection.ask_to_update()
             snapshots.note_opened(trip_id, catch_up)
             while not connection.is_finished:
                 message = await connection.receive()
@@ -145,8 +153,10 @@ def sync_routes(
                 raise no_access()
             missing = await find_missing_operations(database, trip_id, version_vector)
             if missing:
-                CAUGHT_UP_OPERATIONS.labels(CatchUpReason.COMPARISON).inc(len(missing))
-                connection.send({"type": "ops", "ops": missing})
+                text = json.dumps({"type": "ops", "ops": missing})
+                connection.send_operations(text, newest_format(missing))
+                if not connection.is_outdated:
+                    CAUGHT_UP_OPERATIONS.labels(CatchUpReason.COMPARISON).inc(len(missing))
 
     async def _accept(
         connection: Connection,
@@ -168,7 +178,7 @@ def sync_routes(
             raise
         if appended.new:
             new = [operation_to_json(each) for each in appended.new]
-            rooms.relay(trip_id, connection, {"type": "ops", "ops": new}, received_at)
+            rooms.relay(trip_id, connection, new, received_at)
         _answer(connection, values, operations, appended, appended.refusal or refusal)
         snapshots.note_stored(trip_id, appended.trip_operation_count)
 
@@ -252,17 +262,19 @@ def _ending_with(session: Session, connection: Connection) -> Iterator[None]:
 
 def _read_hello(message: dict[str, Any]) -> Hello:
     trip_id, user_id = message.get("trip_id"), message.get("user_id")
+    format_version = message.get("format_version")
     is_reconnect = message.get("is_reconnect", False)
     if (
         message["type"] != "hello"
         or not isinstance(trip_id, str)
         or not is_hex_id(trip_id)
         or not isinstance(user_id, str | None)
-        or type(message.get("format_version")) is not int
+        or type(format_version) is not int
+        or format_version < 1
         or not isinstance(is_reconnect, bool)
     ):
         raise malformed("The first message must be a valid hello.")
-    return Hello(trip_id, user_id, _read_vector(message), is_reconnect)
+    return Hello(trip_id, user_id, _read_vector(message), format_version, is_reconnect)
 
 
 def _read_vector(message: dict[str, Any]) -> dict[str, int]:

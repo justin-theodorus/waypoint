@@ -3,7 +3,7 @@
 import asyncio
 import json
 import logging
-from collections.abc import AsyncIterator, Mapping
+from collections.abc import AsyncIterator, Mapping, Sequence
 from contextlib import asynccontextmanager, suppress
 from typing import Any
 
@@ -11,8 +11,9 @@ import psycopg
 from fastapi import WebSocket, WebSocketDisconnect
 from opentelemetry.trace import INVALID_SPAN, Span
 from psycopg_pool import AsyncConnectionPool
+from waypoint_core import FORMAT_VERSION
 
-from waypoint_server.history import MAX_OPERATION_BYTES, read_version_vectors
+from waypoint_server.history import MAX_OPERATION_BYTES, newest_format, read_version_vectors
 from waypoint_server.members import Role, find_roles, lock_role
 from waypoint_server.metrics import ROOMS, Propagation, PropagationPath
 from waypoint_server.server_link import ServerLink
@@ -59,6 +60,9 @@ class Connection:
         # Once each time it is told, because an answer can be the whole history.
         self.may_ask_for_missing = False
         self.is_finished = False
+        # The newest operation format that the app can read.
+        self.format_version = FORMAT_VERSION
+        self.is_outdated = False
 
     def send(self, message: Mapping[str, object], span: Span = INVALID_SPAN) -> None:
         self.send_text(json.dumps(message), span=span)
@@ -71,8 +75,34 @@ class Connection:
         with suppress(asyncio.QueueShutDown):
             self._outbox.put_nowait((text, propagation, span))
 
+    def send_operations(
+        self,
+        text: str,
+        format_version: int,
+        propagation: Propagation | None = None,
+        span: Span = INVALID_SPAN,
+    ) -> None:
+        """Send a message with operations, the newest of which has this format."""
+        if format_version > self.format_version:
+            self.ask_to_update()
+        elif not self.is_outdated:
+            self.send_text(text, propagation, span)
+
+    def ask_to_update(self) -> None:
+        """Say that the app cannot read everything on the trip, and send it no more operations.
+
+        Later ones may depend on those it cannot read. What it makes itself is still accepted
+        (ADR 0024).
+        """
+        if not self.is_outdated:
+            self.is_outdated = True
+            text = "This trip has changes that need a newer version of the app."
+            self.send({"type": "error", "code": "update_needed", "message": text})
+
     def tell_stored(self, version_vector: Mapping[str, int]) -> None:
         """Say what is stored, so that a replica that lacks some of it asks for that."""
+        if self.is_outdated:
+            return
         if version_vector != self.told_vector:
             self.told_vector = version_vector
             self.may_ask_for_missing = True
@@ -164,18 +194,28 @@ class Rooms:
         self._link.send({"type": "close", "trip_id": trip_id})
 
     def relay(
-        self, trip_id: str, sender: Connection, message: Mapping[str, object], received_at: float
+        self,
+        trip_id: str,
+        sender: Connection,
+        operations: Sequence[Mapping[str, object]],
+        received_at: float,
     ) -> None:
-        """Send a message to everyone on the trip except its sender, whatever their server.
+        """Send operations to everyone on the trip except their sender, whatever their server.
 
-        It came at this time by the wall clock, from which its propagation is measured.
+        They came at this time by the wall clock, from which their propagation is measured.
         """
-        text = json.dumps(message)
-        self._relay_here(
-            trip_id, text, Propagation(PropagationPath.SAME_SERVER, received_at), sender
-        )
+        text = json.dumps({"type": "ops", "ops": operations})
+        format_version = newest_format(operations)
+        propagation = Propagation(PropagationPath.SAME_SERVER, received_at)
+        self._relay_here(trip_id, text, format_version, propagation, sender)
         self._link.send(
-            {"type": "relay", "trip_id": trip_id, "text": text, "received_at": received_at}
+            {
+                "type": "relay",
+                "trip_id": trip_id,
+                "text": text,
+                "format_version": format_version,
+                "received_at": received_at,
+            }
         )
 
     async def recheck_access(self, trip_id: str, user_id: str) -> None:
@@ -201,8 +241,10 @@ class Rooms:
                     if isinstance(received_at, float)
                     else None
                 )
+                # A server that does not say so knows only the first format.
+                format_version = message.get("format_version", 1)
                 with continue_trace("take from another server", message):
-                    self._relay_here(trip_id, message["text"], propagation)
+                    self._relay_here(trip_id, message["text"], format_version, propagation)
             case "close":
                 self._close_here(trip_id)
             case "recheck_access":
@@ -215,11 +257,13 @@ class Rooms:
         self,
         trip_id: str,
         text: str,
+        format_version: int,
         propagation: Propagation | None,
         sender: Connection | None = None,
     ) -> None:
         for connection in self._rooms.get(trip_id, {}).keys() - {sender}:
-            connection.send_text(text, propagation, start_step("send to a connection"))
+            span = start_step("send to a connection")
+            connection.send_operations(text, format_version, propagation, span)
 
     def _close_here(self, trip_id: str) -> None:
         for connection in self._rooms.get(trip_id, {}):
