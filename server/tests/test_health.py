@@ -5,7 +5,7 @@ from .conftest import StartServer
 
 
 def test_healthy_when_postgres_and_redis_answer(start_server: StartServer) -> None:
-    response = httpx.get(f"{start_server()}/healthz")
+    response = httpx.get(f"{start_server().url}/healthz")
 
     assert response.status_code == 200
     assert response.json() == {"postgres": True, "redis": True}
@@ -29,7 +29,7 @@ def test_healthy_when_postgres_and_redis_answer(start_server: StartServer) -> No
 def test_unhealthy_when_a_service_is_unreachable(
     start_server: StartServer, variable: str, url: str, expected: dict[str, bool]
 ) -> None:
-    response = httpx.get(f"{start_server(**{variable: url})}/healthz", timeout=10)
+    response = httpx.get(f"{start_server(**{variable: url}).url}/healthz", timeout=10)
 
     assert response.status_code == 503
     assert response.json() == expected

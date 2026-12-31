@@ -1,18 +1,71 @@
 import os
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from urllib.parse import unquote, urlsplit
+
+SMTPS_PORT = 465
+CODE_LIFETIME_SECONDS = 10 * 60
+# Long enough that a person rarely has to sign in while travelling.
+SESSION_LIFETIME_SECONDS = 90 * 24 * 60 * 60
+
+
+@dataclass(frozen=True)
+class SmtpSettings:
+    host: str
+    port: int
+    username: str
+    password: str = field(repr=False)
+    sender: str
 
 
 @dataclass(frozen=True)
 class Settings:
-    database_url: str
-    redis_url: str
+    database_url: str = field(repr=False)
+    redis_url: str = field(repr=False)
+    # None prints sign-in codes to the log instead of sending them. Local setups only.
+    smtp: SmtpSettings | None
+    code_lifetime_seconds: int
+    session_lifetime_seconds: int
+    secure_cookies: bool
 
 
 def load_settings() -> Settings:
+    is_local = os.environ.get("WAYPOINT_LOCAL") == "1"
     return Settings(
         database_url=_required("WAYPOINT_DATABASE_URL"),
         redis_url=_required("WAYPOINT_REDIS_URL"),
+        smtp=_smtp(is_local),
+        code_lifetime_seconds=_seconds("WAYPOINT_CODE_LIFETIME_SECONDS", CODE_LIFETIME_SECONDS),
+        session_lifetime_seconds=_seconds(
+            "WAYPOINT_SESSION_LIFETIME_SECONDS", SESSION_LIFETIME_SECONDS
+        ),
+        secure_cookies=not is_local,
     )
+
+
+def _smtp(is_local: bool) -> SmtpSettings | None:
+    if is_local and not os.environ.get("WAYPOINT_SMTP_URL"):
+        return None
+    url = _required("WAYPOINT_SMTP_URL")
+    parts = urlsplit(url)
+    if parts.scheme != "smtps" or not (parts.hostname and parts.username and parts.password):
+        # The value holds a password, so it stays out of the message.
+        raise RuntimeError("WAYPOINT_SMTP_URL must look like smtps://user:password@host:465")
+    return SmtpSettings(
+        host=parts.hostname,
+        port=parts.port or SMTPS_PORT,
+        username=unquote(parts.username),
+        password=unquote(parts.password),
+        sender=_required("WAYPOINT_EMAIL_FROM"),
+    )
+
+
+def _seconds(name: str, default: int) -> int:
+    value = os.environ.get(name)
+    if not value:
+        return default
+    if not value.isdecimal() or int(value) == 0:
+        raise RuntimeError(f"{name} must be a whole number of seconds above zero")
+    return int(value)
 
 
 def _required(name: str) -> str:
