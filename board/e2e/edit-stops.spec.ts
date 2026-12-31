@@ -6,22 +6,14 @@ import {
   addStop,
   createTrip,
   day,
+  editor,
   newEmail,
   openBrowser,
   openSharedTrip,
+  openStop,
+  save,
   stopsOn,
 } from './trips.ts'
-
-const editor = (page: Page) => page.getByRole('dialog')
-
-async function openStop(page: Page, name: string) {
-  await page.getByRole('button', { name, exact: true }).click()
-  await expect(editor(page)).toBeVisible()
-}
-
-async function save(page: Page) {
-  await editor(page).getByRole('button', { name: 'Save' }).click()
-}
 
 test('the details of a stop are edited, and others see them', async ({ browser, server }) => {
   const [ada, grace] = await openSharedTrip(browser, server)
@@ -89,6 +81,32 @@ test('a link that is not a web address is explained and not saved', async ({ bro
   await save(ada)
 
   await expect(day(ada, 1).getByRole('link')).toHaveAttribute('href', 'http://example.com')
+})
+
+test('the editor stays open with what was typed when it cannot be saved', async ({
+  browser,
+  server,
+}) => {
+  const [ada, grace] = await openSharedTrip(browser, server)
+  await addStop(ada, 1, 'Belém Tower')
+  await openStop(ada, 'Belém Tower')
+  await ada.getByLabel('Notes').fill('Closed on Mondays')
+  // As when the disk is full. Text, because these tests are not compiled for a browser.
+  await ada.evaluate(`{
+    const { add } = IDBObjectStore.prototype
+    IDBObjectStore.prototype.add = function () {
+      IDBObjectStore.prototype.add = add
+      throw new DOMException('no space left', 'QuotaExceededError')
+    }
+  }`)
+
+  await save(ada)
+  await expect(editor(ada).getByRole('alert')).toContainText('could not be saved')
+  await expect(ada.getByLabel('Notes')).toHaveValue('Closed on Mondays')
+  await save(ada)
+
+  await expect(editor(ada)).toHaveCount(0)
+  await expect(stopsOn(grace, 1)).toContainText(['Closed on Mondays'])
 })
 
 test('undo after a delete restores the stop with its details', async ({ browser, server }) => {

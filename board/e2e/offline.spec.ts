@@ -6,8 +6,11 @@ import {
   connection,
   createTrip,
   day,
+  handle,
+  moveStop,
   newEmail,
   openBrowser,
+  openSharedTrip,
   signIn,
   stopsOn,
 } from './trips.ts'
@@ -337,6 +340,36 @@ const HOLD_STORAGE = `new Promise((resolve) => {
     resolve()
   }
 })`
+
+test('changes made while an earlier one is being saved end up in the right order', async ({
+  browser,
+  server,
+}) => {
+  const [ada, grace] = await openSharedTrip(browser, server)
+  for (const name of ['First', 'Second']) await addStop(ada, 1, name)
+  await expect(stopsOn(grace, 1)).toHaveText(['First', 'Second'])
+
+  await ada.evaluate(HOLD_STORAGE)
+  await moveStop(ada, 'First', 'ArrowDown')
+  await addStop(ada, 1, 'Third')
+  await addStop(ada, 1, 'Fourth')
+  await moveStop(ada, 'Second', 'ArrowRight')
+  await ada.evaluate('window.isHeld = false')
+
+  for (const page of [ada, grace]) {
+    await expect(stopsOn(page, 1)).toHaveText(['First', 'Third', 'Fourth'])
+    await expect(stopsOn(page, 2)).toHaveText(['Second'])
+  }
+  await expect(handle(ada, 'Second')).toBeFocused()
+
+  // Not when the focus is somewhere else by the time that a move is saved.
+  await ada.evaluate(HOLD_STORAGE)
+  await moveStop(ada, 'Second', 'ArrowRight')
+  await ada.getByLabel('New stop on day 1').focus()
+  await ada.evaluate('window.isHeld = false')
+  await expect(stopsOn(ada, 3)).toHaveText(['Second'])
+  await expect(ada.getByLabel('New stop on day 1')).toBeFocused()
+})
 
 test('a connection lost in the middle of a catch-up shows as offline', async ({
   browser,

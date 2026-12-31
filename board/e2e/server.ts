@@ -17,8 +17,19 @@ export interface RunningServer {
   addMember(tripId: string, email: string, role: 'editor' | 'viewer'): Promise<void>
   /** Make a trip look as if it had been created earlier. */
   backdateTrip(tripId: string, byMs: number): Promise<void>
+  /** The IDs of all operations of a trip in Postgres, as text. */
+  storedOperations(tripId: string): Promise<string[]>
   stop(): Promise<void>
 }
+
+const LIST_OPERATIONS = `
+import json, os, sys, psycopg
+with psycopg.connect(os.environ["WAYPOINT_DATABASE_URL"]) as database:
+    rows = database.execute(
+        "SELECT replica_id, seq FROM operations WHERE trip_id = %s", [sys.argv[1]]
+    )
+    print(json.dumps([f"{replica_id} {seq}" for replica_id, seq in rows]))
+`
 
 const BACKDATE = `
 import os, sys, psycopg
@@ -68,6 +79,8 @@ export async function startServer(): Promise<RunningServer> {
       backdateTrip: async (tripId, byMs) => {
         await finish('python', '-c', BACKDATE, tripId, String(byMs))
       },
+      storedOperations: async (tripId) =>
+        JSON.parse(await finish('python', '-c', LIST_OPERATIONS, tripId)) as string[],
       stop: async () => {
         await board.close()
         await stopServer()

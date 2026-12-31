@@ -23,9 +23,10 @@ interface Props {
   isDeleted: boolean
   /** Whether the trip has room for the stop to come back. */
   canRestore: boolean
-  onSave: (changes: readonly FieldChange[]) => void
-  onDelete: () => void
-  onRestore: () => void
+  /** Each returns whether it was saved. The editor stays open if not, to keep what was typed. */
+  onSave: (changes: readonly FieldChange[]) => Promise<boolean>
+  onDelete: () => Promise<boolean>
+  onRestore: () => Promise<boolean>
   onClose: () => void
   /** Called when the editor gives the focus back. */
   onCloseAutoFocus: (event: Event) => void
@@ -48,6 +49,8 @@ export function StopEditor({
   const id = useId()
   const [typed, setTyped] = useState<Partial<Record<StopField, string>>>({})
   const [isLinkWrong, setIsLinkWrong] = useState(false)
+  const [hasFailed, setHasFailed] = useState(false)
+  const isSaving = useRef(false)
   const linkInput = useRef<HTMLInputElement>(null)
   const hasTyped = Object.keys(typed).length > 0
 
@@ -57,6 +60,13 @@ export function StopEditor({
     onChange: (event: { target: { value: string } }) =>
       setTyped({ ...typed, [name]: event.target.value }),
   })
+
+  async function run(action: () => Promise<boolean>) {
+    if (isSaving.current) return
+    isSaving.current = true
+    setHasFailed(!(await action()))
+    isSaving.current = false
+  }
 
   function onSubmit(event: SyntheticEvent) {
     event.preventDefault()
@@ -72,7 +82,7 @@ export function StopEditor({
       const value = (name === 'link' ? completeLink(text) : text) || null
       return value === stop[name] ? [] : [{ field: name, value }]
     })
-    onSave(changes)
+    void run(() => onSave(changes))
   }
 
   const notesLeft = MAX_NOTES_LENGTH - field('notes').value.length
@@ -95,10 +105,20 @@ export function StopEditor({
           <Alert>
             <AlertTitle>Someone deleted this stop.</AlertTitle>
             <AlertAction>
-              <Button size="xs" variant="outline" disabled={!canRestore} onClick={onRestore}>
+              <Button
+                size="xs"
+                variant="outline"
+                disabled={!canRestore}
+                onClick={() => void run(onRestore)}
+              >
                 Restore
               </Button>
             </AlertAction>
+          </Alert>
+        )}
+        {hasFailed && (
+          <Alert variant="destructive">
+            <AlertTitle>This could not be saved in this browser. Try again.</AlertTitle>
           </Alert>
         )}
         <form onSubmit={onSubmit}>
@@ -163,7 +183,7 @@ export function StopEditor({
                 variant="destructive"
                 className="ml-auto"
                 disabled={isDeleted}
-                onClick={onDelete}
+                onClick={() => void run(onDelete)}
               >
                 Delete stop
               </Button>

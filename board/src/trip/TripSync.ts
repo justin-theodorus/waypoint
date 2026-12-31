@@ -79,7 +79,7 @@ export class TripSync {
   connect(): () => void {
     this.isStarted = true
     window.addEventListener('offline', this.onOffline)
-    this.enqueue(async () => {
+    void this.enqueue(async () => {
       if (!this.local) await this.openCopy()
       this.openSocket()
     })
@@ -90,11 +90,13 @@ export class TripSync {
    * Make a change here and send its operations together. If it fails, none of it is kept.
    *
    * It is made and shown once earlier ones are saved, so it must read the trip from the replica.
+   * Returns whether it was saved, after showing it.
    */
-  change(make: (replica: Replica, nowMs: number) => void): void {
+  async change(make: (replica: Replica, nowMs: number) => void): Promise<boolean> {
+    let isSaved = false
     this.unsavedChanges += 1
     this.showProgress()
-    this.enqueue(async () => {
+    await this.enqueue(async () => {
       this.unsavedChanges -= 1
       if (!this.local) return
       const { replicaId } = this.local
@@ -109,6 +111,7 @@ export class TripSync {
         this.openSocket()
         return
       }
+      isSaved = true
       this.update({ trip: this.local.trip(), failedChange: null })
       if (this.local.replicaId !== replicaId) {
         this.closeSocket()
@@ -120,19 +123,22 @@ export class TripSync {
       if (this.isCaughtUp) this.send(unsent)
       this.showProgress()
     })
+    return isSaved
   }
 
-  private enqueue(task: () => Promise<void>): void {
+  private enqueue(task: () => Promise<void>): Promise<void> {
     this.queue = this.queue.then(task).catch((error: unknown) => {
       console.error('The copy in this browser cannot be used', error)
       this.stop(error instanceof InvalidOperationError ? 'unreadable' : 'no-storage')
     })
+    return this.queue
   }
 
   private async openCopy(): Promise<void> {
     this.local = null
     this.local = await LocalTrip.open(this.tripId, this.userId)
-    this.update({ trip: this.local.trip() })
+    // If the copy was lost, what is shown stays until the trip has arrived again.
+    this.update({ trip: this.local.trip() ?? this.state.trip })
   }
 
   private openSocket(): void {
@@ -146,7 +152,7 @@ export class TripSync {
       socket.send(helloMessage(this.tripId, this.userId, local.versionVector()))
     })
     socket.addEventListener('message', (event) => {
-      this.enqueue(async () => {
+      void this.enqueue(async () => {
         if (this.socket === socket) await this.read(event.data, local)
       })
     })

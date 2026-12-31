@@ -6,7 +6,6 @@ import {
   isSameSpot,
   type Landing,
   landingAt,
-  otherStops,
   resolveLanding,
   type Spot,
   spotOf,
@@ -14,7 +13,7 @@ import {
 } from '@/trip/places'
 import { stopName } from '@/trip/stopName'
 
-type Means = 'pointer' | 'keyboard'
+export type Means = 'pointer' | 'keyboard'
 
 interface Move {
   readonly stop: Stop
@@ -23,7 +22,7 @@ interface Move {
   readonly landing: Landing | null
 }
 
-type MoveStop = (stop: OperationId, day: OperationId, after: OperationId | null, by: Means) => void
+type MoveStop = (stop: OperationId, landing: Landing, by: Means) => void
 
 const DIRECTIONS: Readonly<Record<string, Direction>> = {
   ArrowUp: 'up',
@@ -68,13 +67,14 @@ export function useStopMove(trip: Trip, onMove: MoveStop) {
   }
 
   function drop(to = spot) {
-    const day = to && trip.days[to.dayIndex]
-    if (!move || !current || !day) return
+    if (!move || !current || !to) return
     const { id } = move.stop
+    const newLanding = landingAt(trip, id, to)
+    if (!newLanding) return
     setMove(null)
     setAnnouncement(`Dropped ${stopName(move.stop)} on ${describeSpot(trip, id, to)}.`)
     if (isSameSpot(to, current)) return
-    onMove(id, day.id, otherStops(day, id)[to.index - 1]?.id ?? null, move.by)
+    onMove(id, newLanding, move.by)
   }
 
   function cancel() {

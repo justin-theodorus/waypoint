@@ -64,3 +64,31 @@ export async function openSharedTrip(
 
 /** The stops on a day, in order. Their text is the name, followed by any details. */
 export const stopsOn = (page: Page, dayNumber: number) => day(page, dayNumber).getByRole('listitem')
+
+/** What a stop is moved by. */
+export const handle = (page: Page, name: string) =>
+  page.getByRole('button', { name: `Move ${name}`, exact: true })
+
+/** Pick up a stop, press these arrow keys and drop it. */
+export async function moveStop(page: Page, name: string, ...arrows: string[]) {
+  await handle(page, name).focus()
+  for (const key of ['Space', ...arrows, 'Space']) await page.keyboard.press(key)
+}
+
+export const editor = (page: Page) => page.getByRole('dialog')
+
+export async function openStop(page: Page, name: string) {
+  await page.getByRole('button', { name, exact: true }).click()
+  await expect(editor(page)).toBeVisible()
+}
+
+export async function save(page: Page) {
+  await editor(page).getByRole('button', { name: 'Save' }).click()
+}
+
+/** Delete a stop, and wait until it is gone and Undo has the focus. */
+export async function deleteStop(page: Page, name: string) {
+  await openStop(page, name)
+  await editor(page).getByRole('button', { name: 'Delete stop' }).click()
+  await expect(page.getByRole('button', { name: 'Undo' })).toBeFocused()
+}
