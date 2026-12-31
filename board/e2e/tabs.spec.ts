@@ -55,6 +55,28 @@ const show = (page: Page, visibility: 'visible' | 'hidden') =>
     document.dispatchEvent(new Event('visibilitychange'))
   }`)
 
+/** The page hears that it has read its copy of the trip only when finishReading is called. */
+const FINISH_READING_THE_COPY_LATE = `{
+  const { get } = IDBObjectStore.prototype
+  const { transaction: begin } = IDBDatabase.prototype
+  const reading = new WeakSet()
+  IDBObjectStore.prototype.get = function (key) {
+    if (this.name === 'roles') reading.add(this.transaction)
+    return get.call(this, key)
+  }
+  IDBDatabase.prototype.transaction = function (...options) {
+    const transaction = begin.apply(this, options)
+    const listen = transaction.addEventListener.bind(transaction)
+    transaction.addEventListener = (type, listener) =>
+      listen(type, (event) => {
+        if (type === 'complete' && reading.has(transaction) && !window.finishReading)
+          window.finishReading = () => listener(event)
+        else listener(event)
+      })
+    return transaction
+  }
+}`
+
 /** Every operation of the trip once, and none missing. */
 async function expectGapless(server: RunningServer, tripId: string, madeHere: readonly string[]) {
   const stored = await server.storedOperations(tripId)
@@ -263,6 +285,31 @@ test('without locks every tab connects for itself and stays connected', async ({
     await expect(stopsOn(page, 1)).toHaveText(['Alfama', 'Belém'])
     await expect(connection(page)).toHaveText('Online')
   }
+})
+
+test('a tab that opens while changes are acknowledged does not wait for them', async ({
+  browser,
+  server,
+}) => {
+  const ada = await openBrowser(browser, server, newEmail())
+  const link = await SyncLink.of(ada.context())
+  const address = `/trips/${await createTrip(ada)}`
+  await ada.goto(address)
+  await expect(connection(ada)).toHaveText('Online')
+  await link.cut()
+  await addStop(ada, 1, 'Alfama')
+  await expect(stopsOn(ada, 1)).toHaveText(['Alfama'])
+
+  const second = await ada.context().newPage()
+  await second.addInitScript(FINISH_READING_THE_COPY_LATE)
+  await second.goto(address)
+  await second.waitForFunction('window.finishReading')
+  link.restore()
+  await expect(connection(ada)).toHaveText('Online')
+  await second.evaluate('window.finishReading()')
+
+  await expect(stopsOn(second, 1)).toHaveText(['Alfama'])
+  await expect(connection(second)).toHaveText('Online')
 })
 
 test('the tab that is shown takes over from one that is hidden', async ({ browser, server }) => {

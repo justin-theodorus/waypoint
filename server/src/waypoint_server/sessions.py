@@ -1,11 +1,11 @@
 import hashlib
 import secrets
 from collections.abc import Awaitable, Callable
+from dataclasses import dataclass
 from typing import Annotated
 
 from fastapi import Cookie, HTTPException, status
 from psycopg import AsyncConnection
-from psycopg.rows import class_row
 from psycopg_pool import AsyncConnectionPool
 
 from waypoint_server.users import User
@@ -14,6 +14,12 @@ SESSION_COOKIE = "waypoint_session"
 TOKEN_BYTES = 32
 
 type RequireUser = Callable[..., Awaitable[User]]
+
+
+@dataclass(frozen=True)
+class Session:
+    user: User
+    seconds_left: float
 
 
 def new_token() -> str:
@@ -39,16 +45,21 @@ async def create_session(connection: AsyncConnection, user: User, lifetime_secon
     return token
 
 
-async def find_user_by_session(connection: AsyncConnection, token: str) -> User | None:
-    async with connection.cursor(row_factory=class_row(User)) as cursor:
-        await cursor.execute(
-            """
-            SELECT users.id, users.email FROM sessions JOIN users ON users.id = sessions.user_id
-            WHERE token_hash = %s AND expires_at > now()
-            """,
-            [hash_token(token)],
-        )
-        return await cursor.fetchone()
+async def find_session(connection: AsyncConnection, token: str) -> Session | None:
+    """The session that this token proves, unless it has expired."""
+    cursor = await connection.execute(
+        """
+        SELECT users.id, users.email, extract(epoch FROM expires_at - now())::float8
+        FROM sessions JOIN users ON users.id = sessions.user_id
+        WHERE token_hash = %s AND expires_at > now()
+        """,
+        [hash_token(token)],
+    )
+    row = await cursor.fetchone()
+    if row is None:
+        return None
+    user_id, email, seconds_left = row
+    return Session(User(id=user_id, email=email), seconds_left)
 
 
 def user_requirement(postgres: AsyncConnectionPool) -> RequireUser:
@@ -59,8 +70,8 @@ def user_requirement(postgres: AsyncConnectionPool) -> RequireUser:
     ) -> User:
         if waypoint_session:
             async with postgres.connection() as connection:
-                if user := await find_user_by_session(connection, waypoint_session):
-                    return user
+                if session := await find_session(connection, waypoint_session):
+                    return session.user
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Sign in first.")
 
     return require_user

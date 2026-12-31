@@ -23,9 +23,11 @@ const MAX_OPERATIONS_PER_MESSAGE = 100
 
 /**
  * Unreadable means that the server or the saved copy has something this version of the app does not
- * understand.
+ * understand. Outdated means that a newer version has changed how trips are saved here. Someone who is
+ * signed out can still read and change the copy.
  */
-export type TripStatus = 'open' | 'signed-out' | 'no-access' | 'unreadable' | 'no-storage'
+export type TripStatus =
+  'open' | 'signed-out' | 'no-access' | 'unreadable' | 'no-storage' | 'outdated'
 
 /** Online means that nothing is pending. */
 export type ConnectionStatus = 'offline' | 'syncing' | 'online'
@@ -39,6 +41,8 @@ export interface TripState {
   readonly role: Role | null
   /** Why the last change made here is not on the trip, if it is not. */
   readonly failedChange: 'refused' | 'unsaved' | null
+  /** Whether some operations are only in this browser. */
+  readonly hasPending: boolean
 }
 
 interface Options {
@@ -77,6 +81,7 @@ export class TripSync {
     trip: null,
     role: null,
     failedChange: null,
+    hasPending: false,
   }
   private readonly listeners = new Set<() => void>()
 
@@ -113,6 +118,7 @@ export class TripSync {
   /** Stay in step, through this tab or another one. Returns a function that stops it. */
   connect(): () => void {
     this.isStarted = true
+    if (this.state.status === 'signed-out') this.update({ status: 'open' })
     window.addEventListener('offline', this.onOffline)
     void this.enqueue(async () => {
       if (!this.local) await this.openCopy()
@@ -162,7 +168,7 @@ export class TripSync {
   private enqueue(task: () => Promise<void>): Promise<void> {
     this.queue = this.queue.then(task).catch((error: unknown) => {
       console.error('The copy in this browser cannot be used', error)
-      this.stop(error instanceof InvalidOperationError ? 'unreadable' : 'no-storage')
+      this.stop(statusAfter(error))
     })
     return this.queue
   }
@@ -238,7 +244,7 @@ export class TripSync {
   }
 
   private reconnect(): void {
-    if (this.isCaughtUp) this.hasLostConnection = true
+    if (this.isCaughtUp && !this.isInBackground) this.hasLostConnection = true
     this.closeSocket()
     this.update({ connection: 'offline' })
     this.reconnecting = setTimeout(() => this.openSocket(), RECONNECT_DELAY_MS)
@@ -254,6 +260,8 @@ export class TripSync {
     window.removeEventListener('offline', this.onOffline)
     this.tabs.leave()
     this.closeSocket()
+    // Connecting again, also after a new sign-in, is not a reconnect.
+    this.hasLostConnection = false
   }
 
   private stop(status: TripStatus): void {
@@ -350,6 +358,8 @@ export class TripSync {
         local.forgetPending(message.versionVector)
         break
       case 'connection': {
+        // What is pending here may have been acknowledged just before this tab could hear it.
+        if (message.connection === 'online' && local.pending.length > 0) await this.refresh(local)
         if (this.tabs.isElected) break
         this.isCaughtUp = message.connection === 'online'
         this.update({
@@ -446,7 +456,9 @@ export class TripSync {
   ): Promise<void> {
     switch (code) {
       case 'signed_out':
-        this.stop('signed-out')
+        // The tabs still tell each other what changes in the copy.
+        this.closeSocket()
+        this.update({ status: 'signed-out', connection: 'offline' })
         break
       case 'no_access':
         this.stop('no-access')
@@ -482,7 +494,8 @@ export class TripSync {
 
   private update(change: Partial<TripState>): void {
     const { connection, role } = this.state
-    this.state = { ...this.state, ...change }
+    const hasPending = (this.local?.pending.length ?? 0) > 0
+    this.state = { ...this.state, ...change, hasPending }
     for (const listener of this.listeners) listener()
     const isNews = connection !== this.state.connection || role !== this.state.role
     if (isNews && this.tabs.isElected) this.tellConnection()
@@ -493,6 +506,15 @@ export class TripSync {
 function without(operations: readonly Operation[], others: readonly Operation[]): Operation[] {
   const known = new Set(others.map(({ id }) => idKey(id)))
   return operations.filter(({ id }) => !known.has(idKey(id)))
+}
+
+/** Whether there are pending operations that cannot be sent now, but later. */
+export const hasUnsent = ({ status, connection, hasPending }: TripState): boolean =>
+  hasPending && connection === 'offline' && (status === 'open' || status === 'signed-out')
+
+function statusAfter(error: unknown): TripStatus {
+  if (error instanceof InvalidOperationError) return 'unreadable'
+  return error instanceof DOMException && error.name === 'VersionError' ? 'outdated' : 'no-storage'
 }
 
 /** In the same order, and each with operations of one replica only, as the server wants them. */

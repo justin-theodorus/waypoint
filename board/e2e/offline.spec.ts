@@ -15,6 +15,7 @@ import {
   openBrowser,
   openSharedTrip,
   releaseStorage,
+  savedTripCount,
   signIn,
   stopsOn,
 } from './trips.ts'
@@ -176,6 +177,47 @@ test('pending changes are sent without opening their trip again', async ({ brows
   await expect.poll(link.acknowledged).toHaveLength(2)
 })
 
+test('a short connection to a trip that is not open never counts as a reconnect', async ({
+  browser,
+  server,
+}) => {
+  const ada = await openBrowser(browser, server, newEmail())
+  const link = await SyncLink.of(ada.context())
+  await ada.goto(`/trips/${await createTrip(ada)}`)
+  await expect(connection(ada)).toHaveText('Online')
+  await link.cut()
+  await addStop(ada, 1, 'Alfama')
+  await expect(stopsOn(ada, 1)).toHaveText(['Alfama'])
+  await ada.getByRole('link', { name: 'Your trips' }).click()
+  link.clear()
+
+  link.losesAcks = true
+  link.restore()
+  await expect.poll(link.acknowledged).toHaveLength(2)
+  await link.cut()
+  link.losesAcks = false
+  link.restore()
+
+  await expect.poll(link.catchUpCount).toBe(2)
+  expect(link.reconnects()).toEqual([false, false])
+})
+
+test('trips are saved although the first request for the list got lost', async ({
+  browser,
+  server,
+}) => {
+  const ada = await openBrowser(browser, server, newEmail())
+  await createTrip(ada, 'Porto')
+  const lisbonId = await createTrip(ada, 'Lisbon')
+  // As when a phone changes from one network to another.
+  await ada.route('**/api/trips', (route) => route.abort('connectionaborted'), { times: 1 })
+
+  await ada.goto(`/trips/${lisbonId}`)
+  await expect(connection(ada)).toHaveText('Online')
+
+  await expect.poll(() => savedTripCount(ada)).toBe(2)
+})
+
 test('another user gets a new replica, and nobody uses the old one again', async ({
   browser,
   server,
@@ -234,7 +276,9 @@ test('nothing is sent for one user while another is signed in', async ({ browser
 
   await signIn(ada.context(), server, graceSession)
   link.restore()
-  await expect(ada.getByLabel('Email')).toBeVisible()
+  // The page now shows the trip as Grace has it.
+  await expect(stopsOn(ada, 1)).toHaveCount(0)
+  await expect(connection(ada)).toHaveText('Online')
   expect(link.sent()).toEqual([])
 
   await ada.context().addCookies(adaCookies)

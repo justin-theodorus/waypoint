@@ -4,16 +4,20 @@ import { Link, useParams } from 'react-router'
 import type { Role, User } from '@/api'
 import { Alert, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
+import { StorageWarning } from '@/offline/StorageWarning'
 import { Sharing } from '@/sharing/Sharing'
 import { Board } from '@/trip/Board'
 import { ConnectionIndicator } from '@/trip/ConnectionIndicator'
 import { ReadOnlyBoard } from '@/trip/ReadOnlyBoard'
 import { TripHeader } from '@/trip/TripHeader'
-import type { TripState } from '@/trip/TripSync'
+import { hasUnsent, type TripState } from '@/trip/TripSync'
 import { useTripSync } from '@/trip/useTripSync'
 
 interface Props {
   user: User
+  signIns: number
+  /** Whether changes to some other trip cannot be sent now. */
+  hasUnsentElsewhere: boolean
   onSignedOut: () => void
 }
 
@@ -22,9 +26,16 @@ export function TripPage(props: Props) {
   return <OpenTrip key={tripId} tripId={tripId} {...props} />
 }
 
-function OpenTrip({ tripId, user, onSignedOut }: Props & { tripId: string }) {
-  const { sync, state } = useTripSync(tripId, user.id)
+function OpenTrip({
+  tripId,
+  user,
+  signIns,
+  hasUnsentElsewhere,
+  onSignedOut,
+}: Props & { tripId: string }) {
+  const { sync, state } = useTripSync(tripId, user.id, signIns)
   const { status, connection, trip, role } = state
+  const isUsable = status === 'open' || status === 'signed-out'
   const [isSharing, setIsSharing] = useState(false)
 
   useEffect(() => {
@@ -40,10 +51,11 @@ function OpenTrip({ tripId, user, onSignedOut }: Props & { tripId: string }) {
             Your trips
           </Link>
         </Button>
-        {status === 'open' && <ConnectionIndicator status={connection} />}
+        {isUsable && <ConnectionIndicator status={connection} />}
       </div>
       <Notice state={state} />
-      {trip && status === 'open' && (
+      {(hasUnsent(state) || hasUnsentElsewhere) && <StorageWarning />}
+      {trip && isUsable && (
         <>
           <div className="flex items-start justify-between gap-4">
             <TripHeader trip={trip} sync={sync} canEdit={canEdit(role)} />
@@ -63,7 +75,9 @@ function OpenTrip({ tripId, user, onSignedOut }: Props & { tripId: string }) {
               You can follow this trip, but not change it.
             </p>
           )}
-          {isSharing && role === 'owner' && <Sharing tripId={tripId} onSignedOut={onSignedOut} />}
+          {isSharing && role === 'owner' && (
+            <Sharing key={signIns} tripId={tripId} onSignedOut={onSignedOut} />
+          )}
           {canEdit(role) ? <Board trip={trip} sync={sync} /> : <ReadOnlyBoard trip={trip} />}
         </>
       )}
@@ -109,11 +123,13 @@ function explain({ status, connection, trip, role }: TripState): string | null {
       }
       return trip ? null : 'Opening the trip.'
     case 'signed-out':
-      return null
+      return trip ? null : 'This trip is not saved in this browser yet. Sign in to open it.'
     case 'no-access':
       return 'This trip does not exist, or you are not a member of it.'
     case 'unreadable':
       return 'This trip cannot be shown. Reload the page to try again.'
+    case 'outdated':
+      return 'A newer version of Waypoint has been used in this browser. Reload the page and update to open this trip. Your changes are still saved.'
     case 'no-storage':
       return 'This browser does not let Waypoint save the trip. Free up some space or leave private browsing, then reload the page.'
   }
