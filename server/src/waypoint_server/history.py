@@ -42,6 +42,8 @@ class Appended:
     new: list[Operation]
     # Why the next one was not stored.
     refusal: Refusal | None
+    # How many operations the trip has now. 0 if none were looked at.
+    trip_operation_count: int = 0
 
 
 def now_ms() -> int:
@@ -101,7 +103,7 @@ async def append_operations(
             stored_count += 1
         if new:
             await _insert(connection, trip_id, author, new)
-    return Appended(stored_count, new, refusal)
+    return Appended(stored_count, new, refusal, count_operations(vector))
 
 
 async def read_version_vector(connection: AsyncConnection, trip_id: str) -> dict[str, int]:
@@ -110,6 +112,11 @@ async def read_version_vector(connection: AsyncConnection, trip_id: str) -> dict
         "SELECT replica_id, last_seq FROM replicas WHERE trip_id = %s", [trip_id]
     )
     return dict(await cursor.fetchall())
+
+
+def count_operations(version_vector: Mapping[str, int]) -> int:
+    """How many operations a version vector covers. Sequence numbers have no gaps."""
+    return sum(version_vector.values())
 
 
 async def find_missing_operations(

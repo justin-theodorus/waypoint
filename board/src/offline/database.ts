@@ -2,21 +2,25 @@ import { type DBSchema, type IDBPDatabase, type IDBPTransaction, openDB } from '
 import type { Role } from '@/api'
 
 const NAME = 'waypoint'
-const VERSION = 2
-const STORES = ['replica', 'operations', 'pending', 'roles'] as const
+const VERSION = 3
+const STORES = ['replica', 'operations', 'pending', 'roles', 'snapshots'] as const
 
 /** The user, the trip, the replica and the sequence number, so that a key range covers a trip. */
 export type OperationKey = [userId: string, tripId: string, replicaId: string, seq: number]
+
+type TripKey = [userId: string, tripId: string]
 
 /** Everything Waypoint keeps in this browser profile. Operations are JSON, as they are sent. */
 interface Schema extends DBSchema {
   /** The one replica here, under CURRENT. It belongs to whoever signed in last. */
   replica: { key: string; value: { id: string; userId: string } }
-  /** The full copy of each trip, pending operations included. */
+  /** With the snapshot, the full copy of each trip. Pending operations are included. */
   operations: { key: OperationKey; value: unknown }
   pending: { key: OperationKey; value: unknown }
   /** What the user may do on each trip, as the server last said. */
-  roles: { key: [userId: string, tripId: string]; value: Role }
+  roles: { key: TripKey; value: Role }
+  /** Where the copy of a trip starts from, if the server sent a snapshot. Since version 3. */
+  snapshots: { key: TripKey; value: unknown }
 }
 
 export type Transaction = IDBPTransaction<Schema, (typeof STORES)[number][], 'readwrite'>

@@ -4,13 +4,13 @@ import random
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
-from uuid import uuid4
 
-from waypoint_core import Operation, Replica, operation_to_json
+import psycopg
+from waypoint_core import Operation, operation_to_json
 from websockets.exceptions import ConnectionClosed
 
 from .conftest import CreateUsers, Server, SignedInUser, StartServer
-from .sync_client import Connection, create_trip, join_trip, open_socket
+from .sync_client import Connection, create_trip, join_trip
 
 KILLS = 8
 EDITORS = 4
@@ -18,7 +18,7 @@ SECONDS_BETWEEN_EDITS = 0.005
 
 
 def test_every_acknowledged_operation_survives_a_killed_server(
-    start_server: StartServer, create_users: CreateUsers
+    start_server: StartServer, create_users: CreateUsers, postgres_url: str
 ) -> None:
     [ada] = create_users(1)
     server = start_server()
@@ -37,12 +37,17 @@ def test_every_acknowledged_operation_survives_a_killed_server(
         acknowledged += survived
 
         server = start_server()
-        with open_socket(server, ada.session) as socket:
-            stored = Connection(socket, Replica(uuid4().hex, ada.id)).join(trip_id)["ops"]
-        by_id = {(each["id"]["replica_id"], each["id"]["seq"]): each for each in stored}
+        with join_trip(server, ada, trip_id) as connection:
+            opened = connection.replica
+        with psycopg.connect(postgres_url) as postgres:
+            rows = postgres.execute(
+                "SELECT replica_id, seq, operation FROM operations WHERE trip_id = %s", [trip_id]
+            ).fetchall()
+        stored = {(replica_id, seq): operation for replica_id, seq, operation in rows}
         for operation in acknowledged:
-            kept = by_id.get((operation.id.replica_id, operation.id.seq))
-            assert kept == operation_to_json(operation)
+            replica_id, seq = operation.id.replica_id, operation.id.seq
+            assert stored.get((replica_id, seq)) == operation_to_json(operation)
+            assert opened.version_vector().get(replica_id, 0) >= seq
 
     assert len(acknowledged) > KILLS
 

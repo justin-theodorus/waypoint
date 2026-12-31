@@ -115,6 +115,7 @@ test('a stop is moved from the keyboard, with announcements', async ({ browser, 
   const [ada, grace] = await openSharedTrip(browser, server)
   for (const name of ['First', 'Second', 'Third']) await addStop(ada, 1, name)
   await addStop(ada, 2, 'Sintra')
+  await expect(stopsOn(ada, 1)).toHaveText(['First', 'Second', 'Third'])
   await expect(handle(ada, 'First')).toHaveAccessibleDescription(/Press Space to pick up/)
 
   await handle(ada, 'First').focus()

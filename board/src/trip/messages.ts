@@ -4,12 +4,21 @@ import {
   operationFromJson,
   type OperationId,
   operationToJson,
+  type Snapshot,
+  snapshotFromJson,
 } from '@waypoint/core'
 import type { Role } from '@/api'
 
 /** What the server sends. The time it sends with a catch-up is not used yet. */
 export type ServerMessage =
-  | { type: 'catchup'; role: Role; ops: Operation[]; versionVector: Record<string, number> }
+  | {
+      type: 'catchup'
+      role: Role
+      /** Null if the operations are enough. Otherwise they are all that came after it. */
+      snapshot: Snapshot | null
+      ops: Operation[]
+      versionVector: Record<string, number>
+    }
   | { type: 'ops'; ops: Operation[] }
   | { type: 'role'; role: Role }
   | { type: 'ack'; opIds: OperationId[] }
@@ -24,6 +33,7 @@ export function readServerMessage(data: unknown): ServerMessage {
       return {
         type: 'catchup',
         role: readRole(message.role),
+        snapshot: message.snapshot === undefined ? null : snapshotFromJson(message.snapshot),
         ops: readList(message.ops).map(operationFromJson),
         versionVector: readVersionVector(message.version_vector),
       }

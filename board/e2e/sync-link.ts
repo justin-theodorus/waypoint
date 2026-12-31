@@ -7,6 +7,7 @@ interface OperationJson {
 
 interface Message {
   type: string
+  snapshot?: object
   ops?: OperationJson[]
   op_ids?: OperationJson['id'][]
 }
@@ -48,6 +49,7 @@ export class SyncLink {
   /** The IDs of the operations that the board sent, as text. */
   sent = () => this.operations('board').map(({ id }) => asText(id))
   catchUpCount = () => this.messages.filter(({ message }) => message.type === 'catchup').length
+  snapshotCount = () => this.messages.filter(({ message }) => message.snapshot).length
   /** When the operations that the board sent were made. */
   sentTimes = () => this.operations('board').map(({ timestamp }) => timestamp.wall_ms)
   /** The IDs of the operations that the server acknowledged, also if that got lost. */

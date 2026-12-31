@@ -16,6 +16,7 @@ from waypoint_server.sessions import user_requirement
 from waypoint_server.settings import load_settings
 from waypoint_server.sharing import sharing_routes
 from waypoint_server.sign_in import sign_in_routes
+from waypoint_server.snapshots import SnapshotBuilder
 from waypoint_server.sync import Rooms, sync_routes
 from waypoint_server.trips import trip_routes
 from waypoint_server.users import User
@@ -36,10 +37,11 @@ def create_app() -> FastAPI:
     )
     redis = Redis.from_url(settings.redis_url)
     rooms = Rooms(postgres)
+    snapshots = SnapshotBuilder(postgres)
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
-        async with postgres, redis:
+        async with postgres, redis, snapshots.running():
             yield
 
     # Only our own board uses the API, so its description is not served.
@@ -48,7 +50,7 @@ def create_app() -> FastAPI:
     app.include_router(sign_in_routes(postgres, redis, settings))
     app.include_router(trip_routes(postgres, require_user))
     app.include_router(sharing_routes(postgres, require_user, rooms))
-    app.include_router(sync_routes(postgres, rooms))
+    app.include_router(sync_routes(postgres, rooms, snapshots))
 
     @app.get("/api/me")
     async def me(user: Annotated[User, Depends(require_user)]) -> User:
