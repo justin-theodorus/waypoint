@@ -1,15 +1,14 @@
-import type { Trip } from '@waypoint/core'
 import { ArrowLeft, UserPlus } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { Link, useParams } from 'react-router'
 import type { Role, User } from '@/api'
 import { Alert, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
-import { formatDates } from '@/dates'
 import { Sharing } from '@/sharing/Sharing'
 import { Board } from '@/trip/Board'
 import { ConnectionIndicator } from '@/trip/ConnectionIndicator'
 import { ReadOnlyBoard } from '@/trip/ReadOnlyBoard'
+import { TripHeader } from '@/trip/TripHeader'
 import type { TripState } from '@/trip/TripSync'
 import { useTripSync } from '@/trip/useTripSync'
 
@@ -47,7 +46,7 @@ function OpenTrip({ tripId, user, onSignedOut }: Props & { tripId: string }) {
       {trip && status === 'open' && (
         <>
           <div className="flex items-start justify-between gap-4">
-            <TripHeader trip={trip} />
+            <TripHeader trip={trip} sync={sync} canEdit={canEdit(role)} />
             {role === 'owner' && (
               <Button
                 variant="outline"
@@ -73,18 +72,6 @@ function OpenTrip({ tripId, user, onSignedOut }: Props & { tripId: string }) {
 }
 
 const canEdit = (role: Role | null) => role === 'owner' || role === 'editor'
-
-function TripHeader({ trip }: { trip: Trip }) {
-  const dates = trip.startDate && formatDates(trip.startDate, trip.days.length)
-  return (
-    <div className="min-w-0">
-      <h2 className="text-lg font-medium break-words">{trip.name}</h2>
-      <p className="text-sm break-words text-muted-foreground">
-        {[trip.destination, dates].filter(Boolean).join(', ')}
-      </p>
-    </div>
-  )
-}
 
 const FAILED_CHANGES = {
   refused: 'Changes you made here were not accepted, so they are not on the trip.',

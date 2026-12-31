@@ -23,9 +23,13 @@ export async function signIn(context: BrowserContext, server: RunningServer, ses
   await context.addCookies([{ name: 'waypoint_session', value: session, url: server.url, expires }])
 }
 
-export async function createTrip(page: Page, name = 'Lisbon with friends'): Promise<string> {
+export async function createTrip(
+  page: Page,
+  name = 'Lisbon with friends',
+  dayCount = 3,
+): Promise<string> {
   const response = await page.request.post('/api/trips', {
-    data: { name, destination: 'Lisbon', start_date: '2027-05-01', day_count: 3 },
+    data: { name, destination: 'Lisbon', start_date: '2027-05-01', day_count: dayCount },
   })
   const { id } = (await response.json()) as { id: string }
   return id
@@ -82,11 +86,22 @@ export async function openSharedTrip(
 /** The stops on a day, in order. Their text is the name, followed by any details. */
 export const stopsOn = (page: Page, dayNumber: number) => day(page, dayNumber).getByRole('listitem')
 
-/** What a stop is moved by. */
+export const ideas = (page: Page) => page.getByRole('region', { name: 'Ideas' })
+export const stopsInIdeas = (page: Page) => ideas(page).getByRole('listitem')
+
+/** Choose something from the menu of a day. */
+export async function changeDay(page: Page, dayNumber: number, item: string) {
+  await page.getByRole('button', { name: `Options for Day ${dayNumber}`, exact: true }).click()
+  await page.getByRole('menuitem', { name: item }).click()
+}
+
+export const deleteDay = (page: Page, dayNumber: number) => changeDay(page, dayNumber, 'Delete day')
+
+/** What a stop or a day is moved by. */
 export const handle = (page: Page, name: string) =>
   page.getByRole('button', { name: `Move ${name}`, exact: true })
 
-/** Pick up a stop, press these arrow keys and drop it. */
+/** Pick up a stop or a day, press these arrow keys and drop it. */
 export async function moveStop(page: Page, name: string, ...arrows: string[]) {
   await handle(page, name).focus()
   for (const key of ['Space', ...arrows, 'Space']) await page.keyboard.press(key)

@@ -7,6 +7,7 @@ import {
   connection,
   createTrip,
   day,
+  deleteDay,
   handle,
   moveStop,
   newEmail,
@@ -245,6 +246,26 @@ test('a browser that lost its storage carries on as a new replica', async ({ bro
   await expect(stopsOn(ada, 1)).toHaveText(['Kept by the server', 'Saved'])
   expect(replicaOf(link.sent()[0])).not.toBe(oldReplica)
   await expect(ada.getByRole('alert')).toHaveCount(0)
+})
+
+test('a change to the days is not lost without a word when the storage was lost', async ({
+  browser,
+  server,
+}) => {
+  const ada = await openBrowser(browser, server, newEmail())
+  await ada.goto(`/trips/${await createTrip(ada)}`)
+  await expect(connection(ada)).toHaveText('Online')
+  const devtools = await ada.context().newCDPSession(ada)
+  await devtools.send('Storage.clearDataForOrigin', {
+    origin: new URL(server.url).origin,
+    storageTypes: 'indexeddb',
+  })
+
+  await deleteDay(ada, 1)
+
+  await expect(ada.getByRole('alert').filter({ hasText: 'could not be saved' })).toBeVisible()
+  await expect(ada.getByRole('button', { name: 'Undo' })).toHaveCount(0)
+  await expect(day(ada, 3)).toBeVisible()
 })
 
 test('tabs that are both offline never use the same sequence number', async ({

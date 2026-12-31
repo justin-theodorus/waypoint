@@ -1,62 +1,98 @@
-import type { OperationId, Stop, Trip } from '@waypoint/core'
+import type { Day, OperationId, Stop, Trip } from '@waypoint/core'
 import { idKey } from '@waypoint/core'
-import { useCallback, useId, useRef, useState } from 'react'
-import { MAX_STOPS } from '@/limits'
+import { Plus } from 'lucide-react'
+import { Fragment, useCallback, useEffect, useId, useRef, useState } from 'react'
+import { Button } from '@/components/ui/button'
+import { MAX_DAYS, MAX_STOPS } from '@/limits'
 import { AddStop } from '@/trip/AddStop'
-import { DayColumn } from '@/trip/DayColumn'
-import { DeletedStop } from '@/trip/DeletedStop'
-import { allStops, findStop, isSameId, isSameSpot, type Landing, otherStops } from '@/trip/places'
-import { StopCard, type StopPart } from '@/trip/StopCard'
+import { type DayLanding, dayMoves, otherDays } from '@/trip/dayMoves'
+import { DeletedNotice } from '@/trip/DeletedNotice'
+import { DragArea } from '@/trip/DragArea'
+import { EditableDay } from '@/trip/EditableDay'
+import { IdeasColumn } from '@/trip/IdeasColumn'
+import { LandingLine } from '@/trip/LandingLine'
+import { allStops, findStop, isSameId, type Landing, otherStops } from '@/trip/places'
+import { SizeLimits } from '@/trip/SizeLimits'
+import type { ShowRequest, StopPart } from '@/trip/showing'
+import { StopCard } from '@/trip/StopCard'
 import { type FieldChange, stopChanges } from '@/trip/stopChanges'
-import { StopDragArea } from '@/trip/StopDragArea'
 import { StopEditor } from '@/trip/StopEditor'
-import { StopLimit } from '@/trip/StopLimit'
+import { stopMoves } from '@/trip/stopMoves'
+import { stopName } from '@/trip/stopName'
+import { tripChanges } from '@/trip/tripChanges'
 import type { TripSync } from '@/trip/TripSync'
-import { type Means, useStopMove } from '@/trip/useStopMove'
+import { type Means, useMove } from '@/trip/useMove'
 
-interface FocusRequest {
-  readonly stop: OperationId
-  readonly part: StopPart
-}
+type Deleted =
+  | { readonly type: 'stop'; readonly stop: Stop }
+  | { readonly type: 'day'; readonly day: Day; readonly number: number }
 
 interface Props {
   trip: Trip
   sync: TripSync
 }
 
-/** The days of a trip and everything that changes their stops. */
+/** Ideas and the days of a trip, and everything that changes them. */
 export function Board({ trip, sync }: Props) {
   const changes = stopChanges(sync)
-  const moveHelpId = useId()
+  const dayChanges = tripChanges(sync)
+  const stopHelpId = useId()
+  const dayHelpId = useId()
   const undoButton = useRef<HTMLButtonElement>(null)
   const isUndoNext = useRef(false)
+  const [announcement, announce] = useState('')
   const [opened, setOpened] = useState<Stop | null>(null)
-  const [deleted, setDeleted] = useState<Stop | null>(null)
-  const [focusRequest, setFocusRequest] = useState<FocusRequest | null>(null)
-  const clearFocusRequest = useCallback(() => setFocusRequest(null), [])
-  /** Focus a stop after a change, unless the user has gone elsewhere while it was saved. */
-  function focusIfLost(request: FocusRequest) {
-    const { activeElement } = document
-    if (!activeElement || activeElement === document.body) setFocusRequest(request)
+  const [deleted, setDeleted] = useState<Deleted | null>(null)
+  const [showRequest, setShowRequest] = useState<ShowRequest | null>(null)
+  const clearShowRequest = useCallback(() => setShowRequest(null), [setShowRequest])
+  /** Show what was changed, and focus it unless the user has gone elsewhere meanwhile. */
+  function showChanged(id: OperationId, part: StopPart) {
+    setShowRequest({ id, focus: isFocusLost() ? part : null })
   }
 
-  async function moveStop(stop: OperationId, landing: Landing, by: Means) {
+  // A deleted day takes the focus with it.
+  useEffect(() => {
+    if (deleted && isFocusLost()) undoButton.current?.focus()
+  }, [deleted])
+
+  async function onMoveStop(stop: OperationId, landing: Landing, by: Means) {
     await changes.move(stop, landing)
     // Only now is there a card on another day to focus.
-    if (by === 'keyboard') focusIfLost({ stop, part: 'handle' })
+    if (by === 'keyboard') showChanged(stop, 'handle')
   }
 
-  const stopMove = useStopMove(trip, (stop, landing, by) => void moveStop(stop, landing, by))
-  const { move, spot, current } = stopMove
+  async function onMoveDay(day: OperationId, landing: DayLanding, by: Means) {
+    await dayChanges.moveDay(day, landing)
+    if (by === 'keyboard') showChanged(day, 'handle')
+  }
+
+  const stopMove = useMove(stopMoves, {
+    trip,
+    announce,
+    onMove: (stop, landing, by) => void onMoveStop(stop, landing, by),
+  })
+  const dayMove = useMove(dayMoves, {
+    trip,
+    announce,
+    onMove: (day, landing, by) => void onMoveDay(day, landing, by),
+  })
+
+  function liftStop(stop: Stop) {
+    dayMove.cancel()
+    stopMove.lift(stop, 'keyboard')
+  }
+
+  function liftDay(day: Day) {
+    stopMove.cancel()
+    dayMove.lift(day, 'keyboard')
+  }
 
   // The editor keeps showing the last version of a stop that someone deletes.
   const openedNow = opened && findStop(trip, opened.id)
   if (openedNow && openedNow !== opened) setOpened(openedNow)
-  const isUndoOffered = deleted !== null && !findStop(trip, deleted.id)
 
-  const stopCount = allStops(trip).length
-  const canAddStop = stopCount < MAX_STOPS
-  const isLanding = move && spot && current && !isSameSpot(spot, current)
+  const canAddStop = allStops(trip).length < MAX_STOPS
+  const canAddDay = trip.days.length < MAX_DAYS
 
   /** Close the editor, unless it shows another stop by now. */
   function closeEditor(stop: OperationId) {
@@ -74,72 +110,141 @@ export function Board({ trip, sync }: Props) {
     if (isSaved) {
       isUndoNext.current = true
       closeEditor(stop.id)
-      setDeleted(stop)
+      setDeleted({ type: 'stop', stop })
     }
     return isSaved
   }
 
-  async function undoDelete(stop: Stop) {
-    setDeleted(null)
-    if (await changes.restore(stop.id)) focusIfLost({ stop: stop.id, part: 'name' })
-    else setDeleted(stop)
+  async function deleteDay(day: Day, number: number) {
+    if (await dayChanges.deleteDay(day.id)) setDeleted({ type: 'day', day, number })
   }
+
+  async function undoDelete(last: Deleted) {
+    setDeleted(null)
+    const isSaved =
+      last.type === 'stop'
+        ? await changes.restore(last.stop.id)
+        : await dayChanges.restoreDay(last.day.id)
+    if (!isSaved) setDeleted(last)
+    else if (last.type === 'stop') showChanged(last.stop.id, 'name')
+    else showChanged(last.day.id, 'handle')
+  }
+
+  async function addDay(before: OperationId | null) {
+    const day = await dayChanges.addDay(before)
+    if (!day) return
+    setShowRequest({ id: day, focus: null })
+    const index = sync.getState().trip?.days.findIndex(({ id }) => isSameId(id, day)) ?? -1
+    if (index >= 0) announce(`Added Day ${index + 1}.`)
+  }
+
+  const requestFor = (id: OperationId) =>
+    showRequest && isSameId(showRequest.id, id) ? showRequest : null
+
+  function renderStop(stop: Stop, canMove: boolean) {
+    const { move } = stopMove
+    const isMoving = move !== null && isSameId(move.item.id, stop.id)
+    return (
+      <StopCard
+        key={idKey(stop.id)}
+        stop={stop}
+        canMove={canMove}
+        isMoving={isMoving}
+        isLifted={isMoving && move.by === 'keyboard'}
+        moveHelpId={stopHelpId}
+        showRequest={requestFor(stop.id)}
+        onShown={clearShowRequest}
+        onOpen={() => setOpened(stop)}
+        onLift={() => liftStop(stop)}
+        onDrop={() => stopMove.drop()}
+      />
+    )
+  }
+
+  /** Which stop on this day a moving stop would land before, as the day wants it. */
+  function landingOn(day: Day, dayIndex: number): Stop | null | undefined {
+    const { move, target } = stopMove
+    if (!move || target?.dayIndex !== dayIndex) return undefined
+    return otherStops(day, move.item.id)[target.index] ?? null
+  }
+
+  function renderDay(day: Day, dayIndex: number) {
+    const { move } = dayMove
+    const isMoving = move !== null && isSameId(move.item.id, day.id)
+    return (
+      <EditableDay
+        day={day}
+        number={dayIndex + 1}
+        isMoving={isMoving}
+        isLifted={isMoving && move.by === 'keyboard'}
+        moveHelpId={dayHelpId}
+        showRequest={requestFor(day.id)}
+        onShown={clearShowRequest}
+        canAddDay={canAddDay}
+        landingBefore={landingOn(day, dayIndex)}
+        isLandingFollowed={stopMove.move?.by === 'keyboard'}
+        onLift={() => liftDay(day)}
+        onDrop={() => dayMove.drop()}
+        footer={
+          <AddStop
+            dayNumber={dayIndex + 1}
+            canAddStop={canAddStop}
+            onAddStop={(name) => void changes.add(day.id, name)}
+          />
+        }
+        onAddDayBefore={() => void addDay(day.id)}
+        onDelete={() => void deleteDay(day, dayIndex + 1)}
+      >
+        {(stop) => renderStop(stop, true)}
+      </EditableDay>
+    )
+  }
+
+  const { move: movingDay, target: dayTarget } = dayMove
+  const dayLandingBefore =
+    movingDay && dayTarget !== null
+      ? (otherDays(trip, movingDay.item.id)[dayTarget] ?? null)
+      : undefined
+  const dayLanding = <LandingLine of="day" isFollowed={movingDay?.by === 'keyboard'} />
 
   return (
     <>
-      <StopLimit count={stopCount} />
-      <p id={moveHelpId} hidden>
+      <SizeLimits trip={trip} />
+      <p id={stopHelpId} hidden>
         Press Space to pick up the stop, the arrow keys to move it, Space again to drop it, or
         Escape to put it back.
       </p>
-      <StopDragArea trip={trip} stopMove={stopMove}>
+      <p id={dayHelpId} hidden>
+        Press Space to pick up the day with its stops, the left and right arrow keys to move it,
+        Space again to drop it, or Escape to put it back.
+      </p>
+      <DragArea trip={trip} stopMove={stopMove} dayMove={dayMove}>
+        <IdeasColumn stops={trip.ideas}>{(stop) => renderStop(stop, false)}</IdeasColumn>
         {trip.days.map((day, dayIndex) => (
-          <DayColumn
-            key={idKey(day.id)}
-            day={day}
-            number={dayIndex + 1}
-            landingBefore={
-              isLanding && spot.dayIndex === dayIndex
-                ? (otherStops(day, move.stop.id)[spot.index] ?? null)
-                : undefined
-            }
-            isLandingFollowed={move?.by === 'keyboard'}
-            footer={
-              <AddStop
-                dayNumber={dayIndex + 1}
-                canAddStop={canAddStop}
-                onAddStop={(name) => void changes.add(day.id, name)}
-              />
-            }
-          >
-            {(stop) => {
-              const isMoving = move !== null && isSameId(move.stop.id, stop.id)
-              const isWanted = focusRequest !== null && isSameId(focusRequest.stop, stop.id)
-              return (
-                <StopCard
-                  stop={stop}
-                  isMoving={isMoving}
-                  isLifted={isMoving && move.by === 'keyboard'}
-                  moveHelpId={moveHelpId}
-                  focusRequest={isWanted ? focusRequest.part : null}
-                  onFocused={clearFocusRequest}
-                  onOpen={() => setOpened(stop)}
-                  onLift={() => stopMove.lift(stop, 'keyboard')}
-                  onDrop={() => stopMove.drop()}
-                />
-              )
-            }}
-          </DayColumn>
+          <Fragment key={idKey(day.id)}>
+            {dayLandingBefore === day && dayLanding}
+            {renderDay(day, dayIndex)}
+          </Fragment>
         ))}
-      </StopDragArea>
+        {dayLandingBefore === null && dayLanding}
+        <Button
+          variant="outline"
+          className="shrink-0"
+          disabled={!canAddDay}
+          onClick={() => void addDay(null)}
+        >
+          <Plus />
+          Add a day
+        </Button>
+      </DragArea>
       <output aria-label="Moves" aria-live="assertive" className="sr-only">
-        {stopMove.announcement}
+        {announcement}
       </output>
       <output className="pointer-events-none fixed inset-x-4 bottom-4 flex justify-center">
-        {isUndoOffered && (
-          <DeletedStop
-            stop={deleted}
-            canRestore={canAddStop}
+        {deleted && !isOnTrip(trip, deleted) && (
+          <DeletedNotice
+            text={describeDeleted(deleted)}
+            canRestore={deleted.type === 'stop' ? canAddStop : canAddDay}
             undoButton={undoButton}
             onUndo={() => void undoDelete(deleted)}
             onDismiss={() => setDeleted(null)}
@@ -159,11 +264,28 @@ export function Board({ trip, sync }: Props) {
           onCloseAutoFocus={(event) => {
             event.preventDefault()
             if (isUndoNext.current) undoButton.current?.focus()
-            else setFocusRequest({ stop: opened.id, part: 'name' })
+            else setShowRequest({ id: opened.id, focus: 'name' })
             isUndoNext.current = false
           }}
         />
       )}
     </>
   )
+}
+
+function isFocusLost(): boolean {
+  const { activeElement } = document
+  return !activeElement || activeElement === document.body
+}
+
+function isOnTrip(trip: Trip, deleted: Deleted): boolean {
+  return deleted.type === 'stop'
+    ? findStop(trip, deleted.stop.id) !== undefined
+    : trip.days.some(({ id }) => isSameId(id, deleted.day.id))
+}
+
+function describeDeleted(deleted: Deleted): string {
+  if (deleted.type === 'stop') return `Deleted ${stopName(deleted.stop)}`
+  const stops = deleted.day.stops.length > 0 ? ' Its stops are in Ideas.' : ''
+  return `Deleted Day ${deleted.number}.${stops}`
 }

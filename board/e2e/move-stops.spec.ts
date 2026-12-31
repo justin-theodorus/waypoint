@@ -1,79 +1,20 @@
-import type { Locator, Page } from '@playwright/test'
+import type { Page } from '@playwright/test'
+import { announcement, centre, drag, fingerOn, mouseOf, pickUp } from './pointers.ts'
 import { expect, test } from './test.ts'
 import {
   addStop,
   connection,
   createTrip,
   day,
+  deleteDay,
   deleteStop,
   handle,
   newEmail,
   openBrowser,
   openSharedTrip,
+  stopsInIdeas,
   stopsOn,
 } from './trips.ts'
-
-const announcement = (page: Page) => page.getByRole('status', { name: 'Moves' })
-
-async function centre(target: Locator) {
-  const box = await target.boundingBox()
-  if (!box) throw new Error('the element is not visible')
-  return { x: box.x + box.width / 2, y: box.y + box.height / 2, bottom: box.y + box.height }
-}
-
-interface Point {
-  x: number
-  y: number
-}
-
-/** A mouse or a finger. */
-interface Pointer {
-  down(at: Point): Promise<void>
-  move(to: Point): Promise<void>
-  up(): Promise<void>
-}
-
-const mouseOf = ({ mouse }: Page): Pointer => ({
-  down: async ({ x, y }) => {
-    await mouse.move(x, y)
-    await mouse.down()
-  },
-  move: ({ x, y }) => mouse.move(x, y, { steps: 5 }),
-  up: () => mouse.up(),
-})
-
-async function fingerOn(page: Page): Promise<Pointer> {
-  const session = await page.context().newCDPSession(page)
-  const send = async (type: 'touchStart' | 'touchMove' | 'touchEnd', touchPoints: Point[]) => {
-    await session.send('Input.dispatchTouchEvent', { type, touchPoints })
-  }
-  return {
-    down: (at) => send('touchStart', [at]),
-    move: (to) => send('touchMove', [to]),
-    up: () => send('touchEnd', []),
-  }
-}
-
-async function pickUp(page: Page, pointer: Pointer, name: string) {
-  // For some milliseconds after a drop, the library does not start another drag.
-  await expect(async () => {
-    const { x, y } = await centre(handle(page, name))
-    await pointer.down({ x, y })
-    await pointer.move({ x: x + 10, y })
-    try {
-      await expect(announcement(page)).toHaveText(/^(Picked up|Day)/, { timeout: 500 })
-    } catch (error) {
-      await pointer.up()
-      throw error
-    }
-  }).toPass()
-}
-
-async function drag(page: Page, pointer: Pointer, name: string, to: Point) {
-  await pickUp(page, pointer, name)
-  await pointer.move(to)
-  await pointer.up()
-}
 
 /** Keep what this page changes from the server until the returned function is called. */
 async function holdChanges(page: Page): Promise<() => void> {
@@ -148,7 +89,7 @@ test('a stop is dragged by touch, also to a day that is off the screen', async (
   const ada = await openBrowser(browser, server, newEmail(), {
     hasTouch: true,
     isMobile: true,
-    viewport: { width: 700, height: 900 },
+    viewport: { width: 1000, height: 900 },
   })
   await ada.goto(`/trips/${await createTrip(ada)}`)
   for (const name of ['First', 'Second']) await addStop(ada, 1, name)
@@ -164,7 +105,7 @@ test('a stop is dragged by touch, also to a day that is off the screen', async (
 
   // At the edge of the screen, the days scroll under the finger.
   await pickUp(ada, finger, 'First')
-  await finger.move({ x: 690, y: second.y })
+  await finger.move({ x: 990, y: second.y })
   await expect(day(ada, 3).getByTestId('landing')).toBeVisible()
   await finger.up()
   await expect(stopsOn(ada, 3)).toHaveText(['First'])
@@ -298,4 +239,47 @@ test('a move goes on when someone else changes the days, unless they delete the 
   await drag(ada, mouse, 'First', target)
   await expect(stopsOn(grace, 3)).toHaveText(['First'])
   expect(errors).toEqual([])
+})
+
+test('a stop stays where it is when someone deletes the day it was to land on', async ({
+  browser,
+  server,
+}) => {
+  const [ada, grace] = await openSharedTrip(browser, server)
+  await addStop(ada, 1, 'First')
+  await expect(stopsOn(grace, 1)).toHaveText(['First'])
+  await handle(ada, 'First').focus()
+  await ada.keyboard.press('Space')
+  await ada.keyboard.press('ArrowRight')
+  await expect(day(ada, 2).getByTestId('landing')).toBeVisible()
+
+  await deleteDay(grace, 2)
+  await expect(day(ada, 3)).toHaveCount(0)
+  await expect(ada.getByTestId('landing')).toHaveCount(0)
+  await ada.keyboard.press('Space')
+
+  await expect(announcement(ada)).toHaveText('Dropped First on day 1, position 1 of 1.')
+  for (const page of [ada, grace]) await expect(stopsOn(page, 1)).toHaveText(['First'])
+})
+
+test('a move ends when someone deletes the day that the stop is on', async ({
+  browser,
+  server,
+}) => {
+  const [ada, grace] = await openSharedTrip(browser, server)
+  await addStop(ada, 1, 'First')
+  await expect(stopsOn(grace, 1)).toHaveText(['First'])
+  const mouse = mouseOf(ada)
+  await pickUp(ada, mouse, 'First')
+  await mouse.move(await centre(day(ada, 2)))
+
+  await deleteDay(grace, 1)
+  await expect(announcement(ada)).toHaveText('First is no longer on a day, so it was not moved.')
+  await mouse.up()
+
+  for (const page of [ada, grace]) {
+    await expect(stopsInIdeas(page)).toHaveText(['First'])
+    await expect(page.getByRole('listitem')).toHaveCount(1)
+  }
+  await expect(ada.getByRole('alert')).toHaveCount(0)
 })

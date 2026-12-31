@@ -3,80 +3,52 @@ import type { Stop } from '@waypoint/core'
 import { idKey } from '@waypoint/core'
 import { cn } from 'cn'
 import { ExternalLink, GripVertical } from 'lucide-react'
-import { type RefObject, useCallback, useEffect, useRef } from 'react'
+import { type RefObject, useEffect, useRef } from 'react'
 import { Button } from '@/components/ui/button'
 import { linkSite } from '@/trip/links'
+import { MoveHandle, type MoveHandleProps } from '@/trip/MoveHandle'
+import { NEAREST, type ShowProps } from '@/trip/showing'
 import { stopName } from '@/trip/stopName'
 
 const CARD = 'flex items-start gap-1 rounded-lg border bg-card p-1 text-sm'
 
-export type StopPart = 'handle' | 'name'
-
-interface Props {
+interface Props extends MoveHandleProps, ShowProps {
   stop: Stop
+  /** Whether it is on a day. Stops in Ideas cannot be moved yet. */
+  canMove: boolean
   isMoving: boolean
-  /** Whether it was picked up without dragging it. */
-  isLifted: boolean
-  /** The ID of the text that says how to move a stop. */
-  moveHelpId: string
-  /** What to focus now, if anything. */
-  focusRequest: StopPart | null
-  onFocused: () => void
   onOpen: () => void
-  onLift: () => void
-  onDrop: () => void
 }
 
 export function StopCard(props: Props) {
-  const { stop, isMoving, isLifted, moveHelpId, focusRequest, onFocused } = props
-  const { ref, handleRef } = useDraggable({ id: idKey(stop.id) })
+  const { stop, canMove, isMoving, showRequest, onShown, onOpen, ...handleProps } = props
+  const { ref, handleRef } = useDraggable({ id: idKey(stop.id), disabled: !canMove })
   const handle = useRef<HTMLButtonElement>(null)
   const name = useRef<HTMLButtonElement>(null)
-  // A new callback on every render would make the library let go of the handle during a drag.
-  const setHandle = useCallback(
-    (element: HTMLButtonElement | null) => {
-      handle.current = element
-      handleRef(element)
-    },
-    [handleRef],
-  )
 
   useEffect(() => {
-    if (!focusRequest) return
-    const part = focusRequest === 'handle' ? handle : name
-    part.current?.focus()
-    onFocused()
-  }, [focusRequest, onFocused])
-
-  // The card is a new one when someone else moves the stop to another day.
-  useEffect(() => {
-    if (isLifted) handle.current?.focus()
-  }, [isLifted])
+    if (!showRequest) return
+    const parts = { handle, name }
+    if (showRequest.focus) parts[showRequest.focus].current?.focus()
+    name.current?.closest('li')?.scrollIntoView(NEAREST)
+    onShown()
+  }, [showRequest, onShown])
 
   return (
     <li
       ref={ref}
       data-stop={idKey(stop.id)}
-      className={cn(CARD, isMoving && 'opacity-50 ring-2 ring-ring')}
+      className={cn(CARD, !canMove && 'pl-3', isMoving && 'opacity-50 ring-2 ring-ring')}
     >
-      <Button
-        ref={setHandle}
-        variant="ghost"
-        size="icon"
-        aria-label={`Move ${stopName(stop)}`}
-        aria-describedby={moveHelpId}
-        aria-pressed={isLifted}
-        data-lifted={isLifted || undefined}
-        className="cursor-grab touch-none text-muted-foreground"
-        onClick={isLifted ? props.onDrop : props.onLift}
-        onKeyDown={(event) => {
-          // Holding Enter must not pick it up and drop it by turns.
-          if (event.repeat) event.preventDefault()
-        }}
-      >
-        <GripVertical />
-      </Button>
-      <StopDetails stop={stop} name={name} onOpen={props.onOpen} />
+      {canMove && (
+        <MoveHandle
+          name={stopName(stop)}
+          buttonRef={handle}
+          handleRef={handleRef}
+          {...handleProps}
+        />
+      )}
+      <StopDetails stop={stop} name={name} onOpen={onOpen} />
     </li>
   )
 }

@@ -5,7 +5,7 @@ interface Props {
   children: ReactNode
 }
 
-/** The days of a trip, side by side. */
+/** Ideas and the days of a trip, side by side. */
 export function DayRow({ ref, children }: Props) {
   return (
     <div
