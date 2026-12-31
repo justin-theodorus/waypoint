@@ -1,0 +1,105 @@
+# Waypoint
+
+Waypoint is a shared trip board that a group edits together, online or offline. This glossary fixes the words used for the plan, the people, the money and the way copies of a trip are kept in agreement.
+
+## Language
+
+### The plan
+
+**Trip**:
+One shared plan with a start date, an ordered set of days and its own members. It is the unit of sharing and of access.
+_Avoid_: Board, room, document
+
+**Day**:
+An ordered slot in a trip with its own identity. Its calendar date follows from the trip's start date and the day's place in the order. While a day is deleted, its stops appear in Ideas.
+_Avoid_: Date, column
+
+**Stop**:
+A single thing the group might do or has planned, such as a place to visit or a meal. It is always in exactly one place: a day or Ideas.
+_Avoid_: Item, itinerary item, place, option, activity
+
+**Ideas**:
+The part of a trip that holds stops not yet assigned to a day.
+_Avoid_: Backlog, wishlist, options list
+
+**Schedule**:
+To move a stop from Ideas to a day. The stop keeps its identity and its votes.
+_Avoid_: Promote, copy, convert
+
+**Pin**:
+How a stop with a location appears on the map. It is not a separate thing from the stop.
+_Avoid_: Marker, map item
+
+**Vote**:
+One member's current yes or no on one stop. A member holds at most one vote per stop and may change it.
+_Avoid_: Like, score, count
+
+### People
+
+**User**:
+A person with a Waypoint account, independent of any trip.
+_Avoid_: Account
+
+**Member**:
+A user with a role on a particular trip.
+_Avoid_: Participant, collaborator
+
+**Role**:
+What a member may do on a trip: owner, editor or viewer. A trip has exactly one owner.
+_Avoid_: Permission level, organizer
+
+**Traveller**:
+A named person on the trip whom expenses can be split between. A traveller may be linked to a member, but need not be, and a member need not be a traveller.
+_Avoid_: Participant, guest, payer
+
+**Presence**:
+Who is on a trip right now and which day or stop they are on. It is momentary and never part of the trip or its history.
+_Avoid_: Status, activity
+
+### Money
+
+**Expense**:
+A cost in one currency that one traveller paid on behalf of one or more travellers.
+_Avoid_: Bill, transaction, entry
+
+**Revision**:
+A complete statement of an expense at one point in its history. Correcting an expense adds a revision, and only the latest one counts.
+_Avoid_: Edit, version, replacement entry
+
+**Repayment**:
+An expense paid by one traveller entirely on behalf of another, to settle what they owe.
+_Avoid_: Settlement, transfer
+
+**Balance**:
+What a traveller is owed or owes in one currency, derived from the current revisions of all expenses. A traveller has one balance per currency, never a converted total.
+_Avoid_: Debt, total
+
+### Keeping copies in agreement
+
+**Replica**:
+One user's copy of their trips in one browser profile, shared by all of its tabs. A replica that loses its storage or has an operation rejected is retired, and what replaces it is a new replica.
+_Avoid_: Device, client, tab, session
+
+**Operation**:
+One recorded change to a trip, made by one replica and attributed to one user.
+_Avoid_: Edit, event, message, update
+
+**Acknowledged**:
+Said of an operation that has been durably stored on behalf of the group. An acknowledged operation is never lost.
+_Avoid_: Saved, synced, confirmed
+
+**Pending**:
+Said of an operation that exists only on the replica that made it.
+_Avoid_: Unsaved, queued, dirty
+
+**Rejected**:
+Said of an operation refused because its author lacked the right to make it when it arrived. It never becomes part of the trip.
+_Avoid_: Failed, conflicted
+
+**Superseded**:
+Said of a value replaced by a later one for the same field. It is no longer shown on the trip but remains in history.
+_Avoid_: Lost, overwritten
+
+**History**:
+The record of acknowledged operations on a trip, from which superseded values and deleted stops can be recovered.
+_Avoid_: Log, audit trail
