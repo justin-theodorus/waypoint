@@ -1,0 +1,245 @@
+{
+  "description": "Values that no replica accepts. Each one is the valid operation with some of its keys replaced.",
+  "operation": {
+    "format_version": 1,
+    "id": { "replica_id": "a1", "seq": 3 },
+    "timestamp": { "wall_ms": 1767225600000, "counter": 2 },
+    "author": "c0ffee",
+    "change": { "type": "set_trip_field", "field": "name", "value": "Japan" }
+  },
+  "refused": [
+    { "description": "an unknown key", "replace": { "extra": 1 } },
+    { "description": "format version 0", "replace": { "format_version": 0 } },
+    { "description": "a newer format version", "replace": { "format_version": 2 } },
+    { "description": "a boolean format version", "replace": { "format_version": true } },
+    { "description": "a format version in text", "replace": { "format_version": "1" } },
+    { "description": "an ID that is not an object", "replace": { "id": "a1" } },
+    { "description": "an ID that is an array", "replace": { "id": ["a1", 3] } },
+    {
+      "description": "an ID without a sequence number",
+      "replace": { "id": { "replica_id": "a1" } }
+    },
+    {
+      "description": "an uppercase replica ID",
+      "replace": { "id": { "replica_id": "A1", "seq": 1 } }
+    },
+    {
+      "description": "a replica ID that is a number",
+      "replace": { "id": { "replica_id": 1, "seq": 1 } }
+    },
+    {
+      "description": "a replica ID that ends in a newline",
+      "replace": { "id": { "replica_id": "a1\n", "seq": 1 } }
+    },
+    { "description": "sequence number 0", "replace": { "id": { "replica_id": "a1", "seq": 0 } } },
+    { "description": "a missing timestamp", "replace": { "timestamp": null } },
+    {
+      "description": "a fractional time",
+      "replace": { "timestamp": { "wall_ms": 1.5, "counter": 0 } }
+    },
+    {
+      "description": "a negative time",
+      "replace": { "timestamp": { "wall_ms": -1, "counter": 0 } }
+    },
+    {
+      "description": "a counter that JavaScript cannot hold",
+      "replace": { "timestamp": { "wall_ms": 0, "counter": 9007199254740992 } }
+    },
+    {
+      "description": "an author that is not an ID",
+      "replace": { "author": "someone@example.com" }
+    },
+    { "description": "an empty author", "replace": { "author": "" } },
+    { "description": "a missing change", "replace": { "change": null } },
+    {
+      "description": "an unknown change type",
+      "replace": { "change": { "type": "unknown", "field": "name", "value": "Japan" } }
+    },
+    {
+      "description": "a change without a type",
+      "replace": { "change": { "field": "name", "value": "Japan" } }
+    },
+    {
+      "description": "a change type that is an array",
+      "replace": { "change": { "type": ["delete_day"], "day": { "replica_id": "b2", "seq": 7 } } }
+    },
+    {
+      "description": "an unknown trip field",
+      "replace": { "change": { "type": "set_trip_field", "field": "owner", "value": "Japan" } }
+    },
+    {
+      "description": "a trip field that is an array",
+      "replace": { "change": { "type": "set_trip_field", "field": ["name"], "value": "Japan" } }
+    },
+    {
+      "description": "a name that is a number",
+      "replace": { "change": { "type": "set_trip_field", "field": "name", "value": 7 } }
+    },
+    {
+      "description": "a name that is null",
+      "replace": { "change": { "type": "set_trip_field", "field": "name", "value": null } }
+    },
+    {
+      "description": "text with NUL, which Postgres cannot store",
+      "replace": { "change": { "type": "set_trip_field", "field": "name", "value": "a\u0000b" } }
+    },
+    {
+      "description": "half a surrogate pair, which UTF-8 cannot write",
+      "replace": { "change": { "type": "set_trip_field", "field": "name", "value": "a\ud83d" } }
+    },
+    {
+      "description": "the other half of a surrogate pair",
+      "replace": { "change": { "type": "set_trip_field", "field": "name", "value": "\uddfe b" } }
+    },
+    {
+      "description": "an empty start date",
+      "replace": { "change": { "type": "set_trip_field", "field": "start_date", "value": "" } }
+    },
+    {
+      "description": "a day that February does not have",
+      "replace": {
+        "change": { "type": "set_trip_field", "field": "start_date", "value": "2026-02-30" }
+      }
+    },
+    {
+      "description": "a leap day outside a leap year",
+      "replace": {
+        "change": { "type": "set_trip_field", "field": "start_date", "value": "2100-02-29" }
+      }
+    },
+    {
+      "description": "month 13",
+      "replace": {
+        "change": { "type": "set_trip_field", "field": "start_date", "value": "2026-13-01" }
+      }
+    },
+    {
+      "description": "day 0",
+      "replace": {
+        "change": { "type": "set_trip_field", "field": "start_date", "value": "2026-01-00" }
+      }
+    },
+    {
+      "description": "year 0",
+      "replace": {
+        "change": { "type": "set_trip_field", "field": "start_date", "value": "0000-01-01" }
+      }
+    },
+    {
+      "description": "a year of five digits",
+      "replace": {
+        "change": { "type": "set_trip_field", "field": "start_date", "value": "10000-01-01" }
+      }
+    },
+    {
+      "description": "a start date without dashes",
+      "replace": {
+        "change": { "type": "set_trip_field", "field": "start_date", "value": "20260403" }
+      }
+    },
+    {
+      "description": "a week date",
+      "replace": {
+        "change": { "type": "set_trip_field", "field": "start_date", "value": "2026-W14-5" }
+      }
+    },
+    {
+      "description": "a start date without zeros",
+      "replace": {
+        "change": { "type": "set_trip_field", "field": "start_date", "value": "2026-4-3" }
+      }
+    },
+    {
+      "description": "a start date with a time",
+      "replace": {
+        "change": {
+          "type": "set_trip_field",
+          "field": "start_date",
+          "value": "2026-04-03T00:00:00"
+        }
+      }
+    },
+    {
+      "description": "a start date with a space",
+      "replace": {
+        "change": { "type": "set_trip_field", "field": "start_date", "value": "2026-04-03 " }
+      }
+    },
+    {
+      "description": "a start date with a newline",
+      "replace": {
+        "change": { "type": "set_trip_field", "field": "start_date", "value": "2026-04-03\n" }
+      }
+    },
+    {
+      "description": "a start date in other digits",
+      "replace": {
+        "change": { "type": "set_trip_field", "field": "start_date", "value": "２０２６-04-03" }
+      }
+    },
+    { "description": "a day without a place", "replace": { "change": { "type": "add_day" } } },
+    {
+      "description": "a place that is null",
+      "replace": { "change": { "type": "add_day", "place": null } }
+    },
+    {
+      "description": "a place without a side",
+      "replace": { "change": { "type": "add_day", "place": { "parent": null } } }
+    },
+    {
+      "description": "a place without a parent",
+      "replace": { "change": { "type": "add_day", "place": { "side": "right" } } }
+    },
+    {
+      "description": "an unknown side",
+      "replace": { "change": { "type": "add_day", "place": { "parent": null, "side": "middle" } } }
+    },
+    {
+      "description": "a side that is an array",
+      "replace": { "change": { "type": "add_day", "place": { "parent": null, "side": ["right"] } } }
+    },
+    {
+      "description": "a place before the start of the list",
+      "replace": { "change": { "type": "add_day", "place": { "parent": null, "side": "left" } } }
+    },
+    {
+      "description": "a parent that is not an ID",
+      "replace": { "change": { "type": "add_day", "place": { "parent": "b2", "side": "right" } } }
+    },
+    {
+      "description": "deleting no day",
+      "replace": { "change": { "type": "delete_day", "day": null } }
+    },
+    {
+      "description": "deleting a day with an invalid ID",
+      "replace": { "change": { "type": "delete_day", "day": { "replica_id": "B2", "seq": 7 } } }
+    },
+    {
+      "description": "restoring a day with sequence number 0",
+      "replace": { "change": { "type": "restore_day", "day": { "replica_id": "b2", "seq": 0 } } }
+    },
+    {
+      "description": "a change with an unknown key",
+      "replace": {
+        "change": { "type": "delete_day", "day": { "replica_id": "b2", "seq": 7 }, "extra": 1 }
+      }
+    },
+    {
+      "description": "moving a day without a place",
+      "replace": { "change": { "type": "move_day", "day": { "replica_id": "b2", "seq": 7 } } }
+    },
+    {
+      "description": "an operation that refers to itself",
+      "replace": { "change": { "type": "delete_day", "day": { "replica_id": "a1", "seq": 3 } } }
+    },
+    {
+      "description": "a place in a later operation of the same replica",
+      "replace": {
+        "change": {
+          "type": "add_day",
+          "place": { "parent": { "replica_id": "a1", "seq": 4 }, "side": "right" }
+        }
+      }
+    }
+  ]
+}
