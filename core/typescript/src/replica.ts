@@ -1,25 +1,28 @@
+import { type Balance, balances } from './balances.ts'
 import { dateAfter } from './dates.ts'
 import { FugueList } from './fugue.ts'
 import { isHexId } from './ids.ts'
 import {
   type Change,
+  compareIds,
   compareTimestamps,
   FORMAT_VERSION,
   idKey,
   type Location,
   nextTimestamp,
   type Operation,
-  operationFromJson,
   type OperationId,
-  operationToJson,
   type Place,
   references,
+  type Revision,
   type Snapshot,
   type StopField,
   type Timestamp,
+  travellersIn,
   type TripField,
 } from './operations.ts'
 import { Registers } from './registers.ts'
+import { operationFromJson, operationToJson } from './serialization.ts'
 
 /**
  * A stop that is on the trip. A detail is null until someone sets it, and once cleared.
@@ -48,10 +51,26 @@ export interface Day {
   readonly stops: readonly Stop[]
 }
 
+/** A traveller, and the ID of the user they are linked to as a member, if any. */
+export interface Traveller {
+  readonly id: OperationId
+  readonly name: string
+  readonly member: string | null
+}
+
+/** An expense that is on the trip, with the only revision that counts. */
+export interface Expense {
+  readonly id: OperationId
+  readonly revision: Revision
+}
+
 /**
  * What a trip says now, with its days in order. A field is null until someone sets it.
  *
  * Ideas end with the stops of deleted days, in the order those days had before any moves.
+ *
+ * Travellers and expenses are in the order they were added. Removed travellers are only those who
+ * are still part of an expense, and so of the balances.
  */
 export interface Trip {
   readonly name: string | null
@@ -59,6 +78,10 @@ export interface Trip {
   readonly destination: string | null
   readonly days: readonly Day[]
   readonly ideas: readonly Stop[]
+  readonly travellers: readonly Traveller[]
+  readonly removedTravellers: readonly Traveller[]
+  readonly expenses: readonly Expense[]
+  readonly balances: readonly Balance[]
 }
 
 /** When a change is made: the wall clock in milliseconds since the Unix epoch. */
@@ -93,6 +116,12 @@ interface StopPosition {
 interface Vote {
   readonly user: string
   readonly value: boolean | null
+}
+
+/** A traveller or an expense, also a deleted one. */
+interface Added {
+  readonly id: OperationId
+  readonly timestamp: Timestamp
 }
 
 const EMPTY_SNAPSHOT: Snapshot = {
@@ -136,6 +165,13 @@ export class Replica {
   private readonly stopLocations = new Registers<string, Location | null>()
   // The vote of each user on each stop.
   private readonly votes = new Map<string, Registers<string, Vote>>()
+  private readonly travellers = new Map<string, Added>()
+  private readonly travellerNames = new Registers<string, string>()
+  private readonly travellerMembers = new Registers<string, string | null>()
+  private readonly travellerDeletions = new Registers<string, boolean>()
+  private readonly expenses = new Map<string, Added>()
+  private readonly revisions = new Registers<string, Revision>()
+  private readonly expenseDeletions = new Registers<string, boolean>()
 
   /** A snapshot is not checked again: snapshotFromJson does that. */
   constructor(replicaId: string, author: string, snapshot: Snapshot = EMPTY_SNAPSHOT) {
@@ -221,6 +257,69 @@ export class Replica {
     return this.change({ type: 'restore_stop', stop }, nowMs)
   }
 
+  /** Add a traveller. The ID of the returned operation is the ID of the traveller. */
+  addTraveller(name: string, { nowMs }: ChangeTime): Operation {
+    return this.change({ type: 'add_traveller', name }, nowMs)
+  }
+
+  setTravellerName(traveller: OperationId, name: string, { nowMs }: ChangeTime): Operation {
+    this.requireTraveller(traveller)
+    return this.change({ type: 'set_traveller_name', traveller, name }, nowMs)
+  }
+
+  /** Link a traveller to a member, by the ID of that user, or to nobody with null. */
+  setTravellerMember(
+    traveller: OperationId,
+    member: string | null,
+    { nowMs }: ChangeTime,
+  ): Operation {
+    this.requireTraveller(traveller)
+    return this.change({ type: 'set_traveller_member', traveller, member }, nowMs)
+  }
+
+  /** Take a traveller off the trip. Their expenses stay and still count. */
+  deleteTraveller(traveller: OperationId, { nowMs }: ChangeTime): Operation {
+    this.requireTraveller(traveller)
+    return this.change({ type: 'delete_traveller', traveller }, nowMs)
+  }
+
+  /** Bring back a deleted traveller, with the changes made to them meanwhile. */
+  restoreTraveller(traveller: OperationId, { nowMs }: ChangeTime): Operation {
+    if (!this.travellerDeletions.get(idKey(traveller))) {
+      throw new Error('the traveller is not deleted')
+    }
+    return this.change({ type: 'restore_traveller', traveller }, nowMs)
+  }
+
+  /**
+   * Add an expense. The ID of the returned operation is the ID of the expense.
+   *
+   * A repayment is an expense paid by one traveller entirely for another. Deleted travellers can be
+   * part of an expense, so that they can settle what they owe.
+   */
+  addExpense(revision: Revision, { nowMs }: ChangeTime): Operation {
+    this.requireKnownTravellers(revision)
+    return this.change({ type: 'add_expense', revision }, nowMs)
+  }
+
+  /** Replace everything that an expense says. */
+  correctExpense(expense: OperationId, revision: Revision, { nowMs }: ChangeTime): Operation {
+    this.requireExpense(expense)
+    this.requireKnownTravellers(revision)
+    return this.change({ type: 'correct_expense', expense, revision }, nowMs)
+  }
+
+  deleteExpense(expense: OperationId, { nowMs }: ChangeTime): Operation {
+    this.requireExpense(expense)
+    return this.change({ type: 'delete_expense', expense }, nowMs)
+  }
+
+  /** Bring back a deleted expense, with the latest revision added to it meanwhile. */
+  restoreExpense(expense: OperationId, { nowMs }: ChangeTime): Operation {
+    if (!this.expenseDeletions.get(idKey(expense))) throw new Error('the expense is not deleted')
+    return this.change({ type: 'restore_expense', expense }, nowMs)
+  }
+
   /**
    * Take in operations from elsewhere, in any order and any number of times.
    *
@@ -247,6 +346,11 @@ export class Replica {
   trip(): Trip {
     const startDate = this.fields.get('start_date') ?? null
     const stops = this.shownStops()
+    const expenses = this.shownExpenses()
+    const revisions = expenses.map(({ revision }) => revision)
+    const involved = new Set(revisions.flatMap(travellersIn).map(idKey))
+    const travellers = this.readTravellers()
+    const isDeleted = ({ id }: Traveller) => this.travellerDeletions.get(idKey(id)) === true
     return {
       name: this.fields.get('name') ?? null,
       startDate,
@@ -257,6 +361,12 @@ export class Replica {
         stops: stops.get(listKey(id)) ?? [],
       })),
       ideas: stops.get(listKey(null)) ?? [],
+      travellers: travellers.filter((each) => !isDeleted(each)),
+      removedTravellers: travellers.filter(
+        (each) => isDeleted(each) && involved.has(idKey(each.id)),
+      ),
+      expenses,
+      balances: balances(revisions),
     }
   }
 
@@ -288,11 +398,18 @@ export class Replica {
       this.stopFields,
       this.stopLocations,
       ...this.votes.values(),
+      this.travellerNames,
+      this.travellerMembers,
+      this.travellerDeletions,
+      this.revisions,
+      this.expenseDeletions,
     ]
     const winners = registers.flatMap((each) => each.winnerIds())
     const needed = new Set([
       ...[...this.dayPlaces, ...winners].map(idKey),
       ...this.listOfPlace.keys(),
+      ...this.travellers.keys(),
+      ...this.expenses.keys(),
     ])
     return {
       versionVector: this.versionVector(),
@@ -392,6 +509,39 @@ export class Replica {
         break
       case 'restore_stop':
         this.stopDeletions.write(idKey(change.stop), false, operation)
+        break
+      case 'add_traveller':
+        this.travellers.set(idKey(id), operation)
+        this.travellerNames.write(idKey(id), change.name, operation)
+        break
+      case 'set_traveller_name':
+        this.travellerNames.write(idKey(change.traveller), change.name, operation)
+        break
+      case 'set_traveller_member':
+        this.travellerMembers.write(idKey(change.traveller), change.member, operation)
+        break
+      case 'delete_traveller':
+        this.travellerDeletions.write(idKey(change.traveller), true, operation)
+        break
+      case 'restore_traveller':
+        this.travellerDeletions.write(idKey(change.traveller), false, operation)
+        break
+      case 'add_expense':
+        if (this.knowsTravellers(change.revision)) {
+          this.expenses.set(idKey(id), operation)
+          this.revisions.write(idKey(id), change.revision, operation)
+        }
+        break
+      case 'correct_expense':
+        if (this.expenses.has(idKey(change.expense)) && this.knowsTravellers(change.revision)) {
+          this.revisions.write(idKey(change.expense), change.revision, operation)
+        }
+        break
+      case 'delete_expense':
+        this.expenseDeletions.write(idKey(change.expense), true, operation)
+        break
+      case 'restore_expense':
+        this.expenseDeletions.write(idKey(change.expense), false, operation)
         break
       default:
         change satisfies never
@@ -520,6 +670,53 @@ export class Replica {
     }
     return position.places.placeAfter(position.place)
   }
+
+  private knowsTravellers(revision: Revision): boolean {
+    return travellersIn(revision).every((each) => this.travellers.has(idKey(each)))
+  }
+
+  /** Everyone who was ever added, also those that are deleted. */
+  private readTravellers(): Traveller[] {
+    return inOrderAdded(this.travellers).flatMap((id) => {
+      const name = this.travellerNames.get(idKey(id))
+      if (name === undefined) return []
+      return { id, name, member: this.travellerMembers.get(idKey(id)) ?? null }
+    })
+  }
+
+  private shownExpenses(): Expense[] {
+    return inOrderAdded(this.expenses).flatMap((id) => {
+      const revision = this.revisions.get(idKey(id))
+      if (!revision || this.expenseDeletions.get(idKey(id))) return []
+      return { id, revision }
+    })
+  }
+
+  private requireTraveller(traveller: OperationId): void {
+    const key = idKey(traveller)
+    if (!this.travellers.has(key) || this.travellerDeletions.get(key)) {
+      throw new Error('the traveller is not on the trip')
+    }
+  }
+
+  private requireKnownTravellers(revision: Revision): void {
+    if (!this.knowsTravellers(revision)) {
+      throw new Error('someone in the expense is not a traveller')
+    }
+  }
+
+  private requireExpense(expense: OperationId): void {
+    const key = idKey(expense)
+    if (!this.expenses.has(key) || this.expenseDeletions.get(key)) {
+      throw new Error('the expense is not on the trip')
+    }
+  }
+}
+
+function inOrderAdded(added: ReadonlyMap<string, Added>): OperationId[] {
+  return [...added.values()]
+    .toSorted((a, b) => compareTimestamps(a.timestamp, b.timestamp) || compareIds(a.id, b.id))
+    .map(({ id }) => id)
 }
 
 /** Text that tells the list of each day from the others and from that of Ideas, which is null. */

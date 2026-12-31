@@ -1,0 +1,248 @@
+{
+  "description": "An equal split hands out leftover minor units one each to the travellers with the lowest IDs, in whatever order they are listed. Sequence number 10 comes after 2 and 9. A traveller who carries nothing still has a balance.",
+  "steps": [
+    {
+      "receive": [
+        {
+          "format_version": 1,
+          "id": { "replica_id": "a", "seq": 1 },
+          "timestamp": { "wall_ms": 1001, "counter": 0 },
+          "author": "a11ce0",
+          "change": { "type": "add_traveller", "name": "Traveller 1" }
+        },
+        {
+          "format_version": 1,
+          "id": { "replica_id": "a", "seq": 2 },
+          "timestamp": { "wall_ms": 1002, "counter": 0 },
+          "author": "a11ce0",
+          "change": { "type": "add_traveller", "name": "Traveller 2" }
+        },
+        {
+          "format_version": 1,
+          "id": { "replica_id": "a", "seq": 3 },
+          "timestamp": { "wall_ms": 1003, "counter": 0 },
+          "author": "a11ce0",
+          "change": { "type": "add_traveller", "name": "Traveller 3" }
+        },
+        {
+          "format_version": 1,
+          "id": { "replica_id": "a", "seq": 4 },
+          "timestamp": { "wall_ms": 1004, "counter": 0 },
+          "author": "a11ce0",
+          "change": { "type": "add_traveller", "name": "Traveller 4" }
+        },
+        {
+          "format_version": 1,
+          "id": { "replica_id": "a", "seq": 5 },
+          "timestamp": { "wall_ms": 1005, "counter": 0 },
+          "author": "a11ce0",
+          "change": { "type": "add_traveller", "name": "Traveller 5" }
+        },
+        {
+          "format_version": 1,
+          "id": { "replica_id": "a", "seq": 6 },
+          "timestamp": { "wall_ms": 1006, "counter": 0 },
+          "author": "a11ce0",
+          "change": { "type": "add_traveller", "name": "Traveller 6" }
+        },
+        {
+          "format_version": 1,
+          "id": { "replica_id": "a", "seq": 7 },
+          "timestamp": { "wall_ms": 1007, "counter": 0 },
+          "author": "a11ce0",
+          "change": { "type": "add_traveller", "name": "Traveller 7" }
+        },
+        {
+          "format_version": 1,
+          "id": { "replica_id": "a", "seq": 8 },
+          "timestamp": { "wall_ms": 1008, "counter": 0 },
+          "author": "a11ce0",
+          "change": { "type": "add_traveller", "name": "Traveller 8" }
+        },
+        {
+          "format_version": 1,
+          "id": { "replica_id": "a", "seq": 9 },
+          "timestamp": { "wall_ms": 1009, "counter": 0 },
+          "author": "a11ce0",
+          "change": { "type": "add_traveller", "name": "Traveller 9" }
+        },
+        {
+          "format_version": 1,
+          "id": { "replica_id": "a", "seq": 10 },
+          "timestamp": { "wall_ms": 1010, "counter": 0 },
+          "author": "a11ce0",
+          "change": { "type": "add_traveller", "name": "Traveller 10" }
+        },
+        {
+          "format_version": 1,
+          "id": { "replica_id": "b", "seq": 1 },
+          "timestamp": { "wall_ms": 1, "counter": 0 },
+          "author": "b0b000",
+          "change": { "type": "add_traveller", "name": "Ben" }
+        },
+        {
+          "format_version": 1,
+          "id": { "replica_id": "a", "seq": 11 },
+          "timestamp": { "wall_ms": 2000, "counter": 0 },
+          "author": "a11ce0",
+          "change": {
+            "type": "add_expense",
+            "revision": {
+              "amount": 11,
+              "currency": "EUR",
+              "payer": { "replica_id": "b", "seq": 1 },
+              "split": {
+                "type": "equal",
+                "travellers": [
+                  { "replica_id": "b", "seq": 1 },
+                  { "replica_id": "a", "seq": 10 },
+                  { "replica_id": "a", "seq": 2 }
+                ]
+              }
+            }
+          }
+        },
+        {
+          "format_version": 1,
+          "id": { "replica_id": "a", "seq": 12 },
+          "timestamp": { "wall_ms": 2001, "counter": 0 },
+          "author": "a11ce0",
+          "change": {
+            "type": "add_expense",
+            "revision": {
+              "amount": 1,
+              "currency": "JPY",
+              "payer": { "replica_id": "a", "seq": 1 },
+              "split": {
+                "type": "equal",
+                "travellers": [
+                  { "replica_id": "a", "seq": 10 },
+                  { "replica_id": "a", "seq": 9 }
+                ]
+              }
+            }
+          }
+        },
+        {
+          "format_version": 1,
+          "id": { "replica_id": "a", "seq": 13 },
+          "timestamp": { "wall_ms": 2002, "counter": 0 },
+          "author": "a11ce0",
+          "change": {
+            "type": "add_expense",
+            "revision": {
+              "amount": 1000000000000,
+              "currency": "VND",
+              "payer": { "replica_id": "a", "seq": 3 },
+              "split": {
+                "type": "equal",
+                "travellers": [
+                  { "replica_id": "a", "seq": 3 },
+                  { "replica_id": "a", "seq": 2 },
+                  { "replica_id": "a", "seq": 1 }
+                ]
+              }
+            }
+          }
+        }
+      ],
+      "trip": {
+        "name": null,
+        "start_date": null,
+        "destination": null,
+        "days": [],
+        "ideas": [],
+        "travellers": [
+          { "id": { "replica_id": "b", "seq": 1 }, "name": "Ben", "member": null },
+          { "id": { "replica_id": "a", "seq": 1 }, "name": "Traveller 1", "member": null },
+          { "id": { "replica_id": "a", "seq": 2 }, "name": "Traveller 2", "member": null },
+          { "id": { "replica_id": "a", "seq": 3 }, "name": "Traveller 3", "member": null },
+          { "id": { "replica_id": "a", "seq": 4 }, "name": "Traveller 4", "member": null },
+          { "id": { "replica_id": "a", "seq": 5 }, "name": "Traveller 5", "member": null },
+          { "id": { "replica_id": "a", "seq": 6 }, "name": "Traveller 6", "member": null },
+          { "id": { "replica_id": "a", "seq": 7 }, "name": "Traveller 7", "member": null },
+          { "id": { "replica_id": "a", "seq": 8 }, "name": "Traveller 8", "member": null },
+          { "id": { "replica_id": "a", "seq": 9 }, "name": "Traveller 9", "member": null },
+          { "id": { "replica_id": "a", "seq": 10 }, "name": "Traveller 10", "member": null }
+        ],
+        "removed_travellers": [],
+        "expenses": [
+          {
+            "id": { "replica_id": "a", "seq": 11 },
+            "revision": {
+              "amount": 11,
+              "currency": "EUR",
+              "payer": { "replica_id": "b", "seq": 1 },
+              "split": {
+                "type": "equal",
+                "travellers": [
+                  { "replica_id": "b", "seq": 1 },
+                  { "replica_id": "a", "seq": 10 },
+                  { "replica_id": "a", "seq": 2 }
+                ]
+              }
+            },
+            "is_repayment": false
+          },
+          {
+            "id": { "replica_id": "a", "seq": 12 },
+            "revision": {
+              "amount": 1,
+              "currency": "JPY",
+              "payer": { "replica_id": "a", "seq": 1 },
+              "split": {
+                "type": "equal",
+                "travellers": [
+                  { "replica_id": "a", "seq": 10 },
+                  { "replica_id": "a", "seq": 9 }
+                ]
+              }
+            },
+            "is_repayment": false
+          },
+          {
+            "id": { "replica_id": "a", "seq": 13 },
+            "revision": {
+              "amount": 1000000000000,
+              "currency": "VND",
+              "payer": { "replica_id": "a", "seq": 3 },
+              "split": {
+                "type": "equal",
+                "travellers": [
+                  { "replica_id": "a", "seq": 3 },
+                  { "replica_id": "a", "seq": 2 },
+                  { "replica_id": "a", "seq": 1 }
+                ]
+              }
+            },
+            "is_repayment": false
+          }
+        ],
+        "balances": [
+          { "currency": "EUR", "traveller": { "replica_id": "a", "seq": 2 }, "amount": -4 },
+          { "currency": "EUR", "traveller": { "replica_id": "a", "seq": 10 }, "amount": -4 },
+          { "currency": "EUR", "traveller": { "replica_id": "b", "seq": 1 }, "amount": 8 },
+          { "currency": "JPY", "traveller": { "replica_id": "a", "seq": 1 }, "amount": 1 },
+          { "currency": "JPY", "traveller": { "replica_id": "a", "seq": 9 }, "amount": -1 },
+          { "currency": "JPY", "traveller": { "replica_id": "a", "seq": 10 }, "amount": 0 },
+          {
+            "currency": "VND",
+            "traveller": { "replica_id": "a", "seq": 1 },
+            "amount": -333333333334
+          },
+          {
+            "currency": "VND",
+            "traveller": { "replica_id": "a", "seq": 2 },
+            "amount": -333333333333
+          },
+          {
+            "currency": "VND",
+            "traveller": { "replica_id": "a", "seq": 3 },
+            "amount": 666666666667
+          }
+        ]
+      },
+      "version_vector": { "a": 13, "b": 1 }
+    }
+  ]
+}

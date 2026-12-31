@@ -22,23 +22,40 @@ from hypothesis import strategies as st
 from hypothesis.stateful import RuleBasedStateMachine, initialize, precondition, rule
 from waypoint_core import (
     AddDay,
+    AddExpense,
     AddStop,
+    AddTraveller,
+    Balance,
+    CorrectExpense,
     Day,
     DeleteDay,
+    DeleteExpense,
     DeleteStop,
+    DeleteTraveller,
+    EqualSplit,
+    ExactSplit,
+    Expense,
     Location,
     MoveStop,
     Operation,
     OperationId,
     Replica,
     RestoreDay,
+    RestoreExpense,
     RestoreStop,
+    RestoreTraveller,
+    Revision,
     SetStopField,
     SetStopLocation,
+    SetTravellerMember,
+    SetTravellerName,
     SetVote,
+    Share,
     Snapshot,
+    Split,
     Stop,
     StopField,
+    Traveller,
     Trip,
     TripField,
     operation_from_json,
@@ -70,6 +87,23 @@ locations = st.none() | st.builds(
     st.integers(min_value=-90_000_000, max_value=90_000_000),
     st.integers(min_value=-180_000_000, max_value=180_000_000),
 )
+
+# So few currencies that expenses often share one.
+currencies = st.sampled_from(["EUR", "JPY"])
+
+
+@st.composite
+def revisions(draw: st.DrawFn, travellers: list[OperationId]) -> Revision:
+    split_between = draw(st.lists(st.sampled_from(travellers), min_size=1, unique=True))
+    payer, currency = draw(st.sampled_from(travellers)), draw(currencies)
+    if draw(st.booleans()):
+        # So small that some travellers often carry nothing.
+        amount = draw(st.integers(min_value=1, max_value=20))
+        return Revision(amount, currency, payer, EqualSplit(tuple(split_between)))
+    amounts = st.integers(min_value=1, max_value=9)
+    shares = tuple(Share(traveller, draw(amounts)) for traveller in split_between)
+    return Revision(sum(share.amount for share in shares), currency, payer, ExactSplit(shares))
+
 
 # The stops of each day, and of Ideas under None.
 type Layout = dict[OperationId | None, list[Stop]]
@@ -137,7 +171,58 @@ def trip_from_json(value: dict[str, Any]) -> Trip:
             for day in value["days"]
         ),
         ideas=tuple(map(stop_from_json, value["ideas"])),
+        travellers=tuple(map(traveller_from_json, value["travellers"])),
+        removed_travellers=tuple(map(traveller_from_json, value["removed_travellers"])),
+        expenses=tuple(
+            Expense(id_from_json(expense["id"]), revision_from_json(expense["revision"]))
+            for expense in value["expenses"]
+        ),
+        balances=tuple(
+            Balance(each["currency"], id_from_json(each["traveller"]), each["amount"])
+            for each in value["balances"]
+        ),
     )
+
+
+def traveller_from_json(value: dict[str, Any]) -> Traveller:
+    return Traveller(id_from_json(value["id"]), value["name"], value["member"])
+
+
+def revision_from_json(value: dict[str, Any]) -> Revision:
+    split: Split
+    if value["split"]["type"] == "equal":
+        split = EqualSplit(tuple(map(id_from_json, value["split"]["travellers"])))
+    else:
+        split = ExactSplit(
+            tuple(
+                Share(id_from_json(share["traveller"]), share["amount"])
+                for share in value["split"]["shares"]
+            )
+        )
+    return Revision(value["amount"], value["currency"], id_from_json(value["payer"]), split)
+
+
+def revision_to_typescript(revision: Revision) -> dict[str, object]:
+    match revision.split:
+        case EqualSplit(travellers):
+            split: dict[str, object] = {
+                "type": "equal",
+                "travellers": list(map(id_to_typescript, travellers)),
+            }
+        case ExactSplit(shares):
+            split = {
+                "type": "exact",
+                "shares": [
+                    {"traveller": id_to_typescript(share.traveller), "amount": share.amount}
+                    for share in shares
+                ],
+            }
+    return {
+        "amount": revision.amount,
+        "currency": revision.currency,
+        "payer": id_to_typescript(revision.payer),
+        "split": split,
+    }
 
 
 class TypeScriptReplica:
@@ -213,6 +298,44 @@ class TypeScriptReplica:
 
     def restore_stop(self, stop: OperationId, *, now_ms: int) -> Operation:
         return self._change("restoreStop", id_to_typescript(stop), now_ms=now_ms)
+
+    def add_traveller(self, name: str, *, now_ms: int) -> Operation:
+        return self._change("addTraveller", name, now_ms=now_ms)
+
+    def set_traveller_name(self, traveller: OperationId, name: str, *, now_ms: int) -> Operation:
+        return self._change("setTravellerName", id_to_typescript(traveller), name, now_ms=now_ms)
+
+    def set_traveller_member(
+        self, traveller: OperationId, member: str | None, *, now_ms: int
+    ) -> Operation:
+        return self._change(
+            "setTravellerMember", id_to_typescript(traveller), member, now_ms=now_ms
+        )
+
+    def delete_traveller(self, traveller: OperationId, *, now_ms: int) -> Operation:
+        return self._change("deleteTraveller", id_to_typescript(traveller), now_ms=now_ms)
+
+    def restore_traveller(self, traveller: OperationId, *, now_ms: int) -> Operation:
+        return self._change("restoreTraveller", id_to_typescript(traveller), now_ms=now_ms)
+
+    def add_expense(self, revision: Revision, *, now_ms: int) -> Operation:
+        return self._change("addExpense", revision_to_typescript(revision), now_ms=now_ms)
+
+    def correct_expense(
+        self, expense: OperationId, revision: Revision, *, now_ms: int
+    ) -> Operation:
+        return self._change(
+            "correctExpense",
+            id_to_typescript(expense),
+            revision_to_typescript(revision),
+            now_ms=now_ms,
+        )
+
+    def delete_expense(self, expense: OperationId, *, now_ms: int) -> Operation:
+        return self._change("deleteExpense", id_to_typescript(expense), now_ms=now_ms)
+
+    def restore_expense(self, expense: OperationId, *, now_ms: int) -> Operation:
+        return self._change("restoreExpense", id_to_typescript(expense), now_ms=now_ms)
 
     def receive(self, operations: Iterable[Operation]) -> None:
         self._trip = None
@@ -327,6 +450,86 @@ def expected_stops(operations: list[Operation]) -> dict[OperationId | None, set[
         day = day_of[stop]
         expected[day if day in days else None].add(stops[stop])
     return expected
+
+
+def expected_travellers(operations: list[Operation]) -> tuple[list[Traveller], set[OperationId]]:
+    """Everyone ever added, in that order, and who of them is deleted."""
+    travellers = {
+        operation.id: Traveller(operation.id, operation.change.name, None)
+        for operation in in_order(operations)
+        if isinstance(operation.change, AddTraveller)
+    }
+    deleted: set[OperationId] = set()
+    for operation in in_order(operations):
+        match operation.change:
+            case SetTravellerName(traveller, name):
+                travellers[traveller] = replace(travellers[traveller], name=name)
+            case SetTravellerMember(traveller, member):
+                travellers[traveller] = replace(travellers[traveller], member=member)
+            case DeleteTraveller(traveller):
+                deleted.add(traveller)
+            case RestoreTraveller(traveller):
+                deleted.discard(traveller)
+    return list(travellers.values()), deleted
+
+
+def expected_expenses(operations: list[Operation]) -> list[Expense]:
+    """The expenses on the trip in the order they were added, each with its latest revision."""
+    latest: dict[OperationId, Revision] = {}
+    deleted: set[OperationId] = set()
+    for operation in in_order(operations):
+        match operation.change:
+            case AddExpense(revision):
+                latest[operation.id] = revision
+            case CorrectExpense(expense, revision):
+                latest[expense] = revision
+            case DeleteExpense(expense):
+                deleted.add(expense)
+            case RestoreExpense(expense):
+                deleted.discard(expense)
+    return [
+        Expense(expense, revision) for expense, revision in latest.items() if expense not in deleted
+    ]
+
+
+def carried(revision: Revision) -> dict[OperationId, int]:
+    """What each traveller carries, handing out an equal split one unit at a time."""
+    if isinstance(revision.split, ExactSplit):
+        return {share.traveller: share.amount for share in revision.split.shares}
+    turns = sorted(revision.split.travellers)
+    parts = dict.fromkeys(turns, 0)
+    for unit in range(revision.amount):
+        parts[turns[unit % len(turns)]] += 1
+    return parts
+
+
+def expected_balances(expenses: list[Expense]) -> list[Balance]:
+    amounts: dict[tuple[str, OperationId], int] = {}
+    for expense in expenses:
+        revision = expense.revision
+        paid = {revision.payer: revision.amount}
+        parts = carried(revision)
+        for traveller in {*paid, *parts}:
+            key = (revision.currency, traveller)
+            change = paid.get(traveller, 0) - parts.get(traveller, 0)
+            amounts[key] = amounts.get(key, 0) + change
+    return [Balance(*key, amount) for key, amount in sorted(amounts.items())]
+
+
+def assert_expected_money(trip: Trip, operations: list[Operation]) -> None:
+    """Who is travelling, what was spent and who owes whom, from the operations alone."""
+    travellers, deleted = expected_travellers(operations)
+    expenses = expected_expenses(operations)
+    balances = expected_balances(expenses)
+    involved = {balance.traveller for balance in balances}
+    assert list(trip.travellers) == [each for each in travellers if each.id not in deleted]
+    assert list(trip.removed_travellers) == [
+        each for each in travellers if each.id in deleted and each.id in involved
+    ]
+    assert list(trip.expenses) == expenses
+    assert list(trip.balances) == balances
+    for currency in {balance.currency for balance in balances}:
+        assert sum(each.amount for each in balances if each.currency == currency) == 0
 
 
 def with_field(stop: Stop, field: StopField, value: str | None) -> Stop:
@@ -488,6 +691,78 @@ class ConvergenceMachine(RuleBasedStateMachine):
         assert [each.id for stops in restored.values() for each in stops].count(stop) == 1
         assert without(restored, stop) == before
 
+    @rule(replica_id=replica_ids, name=texts, now_ms=times)
+    def add_traveller(self, replica_id: str, name: str, now_ms: int) -> None:
+        self.record_change(replica_id, self.replicas[replica_id].add_traveller(name, now_ms=now_ms))
+
+    @precondition(lambda self: self.shown_travellers())
+    @rule(name=texts, now_ms=times, data=st.data())
+    def set_traveller_name(self, name: str, now_ms: int, data: st.DataObject) -> None:
+        replica_id, traveller = data.draw(st.sampled_from(self.shown_travellers()))
+        replica = self.replicas[replica_id]
+        self.record_change(replica_id, replica.set_traveller_name(traveller, name, now_ms=now_ms))
+
+    @precondition(lambda self: self.shown_travellers())
+    @rule(member=st.sampled_from([None, *USERS.values()]), now_ms=times, data=st.data())
+    def set_traveller_member(self, member: str | None, now_ms: int, data: st.DataObject) -> None:
+        replica_id, traveller = data.draw(st.sampled_from(self.shown_travellers()))
+        replica = self.replicas[replica_id]
+        self.record_change(
+            replica_id, replica.set_traveller_member(traveller, member, now_ms=now_ms)
+        )
+
+    @precondition(lambda self: self.shown_travellers())
+    @rule(now_ms=times, data=st.data())
+    def delete_traveller(self, now_ms: int, data: st.DataObject) -> None:
+        replica_id, traveller = data.draw(st.sampled_from(self.shown_travellers()))
+        balances = self.replicas[replica_id].trip().balances
+        self.record_change(
+            replica_id, self.replicas[replica_id].delete_traveller(traveller, now_ms=now_ms)
+        )
+        assert self.replicas[replica_id].trip().balances == balances
+
+    @precondition(lambda self: self.restorable_travellers())
+    @rule(now_ms=times, data=st.data())
+    def restore_traveller(self, now_ms: int, data: st.DataObject) -> None:
+        replica_id, traveller = data.draw(st.sampled_from(self.restorable_travellers()))
+        self.record_change(
+            replica_id, self.replicas[replica_id].restore_traveller(traveller, now_ms=now_ms)
+        )
+
+    @precondition(lambda self: self.known_travellers())
+    @rule(now_ms=times, data=st.data())
+    def add_expense(self, now_ms: int, data: st.DataObject) -> None:
+        replica_id, travellers = data.draw(st.sampled_from(self.known_travellers()))
+        revision = data.draw(revisions(travellers))
+        self.record_change(
+            replica_id, self.replicas[replica_id].add_expense(revision, now_ms=now_ms)
+        )
+
+    @precondition(lambda self: self.shown_expenses())
+    @rule(now_ms=times, data=st.data())
+    def correct_expense(self, now_ms: int, data: st.DataObject) -> None:
+        replica_id, expense = data.draw(st.sampled_from(self.shown_expenses()))
+        revision = data.draw(revisions(dict(self.known_travellers())[replica_id]))
+        replica = self.replicas[replica_id]
+        self.record_change(replica_id, replica.correct_expense(expense, revision, now_ms=now_ms))
+        assert Expense(expense, revision) in replica.trip().expenses
+
+    @precondition(lambda self: self.shown_expenses())
+    @rule(now_ms=times, data=st.data())
+    def delete_expense(self, now_ms: int, data: st.DataObject) -> None:
+        replica_id, expense = data.draw(st.sampled_from(self.shown_expenses()))
+        self.record_change(
+            replica_id, self.replicas[replica_id].delete_expense(expense, now_ms=now_ms)
+        )
+
+    @precondition(lambda self: self.restorable_expenses())
+    @rule(now_ms=times, data=st.data())
+    def restore_expense(self, now_ms: int, data: st.DataObject) -> None:
+        replica_id, expense = data.draw(st.sampled_from(self.restorable_expenses()))
+        self.record_change(
+            replica_id, self.replicas[replica_id].restore_expense(expense, now_ms=now_ms)
+        )
+
     @precondition(lambda self: self.operations)
     @rule(replica_id=replica_ids, data=st.data())
     def deliver_some(self, replica_id: str, data: st.DataObject) -> None:
@@ -572,6 +847,55 @@ class ConvergenceMachine(RuleBasedStateMachine):
             if isinstance(operation.change, AddStop) and (replica_id, operation.id) not in shown
         ]
 
+    def record_change(self, replica_id: str, operation: Operation) -> None:
+        """Record a change to the travellers or expenses, which must show here at once."""
+        self.operations.append(operation)
+        assert_expected_money(self.replicas[replica_id].trip(), self.applied(replica_id))
+
+    def shown_travellers(self) -> list[tuple[str, OperationId]]:
+        return [
+            (replica_id, traveller.id)
+            for replica_id, replica in self.replicas.items()
+            for traveller in replica.trip().travellers
+        ]
+
+    def known_travellers(self) -> list[tuple[str, list[OperationId]]]:
+        """Everyone that each replica knows of, if anyone, also those that are deleted."""
+        known = [(replica_id, self.added(replica_id, AddTraveller)) for replica_id in self.replicas]
+        return [(replica_id, travellers) for replica_id, travellers in known if travellers]
+
+    def restorable_travellers(self) -> list[tuple[str, OperationId]]:
+        shown = self.shown_travellers()
+        return [
+            (replica_id, traveller)
+            for replica_id, travellers in self.known_travellers()
+            for traveller in travellers
+            if (replica_id, traveller) not in shown
+        ]
+
+    def shown_expenses(self) -> list[tuple[str, OperationId]]:
+        return [
+            (replica_id, expense.id)
+            for replica_id, replica in self.replicas.items()
+            for expense in replica.trip().expenses
+        ]
+
+    def restorable_expenses(self) -> list[tuple[str, OperationId]]:
+        shown = self.shown_expenses()
+        return [
+            (replica_id, expense)
+            for replica_id in self.replicas
+            for expense in self.added(replica_id, AddExpense)
+            if (replica_id, expense) not in shown
+        ]
+
+    def added(self, replica_id: str, kind: type[AddTraveller | AddExpense]) -> list[OperationId]:
+        return [
+            operation.id
+            for operation in self.applied(replica_id)
+            if isinstance(operation.change, kind)
+        ]
+
     def deliver(self, replica_id: str, operations: Iterable[Operation]) -> None:
         text = json.dumps([operation_to_json(operation) for operation in operations])
         self.replicas[replica_id].receive(operation_from_json(value) for value in json.loads(text))
@@ -605,6 +929,7 @@ class ConvergenceMachine(RuleBasedStateMachine):
         expected = expected_stops(self.operations)
         assert {day: set(stops) for day, stops in shown.items()} == expected
         assert all(len(stops) == len(expected[day]) for day, stops in shown.items())
+        assert_expected_money(reader.trip(), self.operations)
         for replica in self.replicas.values():
             assert replica.trip() == reader.trip()
             assert replica.version_vector() == reader.version_vector()

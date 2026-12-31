@@ -589,6 +589,787 @@
       "replace": {
         "change": { "type": "set_vote", "stop": { "replica_id": "c3", "seq": 1 }, "value": "yes" }
       }
+    },
+    {
+      "description": "adding a traveller without a name",
+      "replace": { "change": { "type": "add_traveller" } }
+    },
+    {
+      "description": "a traveller name that is null",
+      "replace": {
+        "change": {
+          "type": "set_traveller_name",
+          "traveller": { "replica_id": "c3", "seq": 1 },
+          "name": null
+        }
+      }
+    },
+    {
+      "description": "a traveller name with NUL",
+      "replace": { "change": { "type": "add_traveller", "name": "a\u0000b" } }
+    },
+    {
+      "description": "a new traveller with a link",
+      "replace": { "change": { "type": "add_traveller", "name": "Ada", "member": null } }
+    },
+    {
+      "description": "naming no traveller",
+      "replace": { "change": { "type": "set_traveller_name", "traveller": null, "name": "Ada" } }
+    },
+    {
+      "description": "a member that is not an ID",
+      "replace": {
+        "change": {
+          "type": "set_traveller_member",
+          "traveller": { "replica_id": "c3", "seq": 1 },
+          "member": "someone@example.com"
+        }
+      }
+    },
+    {
+      "description": "an empty member",
+      "replace": {
+        "change": {
+          "type": "set_traveller_member",
+          "traveller": { "replica_id": "c3", "seq": 1 },
+          "member": ""
+        }
+      }
+    },
+    {
+      "description": "a link without a member",
+      "replace": {
+        "change": { "type": "set_traveller_member", "traveller": { "replica_id": "c3", "seq": 1 } }
+      }
+    },
+    {
+      "description": "deleting no traveller",
+      "replace": { "change": { "type": "delete_traveller", "traveller": null } }
+    },
+    {
+      "description": "restoring a traveller that is the same operation",
+      "replace": {
+        "change": { "type": "restore_traveller", "traveller": { "replica_id": "a1", "seq": 3 } }
+      }
+    },
+    {
+      "description": "an expense without a revision",
+      "replace": { "change": { "type": "add_expense" } }
+    },
+    {
+      "description": "a revision that is null",
+      "replace": { "change": { "type": "add_expense", "revision": null } }
+    },
+    {
+      "description": "a revision without an amount",
+      "replace": {
+        "change": {
+          "type": "add_expense",
+          "revision": {
+            "currency": "EUR",
+            "payer": { "replica_id": "c3", "seq": 1 },
+            "split": {
+              "type": "equal",
+              "travellers": [
+                { "replica_id": "c3", "seq": 1 },
+                { "replica_id": "d4", "seq": 2 }
+              ]
+            }
+          }
+        }
+      }
+    },
+    {
+      "description": "a revision without a currency",
+      "replace": {
+        "change": {
+          "type": "add_expense",
+          "revision": {
+            "amount": 1000,
+            "payer": { "replica_id": "c3", "seq": 1 },
+            "split": {
+              "type": "equal",
+              "travellers": [
+                { "replica_id": "c3", "seq": 1 },
+                { "replica_id": "d4", "seq": 2 }
+              ]
+            }
+          }
+        }
+      }
+    },
+    {
+      "description": "a revision without a payer",
+      "replace": {
+        "change": {
+          "type": "add_expense",
+          "revision": {
+            "amount": 1000,
+            "currency": "EUR",
+            "split": {
+              "type": "equal",
+              "travellers": [
+                { "replica_id": "c3", "seq": 1 },
+                { "replica_id": "d4", "seq": 2 }
+              ]
+            }
+          }
+        }
+      }
+    },
+    {
+      "description": "a revision without a split",
+      "replace": {
+        "change": {
+          "type": "add_expense",
+          "revision": {
+            "amount": 1000,
+            "currency": "EUR",
+            "payer": { "replica_id": "c3", "seq": 1 }
+          }
+        }
+      }
+    },
+    {
+      "description": "a revision with an unknown key",
+      "replace": {
+        "change": {
+          "type": "add_expense",
+          "revision": {
+            "amount": 1000,
+            "currency": "EUR",
+            "payer": { "replica_id": "c3", "seq": 1 },
+            "split": {
+              "type": "equal",
+              "travellers": [
+                { "replica_id": "c3", "seq": 1 },
+                { "replica_id": "d4", "seq": 2 }
+              ]
+            },
+            "extra": 1
+          }
+        }
+      }
+    },
+    {
+      "description": "an amount of zero",
+      "replace": {
+        "change": {
+          "type": "add_expense",
+          "revision": {
+            "amount": 0,
+            "currency": "EUR",
+            "payer": { "replica_id": "c3", "seq": 1 },
+            "split": {
+              "type": "equal",
+              "travellers": [
+                { "replica_id": "c3", "seq": 1 },
+                { "replica_id": "d4", "seq": 2 }
+              ]
+            }
+          }
+        }
+      }
+    },
+    {
+      "description": "a negative amount",
+      "replace": {
+        "change": {
+          "type": "add_expense",
+          "revision": {
+            "amount": -1000,
+            "currency": "EUR",
+            "payer": { "replica_id": "c3", "seq": 1 },
+            "split": {
+              "type": "equal",
+              "travellers": [
+                { "replica_id": "c3", "seq": 1 },
+                { "replica_id": "d4", "seq": 2 }
+              ]
+            }
+          }
+        }
+      }
+    },
+    {
+      "description": "a fractional amount",
+      "replace": {
+        "change": {
+          "type": "add_expense",
+          "revision": {
+            "amount": 10.5,
+            "currency": "EUR",
+            "payer": { "replica_id": "c3", "seq": 1 },
+            "split": {
+              "type": "equal",
+              "travellers": [
+                { "replica_id": "c3", "seq": 1 },
+                { "replica_id": "d4", "seq": 2 }
+              ]
+            }
+          }
+        }
+      }
+    },
+    {
+      "description": "an amount in text",
+      "replace": {
+        "change": {
+          "type": "add_expense",
+          "revision": {
+            "amount": "1000",
+            "currency": "EUR",
+            "payer": { "replica_id": "c3", "seq": 1 },
+            "split": {
+              "type": "equal",
+              "travellers": [
+                { "replica_id": "c3", "seq": 1 },
+                { "replica_id": "d4", "seq": 2 }
+              ]
+            }
+          }
+        }
+      }
+    },
+    {
+      "description": "an amount over the largest",
+      "replace": {
+        "change": {
+          "type": "add_expense",
+          "revision": {
+            "amount": 1000000000001,
+            "currency": "EUR",
+            "payer": { "replica_id": "c3", "seq": 1 },
+            "split": {
+              "type": "equal",
+              "travellers": [
+                { "replica_id": "c3", "seq": 1 },
+                { "replica_id": "d4", "seq": 2 }
+              ]
+            }
+          }
+        }
+      }
+    },
+    {
+      "description": "a lowercase currency",
+      "replace": {
+        "change": {
+          "type": "add_expense",
+          "revision": {
+            "amount": 1000,
+            "currency": "eur",
+            "payer": { "replica_id": "c3", "seq": 1 },
+            "split": {
+              "type": "equal",
+              "travellers": [
+                { "replica_id": "c3", "seq": 1 },
+                { "replica_id": "d4", "seq": 2 }
+              ]
+            }
+          }
+        }
+      }
+    },
+    {
+      "description": "a currency symbol",
+      "replace": {
+        "change": {
+          "type": "add_expense",
+          "revision": {
+            "amount": 1000,
+            "currency": "€",
+            "payer": { "replica_id": "c3", "seq": 1 },
+            "split": {
+              "type": "equal",
+              "travellers": [
+                { "replica_id": "c3", "seq": 1 },
+                { "replica_id": "d4", "seq": 2 }
+              ]
+            }
+          }
+        }
+      }
+    },
+    {
+      "description": "a currency of four letters",
+      "replace": {
+        "change": {
+          "type": "add_expense",
+          "revision": {
+            "amount": 1000,
+            "currency": "EURO",
+            "payer": { "replica_id": "c3", "seq": 1 },
+            "split": {
+              "type": "equal",
+              "travellers": [
+                { "replica_id": "c3", "seq": 1 },
+                { "replica_id": "d4", "seq": 2 }
+              ]
+            }
+          }
+        }
+      }
+    },
+    {
+      "description": "a currency with a newline",
+      "replace": {
+        "change": {
+          "type": "add_expense",
+          "revision": {
+            "amount": 1000,
+            "currency": "EUR\n",
+            "payer": { "replica_id": "c3", "seq": 1 },
+            "split": {
+              "type": "equal",
+              "travellers": [
+                { "replica_id": "c3", "seq": 1 },
+                { "replica_id": "d4", "seq": 2 }
+              ]
+            }
+          }
+        }
+      }
+    },
+    {
+      "description": "a currency outside ASCII",
+      "replace": {
+        "change": {
+          "type": "add_expense",
+          "revision": {
+            "amount": 1000,
+            "currency": "ＥＵＲ",
+            "payer": { "replica_id": "c3", "seq": 1 },
+            "split": {
+              "type": "equal",
+              "travellers": [
+                { "replica_id": "c3", "seq": 1 },
+                { "replica_id": "d4", "seq": 2 }
+              ]
+            }
+          }
+        }
+      }
+    },
+    {
+      "description": "a currency that is an array",
+      "replace": {
+        "change": {
+          "type": "add_expense",
+          "revision": {
+            "amount": 1000,
+            "currency": ["EUR"],
+            "payer": { "replica_id": "c3", "seq": 1 },
+            "split": {
+              "type": "equal",
+              "travellers": [
+                { "replica_id": "c3", "seq": 1 },
+                { "replica_id": "d4", "seq": 2 }
+              ]
+            }
+          }
+        }
+      }
+    },
+    {
+      "description": "a payer that is null",
+      "replace": {
+        "change": {
+          "type": "add_expense",
+          "revision": {
+            "amount": 1000,
+            "currency": "EUR",
+            "payer": null,
+            "split": {
+              "type": "equal",
+              "travellers": [
+                { "replica_id": "c3", "seq": 1 },
+                { "replica_id": "d4", "seq": 2 }
+              ]
+            }
+          }
+        }
+      }
+    },
+    {
+      "description": "an expense paid by a later operation",
+      "replace": {
+        "change": {
+          "type": "add_expense",
+          "revision": {
+            "amount": 1000,
+            "currency": "EUR",
+            "payer": { "replica_id": "a1", "seq": 4 },
+            "split": {
+              "type": "equal",
+              "travellers": [
+                { "replica_id": "c3", "seq": 1 },
+                { "replica_id": "d4", "seq": 2 }
+              ]
+            }
+          }
+        }
+      }
+    },
+    {
+      "description": "a split that is null",
+      "replace": {
+        "change": {
+          "type": "add_expense",
+          "revision": {
+            "amount": 1000,
+            "currency": "EUR",
+            "payer": { "replica_id": "c3", "seq": 1 },
+            "split": null
+          }
+        }
+      }
+    },
+    {
+      "description": "an unknown split type",
+      "replace": {
+        "change": {
+          "type": "add_expense",
+          "revision": {
+            "amount": 1000,
+            "currency": "EUR",
+            "payer": { "replica_id": "c3", "seq": 1 },
+            "split": { "type": "percent", "travellers": [{ "replica_id": "c3", "seq": 1 }] }
+          }
+        }
+      }
+    },
+    {
+      "description": "an equal split between nobody",
+      "replace": {
+        "change": {
+          "type": "add_expense",
+          "revision": {
+            "amount": 1000,
+            "currency": "EUR",
+            "payer": { "replica_id": "c3", "seq": 1 },
+            "split": { "type": "equal", "travellers": [] }
+          }
+        }
+      }
+    },
+    {
+      "description": "an equal split that names a traveller twice",
+      "replace": {
+        "change": {
+          "type": "add_expense",
+          "revision": {
+            "amount": 1000,
+            "currency": "EUR",
+            "payer": { "replica_id": "c3", "seq": 1 },
+            "split": {
+              "type": "equal",
+              "travellers": [
+                { "replica_id": "c3", "seq": 1 },
+                { "replica_id": "d4", "seq": 2 },
+                { "replica_id": "c3", "seq": 1 }
+              ]
+            }
+          }
+        }
+      }
+    },
+    {
+      "description": "an equal split of something that is not a list",
+      "replace": {
+        "change": {
+          "type": "add_expense",
+          "revision": {
+            "amount": 1000,
+            "currency": "EUR",
+            "payer": { "replica_id": "c3", "seq": 1 },
+            "split": { "type": "equal", "travellers": { "replica_id": "c3", "seq": 1 } }
+          }
+        }
+      }
+    },
+    {
+      "description": "an equal split with a traveller that is not an ID",
+      "replace": {
+        "change": {
+          "type": "add_expense",
+          "revision": {
+            "amount": 1000,
+            "currency": "EUR",
+            "payer": { "replica_id": "c3", "seq": 1 },
+            "split": { "type": "equal", "travellers": ["c3"] }
+          }
+        }
+      }
+    },
+    {
+      "description": "an equal split with shares",
+      "replace": {
+        "change": {
+          "type": "add_expense",
+          "revision": {
+            "amount": 1000,
+            "currency": "EUR",
+            "payer": { "replica_id": "c3", "seq": 1 },
+            "split": {
+              "type": "equal",
+              "travellers": [{ "replica_id": "c3", "seq": 1 }],
+              "shares": []
+            }
+          }
+        }
+      }
+    },
+    {
+      "description": "a split with a later operation",
+      "replace": {
+        "change": {
+          "type": "add_expense",
+          "revision": {
+            "amount": 1000,
+            "currency": "EUR",
+            "payer": { "replica_id": "c3", "seq": 1 },
+            "split": { "type": "equal", "travellers": [{ "replica_id": "a1", "seq": 4 }] }
+          }
+        }
+      }
+    },
+    {
+      "description": "an exact split without shares",
+      "replace": {
+        "change": {
+          "type": "add_expense",
+          "revision": {
+            "amount": 1000,
+            "currency": "EUR",
+            "payer": { "replica_id": "c3", "seq": 1 },
+            "split": { "type": "exact", "shares": [] }
+          }
+        }
+      }
+    },
+    {
+      "description": "shares that are not a list",
+      "replace": {
+        "change": {
+          "type": "add_expense",
+          "revision": {
+            "amount": 1000,
+            "currency": "EUR",
+            "payer": { "replica_id": "c3", "seq": 1 },
+            "split": { "type": "exact", "shares": {} }
+          }
+        }
+      }
+    },
+    {
+      "description": "shares that add up to less than the amount",
+      "replace": {
+        "change": {
+          "type": "add_expense",
+          "revision": {
+            "amount": 1000,
+            "currency": "EUR",
+            "payer": { "replica_id": "c3", "seq": 1 },
+            "split": {
+              "type": "exact",
+              "shares": [
+                { "traveller": { "replica_id": "c3", "seq": 1 }, "amount": 500 },
+                { "traveller": { "replica_id": "d4", "seq": 2 }, "amount": 499 }
+              ]
+            }
+          }
+        }
+      }
+    },
+    {
+      "description": "shares that add up to more than the amount",
+      "replace": {
+        "change": {
+          "type": "add_expense",
+          "revision": {
+            "amount": 1000,
+            "currency": "EUR",
+            "payer": { "replica_id": "c3", "seq": 1 },
+            "split": {
+              "type": "exact",
+              "shares": [
+                { "traveller": { "replica_id": "c3", "seq": 1 }, "amount": 500 },
+                { "traveller": { "replica_id": "d4", "seq": 2 }, "amount": 501 }
+              ]
+            }
+          }
+        }
+      }
+    },
+    {
+      "description": "two shares of one traveller",
+      "replace": {
+        "change": {
+          "type": "add_expense",
+          "revision": {
+            "amount": 1000,
+            "currency": "EUR",
+            "payer": { "replica_id": "c3", "seq": 1 },
+            "split": {
+              "type": "exact",
+              "shares": [
+                { "traveller": { "replica_id": "c3", "seq": 1 }, "amount": 500 },
+                { "traveller": { "replica_id": "c3", "seq": 1 }, "amount": 500 }
+              ]
+            }
+          }
+        }
+      }
+    },
+    {
+      "description": "a share of zero",
+      "replace": {
+        "change": {
+          "type": "add_expense",
+          "revision": {
+            "amount": 1000,
+            "currency": "EUR",
+            "payer": { "replica_id": "c3", "seq": 1 },
+            "split": {
+              "type": "exact",
+              "shares": [
+                { "traveller": { "replica_id": "c3", "seq": 1 }, "amount": 1000 },
+                { "traveller": { "replica_id": "d4", "seq": 2 }, "amount": 0 }
+              ]
+            }
+          }
+        }
+      }
+    },
+    {
+      "description": "a negative share",
+      "replace": {
+        "change": {
+          "type": "add_expense",
+          "revision": {
+            "amount": 1000,
+            "currency": "EUR",
+            "payer": { "replica_id": "c3", "seq": 1 },
+            "split": {
+              "type": "exact",
+              "shares": [
+                { "traveller": { "replica_id": "c3", "seq": 1 }, "amount": 1001 },
+                { "traveller": { "replica_id": "d4", "seq": 2 }, "amount": -1 }
+              ]
+            }
+          }
+        }
+      }
+    },
+    {
+      "description": "a fractional share",
+      "replace": {
+        "change": {
+          "type": "add_expense",
+          "revision": {
+            "amount": 1000,
+            "currency": "EUR",
+            "payer": { "replica_id": "c3", "seq": 1 },
+            "split": {
+              "type": "exact",
+              "shares": [
+                { "traveller": { "replica_id": "c3", "seq": 1 }, "amount": 999.5 },
+                { "traveller": { "replica_id": "d4", "seq": 2 }, "amount": 0.5 }
+              ]
+            }
+          }
+        }
+      }
+    },
+    {
+      "description": "a share without an amount",
+      "replace": {
+        "change": {
+          "type": "add_expense",
+          "revision": {
+            "amount": 1000,
+            "currency": "EUR",
+            "payer": { "replica_id": "c3", "seq": 1 },
+            "split": {
+              "type": "exact",
+              "shares": [{ "traveller": { "replica_id": "c3", "seq": 1 } }]
+            }
+          }
+        }
+      }
+    },
+    {
+      "description": "a share of no traveller",
+      "replace": {
+        "change": {
+          "type": "add_expense",
+          "revision": {
+            "amount": 1000,
+            "currency": "EUR",
+            "payer": { "replica_id": "c3", "seq": 1 },
+            "split": { "type": "exact", "shares": [{ "traveller": null, "amount": 1000 }] }
+          }
+        }
+      }
+    },
+    {
+      "description": "correcting no expense",
+      "replace": {
+        "change": {
+          "type": "correct_expense",
+          "expense": null,
+          "revision": {
+            "amount": 1000,
+            "currency": "EUR",
+            "payer": { "replica_id": "c3", "seq": 1 },
+            "split": {
+              "type": "equal",
+              "travellers": [
+                { "replica_id": "c3", "seq": 1 },
+                { "replica_id": "d4", "seq": 2 }
+              ]
+            }
+          }
+        }
+      }
+    },
+    {
+      "description": "a correction without a revision",
+      "replace": {
+        "change": { "type": "correct_expense", "expense": { "replica_id": "e5", "seq": 7 } }
+      }
+    },
+    {
+      "description": "correcting a later operation",
+      "replace": {
+        "change": {
+          "type": "correct_expense",
+          "expense": { "replica_id": "a1", "seq": 4 },
+          "revision": {
+            "amount": 1000,
+            "currency": "EUR",
+            "payer": { "replica_id": "c3", "seq": 1 },
+            "split": {
+              "type": "equal",
+              "travellers": [
+                { "replica_id": "c3", "seq": 1 },
+                { "replica_id": "d4", "seq": 2 }
+              ]
+            }
+          }
+        }
+      }
+    },
+    {
+      "description": "deleting no expense",
+      "replace": { "change": { "type": "delete_expense", "expense": null } }
+    },
+    {
+      "description": "restoring an expense that is the same operation",
+      "replace": {
+        "change": { "type": "restore_expense", "expense": { "replica_id": "a1", "seq": 3 } }
+      }
     }
   ]
 }

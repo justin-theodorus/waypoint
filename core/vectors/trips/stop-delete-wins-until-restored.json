@@ -76,7 +76,11 @@
         "start_date": null,
         "destination": null,
         "days": [{ "id": { "replica_id": "a", "seq": 1 }, "date": null, "stops": [] }],
-        "ideas": []
+        "ideas": [],
+        "travellers": [],
+        "removed_travellers": [],
+        "expenses": [],
+        "balances": []
       },
       "version_vector": { "a": 3, "b": 4 }
     },
@@ -112,7 +116,11 @@
             ]
           }
         ],
-        "ideas": []
+        "ideas": [],
+        "travellers": [],
+        "removed_travellers": [],
+        "expenses": [],
+        "balances": []
       },
       "version_vector": { "a": 4, "b": 4 }
     },
@@ -148,7 +156,11 @@
             ]
           }
         ],
-        "ideas": []
+        "ideas": [],
+        "travellers": [],
+        "removed_travellers": [],
+        "expenses": [],
+        "balances": []
       },
       "version_vector": { "a": 4, "b": 4, "c": 1 }
     },
@@ -167,7 +179,11 @@
         "start_date": null,
         "destination": null,
         "days": [{ "id": { "replica_id": "a", "seq": 1 }, "date": null, "stops": [] }],
-        "ideas": []
+        "ideas": [],
+        "travellers": [],
+        "removed_travellers": [],
+        "expenses": [],
+        "balances": []
       },
       "version_vector": { "a": 4, "b": 4, "c": 2 }
     }

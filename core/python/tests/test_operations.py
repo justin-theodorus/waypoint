@@ -90,6 +90,12 @@ CHANGES: list[tuple[Change, str]] = [
 
 STOP_JSON = {"replica_id": "c3", "seq": 1}
 SET_LOCATION = {"type": "set_stop_location", "stop": STOP_JSON, "location": None}
+REVISION = {
+    "amount": 1000,
+    "currency": "EUR",
+    "payer": STOP_JSON,
+    "split": {"type": "equal", "travellers": [STOP_JSON]},
+}
 
 
 def valid_json() -> dict[str, Any]:
@@ -133,6 +139,7 @@ def test_refuses_a_missing_key(missing: str) -> None:
         {"id": {"replica_id": "a1", "seq": 1.0}},
         {"timestamp": {"wall_ms": 0, "counter": 1e3}},
         {"change": {**SET_LOCATION, "location": {"latitude_e6": 0.0, "longitude_e6": 0}}},
+        {"change": {"type": "add_expense", "revision": {**REVISION, "amount": 1000.0}}},
     ],
 )
 def test_refuses_an_integer_written_as_a_float(replacement: dict[str, object]) -> None:

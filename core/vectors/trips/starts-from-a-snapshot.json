@@ -135,7 +135,11 @@
             ]
           }
         ],
-        "ideas": []
+        "ideas": [],
+        "travellers": [],
+        "removed_travellers": [],
+        "expenses": [],
+        "balances": []
       },
       "version_vector": { "a": 15, "b": 2 },
       "snapshot": {
@@ -346,7 +350,11 @@
             "yes_votes": [],
             "no_votes": []
           }
-        ]
+        ],
+        "travellers": [],
+        "removed_travellers": [],
+        "expenses": [],
+        "balances": []
       },
       "version_vector": { "a": 15, "b": 7 },
       "snapshot": {

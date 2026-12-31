@@ -2,7 +2,17 @@ import { describe, expect, it } from 'vitest'
 import { InvalidOperationError, type Operation, Replica, type Trip } from '../src/index.ts'
 import { ALICE, BOB, exchange } from './exchange.ts'
 
-const EMPTY: Trip = { name: null, startDate: null, destination: null, days: [], ideas: [] }
+const EMPTY: Trip = {
+  name: null,
+  startDate: null,
+  destination: null,
+  days: [],
+  ideas: [],
+  travellers: [],
+  removedTravellers: [],
+  expenses: [],
+  balances: [],
+}
 
 function makeReplicas() {
   return { a: new Replica('a', ALICE), b: new Replica('b', BOB) }

@@ -161,7 +161,11 @@
             "yes_votes": [],
             "no_votes": []
           }
-        ]
+        ],
+        "travellers": [],
+        "removed_travellers": [],
+        "expenses": [],
+        "balances": []
       },
       "version_vector": { "a": 8 }
     },
@@ -263,7 +267,11 @@
             "yes_votes": [],
             "no_votes": []
           }
-        ]
+        ],
+        "travellers": [],
+        "removed_travellers": [],
+        "expenses": [],
+        "balances": []
       },
       "version_vector": { "a": 10, "b": 2 }
     },
@@ -346,7 +354,11 @@
             "yes_votes": [],
             "no_votes": []
           }
-        ]
+        ],
+        "travellers": [],
+        "removed_travellers": [],
+        "expenses": [],
+        "balances": []
       },
       "version_vector": { "a": 11, "b": 2 }
     },
@@ -452,7 +464,11 @@
             "yes_votes": [],
             "no_votes": []
           }
-        ]
+        ],
+        "travellers": [],
+        "removed_travellers": [],
+        "expenses": [],
+        "balances": []
       },
       "version_vector": { "a": 13, "b": 2 }
     }

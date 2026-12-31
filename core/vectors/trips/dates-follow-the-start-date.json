@@ -40,7 +40,11 @@
           { "id": { "replica_id": "a", "seq": 2 }, "date": null, "stops": [] },
           { "id": { "replica_id": "a", "seq": 3 }, "date": null, "stops": [] }
         ],
-        "ideas": []
+        "ideas": [],
+        "travellers": [],
+        "removed_travellers": [],
+        "expenses": [],
+        "balances": []
       },
       "version_vector": { "a": 3 }
     },
@@ -63,7 +67,11 @@
           { "id": { "replica_id": "a", "seq": 2 }, "date": "2028-02-29", "stops": [] },
           { "id": { "replica_id": "a", "seq": 3 }, "date": "2028-03-01", "stops": [] }
         ],
-        "ideas": []
+        "ideas": [],
+        "travellers": [],
+        "removed_travellers": [],
+        "expenses": [],
+        "balances": []
       },
       "version_vector": { "a": 4 }
     },
@@ -86,7 +94,11 @@
           { "id": { "replica_id": "a", "seq": 2 }, "date": "2100-03-01", "stops": [] },
           { "id": { "replica_id": "a", "seq": 3 }, "date": "2100-03-02", "stops": [] }
         ],
-        "ideas": []
+        "ideas": [],
+        "travellers": [],
+        "removed_travellers": [],
+        "expenses": [],
+        "balances": []
       },
       "version_vector": { "a": 5 }
     },
@@ -109,7 +121,11 @@
           { "id": { "replica_id": "a", "seq": 2 }, "date": "2027-01-01", "stops": [] },
           { "id": { "replica_id": "a", "seq": 3 }, "date": "2027-01-02", "stops": [] }
         ],
-        "ideas": []
+        "ideas": [],
+        "travellers": [],
+        "removed_travellers": [],
+        "expenses": [],
+        "balances": []
       },
       "version_vector": { "a": 6 }
     },
@@ -132,7 +148,11 @@
           { "id": { "replica_id": "a", "seq": 2 }, "date": "0002-01-01", "stops": [] },
           { "id": { "replica_id": "a", "seq": 3 }, "date": "0002-01-02", "stops": [] }
         ],
-        "ideas": []
+        "ideas": [],
+        "travellers": [],
+        "removed_travellers": [],
+        "expenses": [],
+        "balances": []
       },
       "version_vector": { "a": 7 }
     },
@@ -155,7 +175,11 @@
           { "id": { "replica_id": "a", "seq": 2 }, "date": "9999-12-31", "stops": [] },
           { "id": { "replica_id": "a", "seq": 3 }, "date": null, "stops": [] }
         ],
-        "ideas": []
+        "ideas": [],
+        "travellers": [],
+        "removed_travellers": [],
+        "expenses": [],
+        "balances": []
       },
       "version_vector": { "a": 8 }
     }

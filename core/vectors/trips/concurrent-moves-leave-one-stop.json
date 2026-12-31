@@ -134,7 +134,11 @@
             "yes_votes": [],
             "no_votes": []
           }
-        ]
+        ],
+        "travellers": [],
+        "removed_travellers": [],
+        "expenses": [],
+        "balances": []
       },
       "version_vector": { "a": 6, "b": 2 }
     },
@@ -201,7 +205,11 @@
             ]
           }
         ],
-        "ideas": []
+        "ideas": [],
+        "travellers": [],
+        "removed_travellers": [],
+        "expenses": [],
+        "balances": []
       },
       "version_vector": { "a": 7, "b": 2 }
     },
@@ -275,7 +283,11 @@
           },
           { "id": { "replica_id": "a", "seq": 2 }, "date": null, "stops": [] }
         ],
-        "ideas": []
+        "ideas": [],
+        "travellers": [],
+        "removed_travellers": [],
+        "expenses": [],
+        "balances": []
       },
       "version_vector": { "a": 8, "b": 3 }
     }

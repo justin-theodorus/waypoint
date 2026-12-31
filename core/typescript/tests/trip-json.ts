@@ -1,4 +1,12 @@
-import type { OperationId, Stop, Trip } from '../src/index.ts'
+import {
+  isRepayment,
+  type OperationId,
+  type Revision,
+  type Split,
+  type Stop,
+  type Traveller,
+  type Trip,
+} from '../src/index.ts'
 
 /** What a trip shows, as core/vectors writes it. */
 export function tripToJson(trip: Trip) {
@@ -12,6 +20,18 @@ export function tripToJson(trip: Trip) {
       stops: day.stops.map(stopToJson),
     })),
     ideas: trip.ideas.map(stopToJson),
+    travellers: trip.travellers.map(travellerToJson),
+    removed_travellers: trip.removedTravellers.map(travellerToJson),
+    expenses: trip.expenses.map(({ id, revision }) => ({
+      id: idToJson(id),
+      revision: revisionToJson(revision),
+      is_repayment: isRepayment(revision),
+    })),
+    balances: trip.balances.map(({ currency, traveller, amount }) => ({
+      currency,
+      traveller: idToJson(traveller),
+      amount,
+    })),
   }
 }
 
@@ -29,6 +49,25 @@ function stopToJson(stop: Stop) {
     yes_votes: stop.yesVotes,
     no_votes: stop.noVotes,
   }
+}
+
+function travellerToJson({ id, name, member }: Traveller) {
+  return { id: idToJson(id), name, member }
+}
+
+function revisionToJson({ amount, currency, payer, split }: Revision) {
+  return { amount, currency, payer: idToJson(payer), split: splitToJson(split) }
+}
+
+function splitToJson(split: Split) {
+  if (split.type === 'equal') {
+    return { type: split.type, travellers: split.travellers.map(idToJson) }
+  }
+  const shares = split.shares.map(({ traveller, amount }) => ({
+    traveller: idToJson(traveller),
+    amount,
+  }))
+  return { type: split.type, shares }
 }
 
 function idToJson(id: OperationId) {

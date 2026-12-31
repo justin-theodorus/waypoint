@@ -34,7 +34,17 @@
           }
         }
       ],
-      "trip": { "name": null, "start_date": null, "destination": null, "days": [], "ideas": [] },
+      "trip": {
+        "name": null,
+        "start_date": null,
+        "destination": null,
+        "days": [],
+        "ideas": [],
+        "travellers": [],
+        "removed_travellers": [],
+        "expenses": [],
+        "balances": []
+      },
       "version_vector": {}
     },
     {
@@ -69,7 +79,11 @@
             ]
           }
         ],
-        "ideas": []
+        "ideas": [],
+        "travellers": [],
+        "removed_travellers": [],
+        "expenses": [],
+        "balances": []
       },
       "version_vector": { "a": 2, "b": 1, "c": 1 }
     }

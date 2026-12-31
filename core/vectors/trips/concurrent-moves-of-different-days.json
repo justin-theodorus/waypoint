@@ -62,7 +62,11 @@
           { "id": { "replica_id": "a", "seq": 1 }, "date": null, "stops": [] },
           { "id": { "replica_id": "a", "seq": 3 }, "date": null, "stops": [] }
         ],
-        "ideas": []
+        "ideas": [],
+        "travellers": [],
+        "removed_travellers": [],
+        "expenses": [],
+        "balances": []
       },
       "version_vector": { "a": 4, "b": 1 }
     }

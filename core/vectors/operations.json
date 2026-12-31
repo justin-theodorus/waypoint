@@ -144,6 +144,50 @@
     {
       "description": "a restored stop",
       "text": "{\"format_version\":1,\"id\":{\"replica_id\":\"a1\",\"seq\":3},\"timestamp\":{\"wall_ms\":1767225600000,\"counter\":2},\"author\":\"c0ffee\",\"change\":{\"type\":\"restore_stop\",\"stop\":{\"replica_id\":\"c3\",\"seq\":1}}}"
+    },
+    {
+      "description": "an added traveller",
+      "text": "{\"format_version\":1,\"id\":{\"replica_id\":\"a1\",\"seq\":3},\"timestamp\":{\"wall_ms\":1767225600000,\"counter\":2},\"author\":\"c0ffee\",\"change\":{\"type\":\"add_traveller\",\"name\":\"Zoë\"}}"
+    },
+    {
+      "description": "a traveller name",
+      "text": "{\"format_version\":1,\"id\":{\"replica_id\":\"a1\",\"seq\":3},\"timestamp\":{\"wall_ms\":1767225600000,\"counter\":2},\"author\":\"c0ffee\",\"change\":{\"type\":\"set_traveller_name\",\"traveller\":{\"replica_id\":\"c3\",\"seq\":1},\"name\":\"Ada\"}}"
+    },
+    {
+      "description": "a link to a member",
+      "text": "{\"format_version\":1,\"id\":{\"replica_id\":\"a1\",\"seq\":3},\"timestamp\":{\"wall_ms\":1767225600000,\"counter\":2},\"author\":\"c0ffee\",\"change\":{\"type\":\"set_traveller_member\",\"traveller\":{\"replica_id\":\"c3\",\"seq\":1},\"member\":\"c0ffee\"}}"
+    },
+    {
+      "description": "no link to a member",
+      "text": "{\"format_version\":1,\"id\":{\"replica_id\":\"a1\",\"seq\":3},\"timestamp\":{\"wall_ms\":1767225600000,\"counter\":2},\"author\":\"c0ffee\",\"change\":{\"type\":\"set_traveller_member\",\"traveller\":{\"replica_id\":\"c3\",\"seq\":1},\"member\":null}}"
+    },
+    {
+      "description": "a deleted traveller",
+      "text": "{\"format_version\":1,\"id\":{\"replica_id\":\"a1\",\"seq\":3},\"timestamp\":{\"wall_ms\":1767225600000,\"counter\":2},\"author\":\"c0ffee\",\"change\":{\"type\":\"delete_traveller\",\"traveller\":{\"replica_id\":\"c3\",\"seq\":1}}}"
+    },
+    {
+      "description": "a restored traveller",
+      "text": "{\"format_version\":1,\"id\":{\"replica_id\":\"a1\",\"seq\":3},\"timestamp\":{\"wall_ms\":1767225600000,\"counter\":2},\"author\":\"c0ffee\",\"change\":{\"type\":\"restore_traveller\",\"traveller\":{\"replica_id\":\"c3\",\"seq\":1}}}"
+    },
+    {
+      "description": "an expense split equally",
+      "text": "{\"format_version\":1,\"id\":{\"replica_id\":\"a1\",\"seq\":3},\"timestamp\":{\"wall_ms\":1767225600000,\"counter\":2},\"author\":\"c0ffee\",\"change\":{\"type\":\"add_expense\",\"revision\":{\"amount\":12050,\"currency\":\"EUR\",\"payer\":{\"replica_id\":\"c3\",\"seq\":1},\"split\":{\"type\":\"equal\",\"travellers\":[{\"replica_id\":\"d4\",\"seq\":2},{\"replica_id\":\"c3\",\"seq\":1}]}}}}"
+    },
+    {
+      "description": "an expense of the largest amount",
+      "text": "{\"format_version\":1,\"id\":{\"replica_id\":\"a1\",\"seq\":3},\"timestamp\":{\"wall_ms\":1767225600000,\"counter\":2},\"author\":\"c0ffee\",\"change\":{\"type\":\"add_expense\",\"revision\":{\"amount\":1000000000000,\"currency\":\"VND\",\"payer\":{\"replica_id\":\"c3\",\"seq\":1},\"split\":{\"type\":\"equal\",\"travellers\":[{\"replica_id\":\"d4\",\"seq\":2}]}}}}"
+    },
+    {
+      "description": "a correction with exact shares",
+      "text": "{\"format_version\":1,\"id\":{\"replica_id\":\"a1\",\"seq\":3},\"timestamp\":{\"wall_ms\":1767225600000,\"counter\":2},\"author\":\"c0ffee\",\"change\":{\"type\":\"correct_expense\",\"expense\":{\"replica_id\":\"e5\",\"seq\":7},\"revision\":{\"amount\":3,\"currency\":\"JPY\",\"payer\":{\"replica_id\":\"c3\",\"seq\":1},\"split\":{\"type\":\"exact\",\"shares\":[{\"traveller\":{\"replica_id\":\"d4\",\"seq\":2},\"amount\":1},{\"traveller\":{\"replica_id\":\"c3\",\"seq\":1},\"amount\":2}]}}}}"
+    },
+    {
+      "description": "a deleted expense",
+      "text": "{\"format_version\":1,\"id\":{\"replica_id\":\"a1\",\"seq\":3},\"timestamp\":{\"wall_ms\":1767225600000,\"counter\":2},\"author\":\"c0ffee\",\"change\":{\"type\":\"delete_expense\",\"expense\":{\"replica_id\":\"e5\",\"seq\":7}}}"
+    },
+    {
+      "description": "a restored expense",
+      "text": "{\"format_version\":1,\"id\":{\"replica_id\":\"a1\",\"seq\":3},\"timestamp\":{\"wall_ms\":1767225600000,\"counter\":2},\"author\":\"c0ffee\",\"change\":{\"type\":\"restore_expense\",\"expense\":{\"replica_id\":\"e5\",\"seq\":7}}}"
     }
   ]
 }

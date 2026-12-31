@@ -59,7 +59,11 @@
             "yes_votes": ["a11ce0", "b0b000"],
             "no_votes": ["ca201"]
           }
-        ]
+        ],
+        "travellers": [],
+        "removed_travellers": [],
+        "expenses": [],
+        "balances": []
       },
       "version_vector": { "a": 3, "b": 1, "d": 1 }
     },
@@ -89,7 +93,11 @@
             "yes_votes": ["a11ce0", "b0b000"],
             "no_votes": ["ca201"]
           }
-        ]
+        ],
+        "travellers": [],
+        "removed_travellers": [],
+        "expenses": [],
+        "balances": []
       },
       "version_vector": { "a": 3, "b": 1, "c": 1, "d": 1 }
     },
@@ -119,7 +127,11 @@
             "yes_votes": ["b0b000"],
             "no_votes": ["a11ce0", "ca201"]
           }
-        ]
+        ],
+        "travellers": [],
+        "removed_travellers": [],
+        "expenses": [],
+        "balances": []
       },
       "version_vector": { "a": 3, "b": 1, "c": 2, "d": 1 }
     },
@@ -167,7 +179,11 @@
             ]
           }
         ],
-        "ideas": []
+        "ideas": [],
+        "travellers": [],
+        "removed_travellers": [],
+        "expenses": [],
+        "balances": []
       },
       "version_vector": { "a": 4, "b": 1, "c": 2, "d": 2 }
     },
@@ -210,7 +226,11 @@
             ]
           }
         ],
-        "ideas": []
+        "ideas": [],
+        "travellers": [],
+        "removed_travellers": [],
+        "expenses": [],
+        "balances": []
       },
       "version_vector": { "a": 5, "b": 1, "c": 3, "d": 2 }
     }

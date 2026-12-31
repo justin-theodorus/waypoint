@@ -9,6 +9,8 @@ from waypoint_core.ids import is_hex_id
 FORMAT_VERSION = 1
 # The largest integer that JavaScript holds exactly.
 MAX_INTEGER = 2**53 - 1
+# In minor units. JavaScript can then add up 9,000 of the largest expenses exactly.
+MAX_AMOUNT = 10**12
 
 type TripField = Literal["name", "start_date", "destination"]
 type StopField = Literal["name", "time", "notes", "link"]
@@ -19,6 +21,7 @@ _STOP_FIELDS: tuple[StopField, ...] = get_args(StopField.__value__)
 _SIDES: tuple[Side, ...] = get_args(Side.__value__)
 # Postgres cannot store NUL in text, and half of a surrogate pair cannot be written as UTF-8.
 _UNSTORABLE = re.compile(r"[\0\ud800-\udfff]")
+_CURRENCY = re.compile(r"[A-Z]{3}")
 _TIME = re.compile(r"([01][0-9]|2[0-3]):[0-5][0-9]")
 # People click links, so nothing that a browser would run.
 _LINK_STARTS = ("http://", "https://")
@@ -264,6 +267,183 @@ class RestoreStop:
         return (self.stop,)
 
 
+@dataclass(frozen=True, slots=True)
+class AddTraveller:
+    """Add a traveller, who takes the ID of this operation."""
+
+    name: str
+
+    def __post_init__(self) -> None:
+        _require_text("name", self.name)
+
+    @property
+    def references(self) -> tuple[OperationId, ...]:
+        return ()
+
+
+@dataclass(frozen=True, slots=True)
+class SetTravellerName:
+    traveller: OperationId
+    name: str
+
+    def __post_init__(self) -> None:
+        _require_text("name", self.name)
+
+    @property
+    def references(self) -> tuple[OperationId, ...]:
+        return (self.traveller,)
+
+
+@dataclass(frozen=True, slots=True)
+class SetTravellerMember:
+    """Link a traveller to a member, by the ID of that user, or to nobody with None."""
+
+    traveller: OperationId
+    member: str | None
+
+    def __post_init__(self) -> None:
+        if self.member is not None:
+            _require_hex_id("member", self.member)
+
+    @property
+    def references(self) -> tuple[OperationId, ...]:
+        return (self.traveller,)
+
+
+@dataclass(frozen=True, slots=True)
+class DeleteTraveller:
+    """Take a traveller off the trip until restored (ADR 0003). Their expenses stay."""
+
+    traveller: OperationId
+
+    @property
+    def references(self) -> tuple[OperationId, ...]:
+        return (self.traveller,)
+
+
+@dataclass(frozen=True, slots=True)
+class RestoreTraveller:
+    """Bring a deleted traveller back, with every change made to them meanwhile."""
+
+    traveller: OperationId
+
+    @property
+    def references(self) -> tuple[OperationId, ...]:
+        return (self.traveller,)
+
+
+@dataclass(frozen=True, slots=True)
+class EqualSplit:
+    """Split an amount equally. Whoever has the lowest IDs carries the leftover units (ADR 0011)."""
+
+    travellers: tuple[OperationId, ...]
+
+    def __post_init__(self) -> None:
+        _require_different_travellers(self.travellers)
+
+
+@dataclass(frozen=True, slots=True)
+class Share:
+    """What one traveller carries of an expense, in minor units."""
+
+    traveller: OperationId
+    amount: int
+
+    def __post_init__(self) -> None:
+        _require_integer("amount", self.amount, minimum=1, maximum=MAX_AMOUNT)
+
+
+@dataclass(frozen=True, slots=True)
+class ExactSplit:
+    """Split an amount into shares, which must add up to it."""
+
+    shares: tuple[Share, ...]
+
+    def __post_init__(self) -> None:
+        _require_different_travellers(self.travellers)
+
+    @property
+    def travellers(self) -> tuple[OperationId, ...]:
+        return tuple(share.traveller for share in self.shares)
+
+
+type Split = EqualSplit | ExactSplit
+
+
+@dataclass(frozen=True, slots=True)
+class Revision:
+    """A complete statement of an expense, in whole minor units of a currency such as EUR."""
+
+    amount: int
+    currency: str
+    payer: OperationId
+    split: Split
+
+    def __post_init__(self) -> None:
+        _require_integer("amount", self.amount, minimum=1, maximum=MAX_AMOUNT)
+        if not isinstance(self.currency, str) or not _CURRENCY.fullmatch(self.currency):
+            raise InvalidOperationError("currency must be three capital letters")
+        if isinstance(self.split, ExactSplit) and self.amount != sum(
+            share.amount for share in self.split.shares
+        ):
+            raise InvalidOperationError("shares must add up to the amount")
+
+    @property
+    def travellers(self) -> tuple[OperationId, ...]:
+        """Everyone who is part of the expense. The payer can be there twice."""
+        return (self.payer, *self.split.travellers)
+
+    @property
+    def is_repayment(self) -> bool:
+        """Whether one traveller paid entirely for another."""
+        return len(self.split.travellers) == 1 and self.split.travellers[0] != self.payer
+
+
+@dataclass(frozen=True, slots=True)
+class AddExpense:
+    """Add an expense, which takes the ID of this operation."""
+
+    revision: Revision
+
+    @property
+    def references(self) -> tuple[OperationId, ...]:
+        return self.revision.travellers
+
+
+@dataclass(frozen=True, slots=True)
+class CorrectExpense:
+    """Add a revision to an expense. Only the latest one counts."""
+
+    expense: OperationId
+    revision: Revision
+
+    @property
+    def references(self) -> tuple[OperationId, ...]:
+        return (self.expense, *self.revision.travellers)
+
+
+@dataclass(frozen=True, slots=True)
+class DeleteExpense:
+    """Take an expense off the trip and out of the balances until it is restored (ADR 0003)."""
+
+    expense: OperationId
+
+    @property
+    def references(self) -> tuple[OperationId, ...]:
+        return (self.expense,)
+
+
+@dataclass(frozen=True, slots=True)
+class RestoreExpense:
+    """Bring a deleted expense back, with the latest revision added to it."""
+
+    expense: OperationId
+
+    @property
+    def references(self) -> tuple[OperationId, ...]:
+        return (self.expense,)
+
+
 type Change = (
     SetTripField
     | AddDay
@@ -277,6 +457,15 @@ type Change = (
     | SetVote
     | DeleteStop
     | RestoreStop
+    | AddTraveller
+    | SetTravellerName
+    | SetTravellerMember
+    | DeleteTraveller
+    | RestoreTraveller
+    | AddExpense
+    | CorrectExpense
+    | DeleteExpense
+    | RestoreExpense
 )
 
 
@@ -292,7 +481,7 @@ class Operation:
 
     def __post_init__(self) -> None:
         _require_hex_id("author", self.author)
-        _require_known_format(self.format_version)
+        require_known_format(self.format_version)
         # Such an operation would be held forever, along with everything after it.
         if any(
             reference.replica_id == self.id.replica_id and reference.seq >= self.id.seq
@@ -330,210 +519,6 @@ class Snapshot:
             later.discard(operation.id)
 
 
-def operation_to_json(operation: Operation) -> dict[str, object]:
-    """The operation as a JSON object, with its keys always in the same order (ADR 0009)."""
-    return {
-        "format_version": operation.format_version,
-        "id": _id_to_json(operation.id),
-        "timestamp": _timestamp_to_json(operation.timestamp),
-        "author": operation.author,
-        "change": _change_to_json(operation.change),
-    }
-
-
-def operation_from_json(value: object) -> Operation:
-    """Read a parsed JSON value, raising InvalidOperationError unless it is a valid operation."""
-    operation = _read_versioned_object(
-        "operation", value, ("format_version", "id", "timestamp", "author", "change")
-    )
-    return Operation(
-        id=_read_id("id", operation["id"]),
-        timestamp=_read_timestamp("timestamp", operation["timestamp"]),
-        author=operation["author"],
-        change=_read_change(operation["change"]),
-        format_version=operation["format_version"],
-    )
-
-
-def snapshot_to_json(snapshot: Snapshot) -> dict[str, object]:
-    """The snapshot as a JSON object."""
-    return {
-        "format_version": FORMAT_VERSION,
-        "version_vector": dict(sorted(snapshot.version_vector.items())),
-        "latest_timestamp": _timestamp_to_json(snapshot.latest_timestamp),
-        "operations": [operation_to_json(operation) for operation in snapshot.operations],
-    }
-
-
-def snapshot_from_json(value: object) -> Snapshot:
-    """Read a parsed JSON value, raising InvalidOperationError unless it is a valid snapshot."""
-    snapshot = _read_versioned_object(
-        "snapshot", value, ("format_version", "version_vector", "latest_timestamp", "operations")
-    )
-    version_vector, operations = snapshot["version_vector"], snapshot["operations"]
-    if not isinstance(version_vector, dict) or not isinstance(operations, list):
-        raise InvalidOperationError("a snapshot needs a version vector and a list of operations")
-    return Snapshot(
-        version_vector=version_vector,
-        latest_timestamp=_read_timestamp("latest_timestamp", snapshot["latest_timestamp"]),
-        operations=tuple(map(operation_from_json, operations)),
-    )
-
-
-def _change_to_json(change: Change) -> dict[str, object]:
-    match change:
-        case SetTripField(field, value):
-            return {"type": "set_trip_field", "field": field, "value": value}
-        case AddDay(place):
-            return {"type": "add_day", "place": _place_to_json(place)}
-        case MoveDay(day, place):
-            return {"type": "move_day", "day": _id_to_json(day), "place": _place_to_json(place)}
-        case DeleteDay(day):
-            return {"type": "delete_day", "day": _id_to_json(day)}
-        case RestoreDay(day):
-            return {"type": "restore_day", "day": _id_to_json(day)}
-        case AddStop(target_day, place):
-            return {
-                "type": "add_stop",
-                "day": _optional_id_to_json(target_day),
-                "place": _place_to_json(place),
-            }
-        case MoveStop(stop, target_day, place):
-            return {
-                "type": "move_stop",
-                "stop": _id_to_json(stop),
-                "day": _optional_id_to_json(target_day),
-                "place": _place_to_json(place),
-            }
-        case SetStopField(stop, stop_field, text):
-            return {
-                "type": "set_stop_field",
-                "stop": _id_to_json(stop),
-                "field": stop_field,
-                "value": text,
-            }
-        case SetStopLocation(stop, location):
-            return {
-                "type": "set_stop_location",
-                "stop": _id_to_json(stop),
-                "location": None if location is None else _location_to_json(location),
-            }
-        case SetVote(stop, vote):
-            return {"type": "set_vote", "stop": _id_to_json(stop), "value": vote}
-        case DeleteStop(stop):
-            return {"type": "delete_stop", "stop": _id_to_json(stop)}
-        case RestoreStop(stop):
-            return {"type": "restore_stop", "stop": _id_to_json(stop)}
-
-
-def _optional_id_to_json(operation_id: OperationId | None) -> dict[str, object] | None:
-    return None if operation_id is None else _id_to_json(operation_id)
-
-
-def _id_to_json(operation_id: OperationId) -> dict[str, object]:
-    return {"replica_id": operation_id.replica_id, "seq": operation_id.seq}
-
-
-def _timestamp_to_json(timestamp: Timestamp) -> dict[str, object]:
-    return {"wall_ms": timestamp.wall_ms, "counter": timestamp.counter}
-
-
-def _place_to_json(place: Place) -> dict[str, object]:
-    return {"parent": _optional_id_to_json(place.parent), "side": place.side}
-
-
-def _location_to_json(location: Location) -> dict[str, object]:
-    return {"latitude_e6": location.latitude_e6, "longitude_e6": location.longitude_e6}
-
-
-def _read_change(value: object) -> Change:
-    match value.get("type") if isinstance(value, dict) else None:
-        case "set_trip_field":
-            change = _read_object("change", value, ("type", "field", "value"))
-            return SetTripField(change["field"], change["value"])
-        case "add_day":
-            change = _read_object("change", value, ("type", "place"))
-            return AddDay(_read_place(change["place"]))
-        case "move_day":
-            change = _read_object("change", value, ("type", "day", "place"))
-            return MoveDay(_read_id("day", change["day"]), _read_place(change["place"]))
-        case "delete_day":
-            change = _read_object("change", value, ("type", "day"))
-            return DeleteDay(_read_id("day", change["day"]))
-        case "restore_day":
-            change = _read_object("change", value, ("type", "day"))
-            return RestoreDay(_read_id("day", change["day"]))
-        case "add_stop":
-            change = _read_object("change", value, ("type", "day", "place"))
-            return AddStop(_read_optional_id("day", change["day"]), _read_place(change["place"]))
-        case "move_stop":
-            change = _read_object("change", value, ("type", "stop", "day", "place"))
-            return MoveStop(
-                _read_id("stop", change["stop"]),
-                _read_optional_id("day", change["day"]),
-                _read_place(change["place"]),
-            )
-        case "set_stop_field":
-            change = _read_object("change", value, ("type", "stop", "field", "value"))
-            return SetStopField(_read_id("stop", change["stop"]), change["field"], change["value"])
-        case "set_stop_location":
-            change = _read_object("change", value, ("type", "stop", "location"))
-            return SetStopLocation(
-                _read_id("stop", change["stop"]), _read_location(change["location"])
-            )
-        case "set_vote":
-            change = _read_object("change", value, ("type", "stop", "value"))
-            return SetVote(_read_id("stop", change["stop"]), change["value"])
-        case "delete_stop":
-            change = _read_object("change", value, ("type", "stop"))
-            return DeleteStop(_read_id("stop", change["stop"]))
-        case "restore_stop":
-            change = _read_object("change", value, ("type", "stop"))
-            return RestoreStop(_read_id("stop", change["stop"]))
-        case _:
-            raise InvalidOperationError("unknown change type")
-
-
-def _read_id(name: str, value: object) -> OperationId:
-    operation_id = _read_object(name, value, ("replica_id", "seq"))
-    return OperationId(operation_id["replica_id"], operation_id["seq"])
-
-
-def _read_optional_id(name: str, value: object) -> OperationId | None:
-    return None if value is None else _read_id(name, value)
-
-
-def _read_timestamp(name: str, value: object) -> Timestamp:
-    timestamp = _read_object(name, value, ("wall_ms", "counter"))
-    return Timestamp(timestamp["wall_ms"], timestamp["counter"])
-
-
-def _read_place(value: object) -> Place:
-    place = _read_object("place", value, ("parent", "side"))
-    return Place(_read_optional_id("parent", place["parent"]), place["side"])
-
-
-def _read_location(value: object) -> Location | None:
-    if value is None:
-        return None
-    location = _read_object("location", value, ("latitude_e6", "longitude_e6"))
-    return Location(location["latitude_e6"], location["longitude_e6"])
-
-
-# The values are Any because the dataclasses check them.
-def _read_object(name: str, value: object, keys: tuple[str, ...]) -> dict[str, Any]:
-    if not isinstance(value, dict) or value.keys() != set(keys):
-        raise InvalidOperationError(f"{name} must be an object with the keys {', '.join(keys)}")
-    return value
-
-
-def _read_versioned_object(name: str, value: object, keys: tuple[str, ...]) -> dict[str, Any]:
-    # First, because a newer format may have a different shape.
-    if isinstance(value, dict):
-        _require_known_format(value.get("format_version"))
-    return _read_object(name, value, keys)
-
-
 def _require_hex_id(name: str, value: object) -> None:
     if not isinstance(value, str) or not is_hex_id(value):
         raise InvalidOperationError(f"{name} must be lowercase hexadecimal")
@@ -550,7 +535,12 @@ def _require_text(name: str, value: object) -> None:
         raise InvalidOperationError(f"{name} must be text without NUL or lone surrogates")
 
 
-def _require_known_format(version: Any) -> None:
+def _require_different_travellers(travellers: tuple[OperationId, ...]) -> None:
+    if not travellers or len(set(travellers)) < len(travellers):
+        raise InvalidOperationError("a split needs at least one traveller, and each only once")
+
+
+def require_known_format(version: Any) -> None:
     _require_integer("format_version", version, minimum=1)
     if version > FORMAT_VERSION:
         raise InvalidOperationError("format_version is too new")
