@@ -44,7 +44,8 @@ start "TypeScript lint" pnpm run lint
 start "TypeScript format" pnpm run format:check
 start "TypeScript typecheck" pnpm run typecheck
 start "TypeScript tests" pnpm run test
-start "Board build" pnpm run build
+# Builds the board first.
+start "Browser tests" scripts/with-services.sh pnpm run test:browser
 
 failed=0
 for i in "${!names[@]}"; do

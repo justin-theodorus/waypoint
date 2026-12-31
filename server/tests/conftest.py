@@ -1,18 +1,50 @@
+import contextlib
 import os
+import re
 import signal
 import socket
 import subprocess
 import sys
 import time
 from collections.abc import Callable, Iterator
+from dataclasses import dataclass
+from itertools import count
+from pathlib import Path
+from typing import IO
 
 import httpx
 import pytest
 
 STARTUP_TIMEOUT_SECONDS = 20
 SHUTDOWN_TIMEOUT_SECONDS = 10
+LOG_TIMEOUT_SECONDS = 5
 
-type StartServer = Callable[..., str]
+_client_numbers = count(1)
+
+
+@dataclass(frozen=True)
+class Server:
+    url: str
+    log: Path
+
+    def client(self) -> httpx.Client:
+        """A new browser, at an address of its own so that tests do not share rate limits."""
+        number = next(_client_numbers)
+        address = f"10.0.{number // 256}.{number % 256}"
+        return httpx.Client(base_url=self.url, headers={"X-Forwarded-For": address})
+
+    def logged_code(self, email: str) -> str:
+        """The newest sign-in code in the log for this email."""
+        deadline = time.monotonic() + LOG_TIMEOUT_SECONDS
+        pattern = re.compile(rf"Sign-in code for {re.escape(email)}: (\d+)")
+        while time.monotonic() < deadline:
+            if codes := pattern.findall(self.log.read_text()):
+                return str(codes[-1])
+            time.sleep(0.05)
+        pytest.fail(f"no sign-in code for {email} in the log")
+
+
+type StartServer = Callable[..., Server]
 
 
 def pytest_configure() -> None:
@@ -39,45 +71,105 @@ def redis_url() -> str:
     return _service_url("WAYPOINT_REDIS_URL")
 
 
+@pytest.fixture(scope="session")
+def server_env(postgres_url: str, redis_url: str) -> dict[str, str]:
+    return {
+        **os.environ,
+        "WAYPOINT_DATABASE_URL": postgres_url,
+        "WAYPOINT_REDIS_URL": redis_url,
+        "WAYPOINT_LOCAL": "1",
+    }
+
+
+@pytest.fixture(scope="session")
+def migrated(server_env: dict[str, str]) -> None:
+    run_command(server_env, "migrate")
+
+
 @pytest.fixture
-def start_server(postgres_url: str, redis_url: str) -> Iterator[StartServer]:
-    """Start the real server in its own process and return its base URL."""
-    processes: list[subprocess.Popen[bytes]] = []
+def start_server(
+    server_env: dict[str, str], migrated: None, tmp_path: Path
+) -> Iterator[StartServer]:
+    """Start the real server in its own process, with extra environment variables."""
+    with contextlib.ExitStack() as running:
 
-    def start(**env: str) -> str:
-        # The server inherits a bound socket, so no other process can take its port.
-        with socket.socket() as listener:
-            listener.bind(("127.0.0.1", 0))
-            port: int = listener.getsockname()[1]
-            process = subprocess.Popen(
-                [
-                    *(sys.executable, "-m", "uvicorn", "--factory"),
-                    *("waypoint_server.app:create_app", "--fd", str(listener.fileno())),
-                ],
-                env={
-                    **os.environ,
-                    "WAYPOINT_DATABASE_URL": postgres_url,
-                    "WAYPOINT_REDIS_URL": redis_url,
-                    **env,
-                },
-                pass_fds=[listener.fileno()],
-            )
-        processes.append(process)
-        _wait_until_listening(process, port)
-        return f"http://127.0.0.1:{port}"
+        def start(**env: str) -> Server:
+            log = tmp_path / f"server-{time.monotonic_ns()}.log"
+            return running.enter_context(_run_server({**server_env, **env}, log))
 
-    yield start
-
-    for process in processes:
-        process.terminate()
-        process.wait(timeout=SHUTDOWN_TIMEOUT_SECONDS)
+        yield start
 
 
-def _wait_until_listening(process: subprocess.Popen[bytes], port: int) -> None:
+@pytest.fixture(scope="session")
+def server(
+    server_env: dict[str, str], migrated: None, tmp_path_factory: pytest.TempPathFactory
+) -> Iterator[Server]:
+    """One server with default settings, shared by the whole run."""
+    with _run_server(server_env, tmp_path_factory.mktemp("server") / "server.log") as running:
+        yield running
+
+
+def run_command(env: dict[str, str], *args: str) -> str:
+    """Run the waypoint-server command line and return what it printed."""
+    result = subprocess.run(
+        [sys.executable, "-m", "waypoint_server", *args],
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode == 0, result.stderr
+    return result.stdout
+
+
+def sign_in(server: Server, email: str) -> httpx.Client:
+    """A browser signed in the way a person does it, with the code from the log."""
+    client = server.client()
+    challenge = client.post("/api/sign-in/codes", json={"email": email}).json()["challenge"]
+    response = client.post(
+        "/api/sign-in", json={"challenge": challenge, "code": server.logged_code(email)}
+    )
+    assert response.status_code == 200, response.text
+    return client
+
+
+@contextlib.contextmanager
+def _run_server(env: dict[str, str], log: Path) -> Iterator[Server]:
+    with log.open("wb") as output:
+        process, port = _spawn(env, output)
+        try:
+            _wait_until_listening(process, port, log)
+            yield Server(url=f"http://127.0.0.1:{port}", log=log)
+        finally:
+            process.terminate()
+            process.wait(timeout=SHUTDOWN_TIMEOUT_SECONDS)
+            # pytest shows this when the test fails.
+            print(log.read_text())
+
+
+def _spawn(env: dict[str, str], output: IO[bytes]) -> tuple[subprocess.Popen[bytes], int]:
+    # The server inherits a bound socket, so no other process can take its port.
+    with socket.socket() as listener:
+        listener.bind(("127.0.0.1", 0))
+        port: int = listener.getsockname()[1]
+        process = subprocess.Popen(
+            [
+                *(sys.executable, "-m", "uvicorn", "--factory"),
+                *("waypoint_server.app:create_app", "--fd", str(listener.fileno())),
+            ],
+            env=env,
+            pass_fds=[listener.fileno()],
+            stdout=output,
+            stderr=subprocess.STDOUT,
+        )
+    return process, port
+
+
+def _wait_until_listening(process: subprocess.Popen[bytes], port: int, log: Path) -> None:
     deadline = time.monotonic() + STARTUP_TIMEOUT_SECONDS
     while time.monotonic() < deadline:
         if process.poll() is not None:
-            pytest.fail(f"the server exited with status {process.returncode}")
+            pytest.fail(f"the server exited with status {process.returncode}\n{log.read_text()}")
         try:
             httpx.get(f"http://127.0.0.1:{port}/", timeout=1)
         except httpx.TransportError:

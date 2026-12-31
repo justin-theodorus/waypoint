@@ -2,23 +2,36 @@ import asyncio
 import logging
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
+from typing import Annotated
 
 import psycopg
-from fastapi import FastAPI, Response, status
+from fastapi import Depends, FastAPI, Request, Response, status
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
 from psycopg_pool import AsyncConnectionPool
 from redis.asyncio import Redis
 from redis.exceptions import RedisError
 
+from waypoint_server.sessions import user_requirement
 from waypoint_server.settings import load_settings
+from waypoint_server.sign_in import sign_in_routes
+from waypoint_server.trips import trip_routes
+from waypoint_server.users import User
 
 HEALTH_CHECK_TIMEOUT_SECONDS = 2
+POSTGRES_CONNECTIONS = 10
 
 logger = logging.getLogger(__name__)
 
 
 def create_app() -> FastAPI:
+    # Uvicorn sets up only its own loggers.
+    logging.basicConfig()
+    logging.getLogger("waypoint_server").setLevel(logging.INFO)
     settings = load_settings()
-    postgres = AsyncConnectionPool(settings.database_url, min_size=1, open=False)
+    postgres = AsyncConnectionPool(
+        settings.database_url, min_size=1, max_size=POSTGRES_CONNECTIONS, open=False
+    )
     redis = Redis.from_url(settings.redis_url)
 
     @asynccontextmanager
@@ -26,7 +39,30 @@ def create_app() -> FastAPI:
         async with postgres, redis:
             yield
 
-    app = FastAPI(title="Waypoint", lifespan=lifespan)
+    # Only our own board uses the API, so its description is not served.
+    app = FastAPI(title="Waypoint", lifespan=lifespan, openapi_url=None)
+    require_user = user_requirement(postgres)
+    app.include_router(sign_in_routes(postgres, redis, settings))
+    app.include_router(trip_routes(postgres, require_user))
+
+    @app.get("/api/me")
+    async def me(user: Annotated[User, Depends(require_user)]) -> User:
+        return user
+
+    @app.middleware("http")
+    async def forbid_caching(
+        request: Request, call_next: Callable[[Request], Awaitable[Response]]
+    ) -> Response:
+        # A cache in front of the server must not give one person's trips to another.
+        response = await call_next(request)
+        response.headers["Cache-Control"] = "no-store"
+        return response
+
+    @app.exception_handler(RequestValidationError)
+    async def refuse(_: Request, error: RequestValidationError) -> JSONResponse:
+        # Without the input, which may be private or not even valid Unicode.
+        problems = [{"loc": problem["loc"], "msg": problem["msg"]} for problem in error.errors()]
+        return JSONResponse({"detail": problems}, status.HTTP_422_UNPROCESSABLE_CONTENT)
 
     async def query_postgres() -> None:
         async with postgres.connection() as connection:
