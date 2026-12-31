@@ -1,9 +1,8 @@
-"""The sync protocol: one WebSocket per replica, and one room per trip."""
+"""The sync protocol: one WebSocket per replica."""
 
 import asyncio
 import json
 import logging
-from collections.abc import Mapping, Sequence
 from contextlib import suppress
 from dataclasses import asdict
 from typing import Annotated, Any
@@ -22,140 +21,29 @@ from waypoint_core import (
 )
 
 from waypoint_server.history import (
-    MAX_OPERATION_BYTES,
     Appended,
     Refusal,
     RefusedError,
     RejectedError,
     append_operations,
+    find_missing_operations,
     now_ms,
     read_operation,
 )
 from waypoint_server.members import Role, lock_role
+from waypoint_server.rooms import (
+    MAX_OPERATIONS_PER_MESSAGE,
+    ClosingError,
+    Connection,
+    Rooms,
+    malformed,
+    no_access,
+)
 from waypoint_server.sessions import SESSION_COOKIE, find_user_by_session
 from waypoint_server.snapshots import CatchUp, SnapshotBuilder, read_catch_up
 from waypoint_server.users import User
 
-MAX_OPERATIONS_PER_MESSAGE = 100
-MAX_MESSAGE_LENGTH = MAX_OPERATIONS_PER_MESSAGE * MAX_OPERATION_BYTES
-# The same for both, so that nobody can find out which trips exist.
-NO_ACCESS = "This trip does not exist, or you are not a member of it."
-
 logger = logging.getLogger(__name__)
-
-
-class ClosingError(Exception):
-    """Ends the connection, after telling the replica why."""
-
-    def __init__(self, code: str, message: str) -> None:
-        super().__init__(message)
-        self.code = code
-
-
-class Connection:
-    """Sends in the background, so that a slow replica does not hold up the others."""
-
-    def __init__(self, websocket: WebSocket) -> None:
-        self._websocket = websocket
-        self._outbox = asyncio.Queue[str]()
-        # What the replica was last told. Read and sent under the lock, so that the last role that
-        # it hears is the current one.
-        self.role: Role | None = None
-        self.role_lock = asyncio.Lock()
-
-    def send(self, message: Mapping[str, object]) -> None:
-        self.send_text(json.dumps(message))
-
-    def send_text(self, text: str) -> None:
-        # Once the connection is closing, the replica gets this when it comes back.
-        with suppress(asyncio.QueueShutDown):
-            self._outbox.put_nowait(text)
-
-    def send_error(self, error: ClosingError) -> None:
-        self.send({"type": "error", "code": error.code, "message": str(error)})
-
-    async def receive(self) -> dict[str, Any]:
-        """The next message, which has a type. Raises WebSocketDisconnect when there is none."""
-        try:
-            text = await self._websocket.receive_text()
-        except KeyError as error:
-            raise _malformed("Messages must be text.") from error
-        if len(text) > MAX_MESSAGE_LENGTH:
-            raise _malformed("The message is too large.")
-        try:
-            message = json.loads(text)
-        except (ValueError, RecursionError) as error:
-            raise _malformed("The message is not valid JSON.") from error
-        if not isinstance(message, dict) or not isinstance(message.get("type"), str):
-            raise _malformed("The message has no type.")
-        return message
-
-    def finish(self) -> None:
-        """Send what is left, then close."""
-        self._outbox.shutdown()
-
-    async def write(self) -> None:
-        # A replica that is gone shows in receive, which ends the connection.
-        with suppress(WebSocketDisconnect):
-            with suppress(asyncio.QueueShutDown):
-                while True:
-                    await self._websocket.send_text(await self._outbox.get())
-            await self._websocket.close()
-
-
-class Rooms:
-    """The connections of each trip on this server, and the user behind each."""
-
-    def __init__(self, postgres: AsyncConnectionPool) -> None:
-        self._postgres = postgres
-        self._rooms: dict[str, dict[Connection, User]] = {}
-
-    def enter(self, trip_id: str, connection: Connection, user: User) -> None:
-        self._rooms.setdefault(trip_id, {})[connection] = user
-
-    def leave(self, trip_id: str, connection: Connection) -> None:
-        room = self._rooms.get(trip_id, {})
-        room.pop(connection, None)
-        if not room:
-            self._rooms.pop(trip_id, None)
-
-    def close(self, trip_id: str) -> None:
-        for connection in self._rooms[trip_id]:
-            connection.finish()
-
-    def relay(self, trip_id: str, sender: Connection, operations: Sequence[Operation]) -> None:
-        others = self._rooms[trip_id].keys() - {sender}
-        if not others or not operations:
-            return
-        text = json.dumps({"type": "ops", "ops": [operation_to_json(each) for each in operations]})
-        for connection in others:
-            connection.send_text(text)
-
-    async def recheck_access(self, trip_id: str, user_id: str) -> None:
-        """Apply a changed role or a removal to the user's open connections (ADR 0014).
-
-        Call it after the change is committed.
-        """
-        room = self._rooms.get(trip_id, {})
-        connections = [(each, user) for each, user in room.items() if user.id == user_id]
-        for connection, user in connections:
-            try:
-                await self._recheck(trip_id, connection, user)
-            except psycopg.Error as error:
-                logger.error("Postgres failed while checking access again: %r", error)
-                # Access is checked when the replica comes back.
-                connection.finish()
-
-    async def _recheck(self, trip_id: str, connection: Connection, user: User) -> None:
-        async with connection.role_lock:
-            async with self._postgres.connection() as database:
-                role = await lock_role(database, trip_id, user)
-            if role is None:
-                connection.send_error(_no_access())
-                connection.finish()
-            elif role != connection.role:
-                connection.role = role
-                connection.send({"type": "role", "role": role})
 
 
 def sync_routes(
@@ -199,19 +87,36 @@ def sync_routes(
                     # Locked until the connection is in the room, where a later change finds it.
                     role = await lock_role(database, trip_id, user)
                     if role is None:
-                        raise _no_access()
+                        raise no_access()
                     # Before reading the operations, so that none falls between the two. One may
                     # come twice.
                     rooms.enter(trip_id, connection, user)
                 catch_up = await read_catch_up(database, trip_id, version_vector)
                 connection.role = role
+                connection.told_vector = catch_up.version_vector
                 connection.send_text(_write_catch_up(catch_up, role))
             snapshots.note_opened(trip_id, catch_up)
             while True:
-                values = _read_ops(await connection.receive())
-                await _accept(connection, trip_id, user, values)
+                message = await connection.receive()
+                if message["type"] == "vector":
+                    await _fill_gaps(connection, trip_id, user, _read_vector(message))
+                else:
+                    await _accept(connection, trip_id, user, _read_ops(message))
         finally:
             rooms.leave(trip_id, connection)
+
+    async def _fill_gaps(
+        connection: Connection, trip_id: str, user: User, version_vector: dict[str, int]
+    ) -> None:
+        if not connection.may_ask_for_missing:
+            return
+        connection.may_ask_for_missing = False
+        async with connection.role_lock, postgres.connection() as database:
+            if await lock_role(database, trip_id, user) is None:
+                raise no_access()
+            missing = await find_missing_operations(database, trip_id, version_vector)
+            if missing:
+                connection.send({"type": "ops", "ops": missing})
 
     async def _accept(
         connection: Connection, trip_id: str, user: User, values: list[object]
@@ -225,7 +130,9 @@ def sync_routes(
             # new, so the others would never get them. Everyone has to catch up instead.
             rooms.close(trip_id)
             raise
-        rooms.relay(trip_id, connection, appended.new)
+        if appended.new:
+            new = [operation_to_json(each) for each in appended.new]
+            rooms.relay(trip_id, connection, {"type": "ops", "ops": new})
         _answer(connection, values, operations, appended, appended.refusal or refusal)
         snapshots.note_stored(trip_id, appended.trip_operation_count)
 
@@ -291,31 +198,36 @@ async def _authenticate(postgres: AsyncConnectionPool, session: str | None) -> U
 
 def _read_hello(message: dict[str, Any]) -> tuple[str, str | None, dict[str, int]]:
     """The trip, the user that the replica belongs to if it says so, and its version vector."""
-    trip_id, vector = message.get("trip_id"), message.get("version_vector")
-    user_id = message.get("user_id")
+    trip_id, user_id = message.get("trip_id"), message.get("user_id")
     if (
         message["type"] != "hello"
         or not isinstance(trip_id, str)
         or not is_hex_id(trip_id)
         or not isinstance(user_id, str | None)
-        or not isinstance(vector, dict)
         or type(message.get("format_version")) is not int
     ):
-        raise _malformed("The first message must be a valid hello.")
+        raise malformed("The first message must be a valid hello.")
+    return trip_id, user_id, _read_vector(message)
+
+
+def _read_vector(message: dict[str, Any]) -> dict[str, int]:
+    vector = message.get("version_vector")
+    if not isinstance(vector, dict):
+        raise malformed("The message has no version vector.")
     try:
         for replica_id, seq in vector.items():
             OperationId(replica_id, seq)
     except InvalidOperationError as error:
-        raise _malformed(f"The version vector is not valid: {error}.") from error
-    return trip_id, user_id, vector
+        raise malformed(f"The version vector is not valid: {error}.") from error
+    return vector
 
 
 def _read_ops(message: dict[str, Any]) -> list[object]:
     values = message.get("ops")
     if message["type"] != "ops" or not isinstance(values, list):
-        raise _malformed("Only a list of operations can follow.")
+        raise malformed("Only operations or a version vector can follow.")
     if len(values) > MAX_OPERATIONS_PER_MESSAGE:
-        raise _malformed("There are too many operations in one message.")
+        raise malformed("There are too many operations in one message.")
     return values
 
 
@@ -337,11 +249,3 @@ def _readable_ids(values: list[object]) -> list[dict[str, Any]]:
         with suppress(InvalidOperationError):
             ids.append(asdict(operation_from_json(value).id))
     return ids
-
-
-def _malformed(message: str) -> ClosingError:
-    return ClosingError("malformed", message)
-
-
-def _no_access() -> ClosingError:
-    return ClosingError("no_access", NO_ACCESS)

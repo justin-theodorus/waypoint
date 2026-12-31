@@ -114,6 +114,28 @@ test('a change that is not accepted disappears, and the board says so', async ({
   expect(replicaOf(link.sent()[0])).not.toBe(retired)
 })
 
+test('a change that got lost on the way arrives without reconnecting', async ({
+  browser,
+  server,
+}) => {
+  const ada = await openBrowser(browser, server, newEmail())
+  const tripId = await createTrip(ada)
+  await ada.goto(`/trips/${tripId}`)
+  const viewer = newEmail()
+  const other = await openBrowser(browser, server, viewer)
+  await server.addMember(tripId, viewer, 'viewer')
+  const link = await SyncLink.of(other.context())
+  await other.goto(`/trips/${tripId}`)
+  await expect(connection(other)).toHaveText('Online')
+  link.losesNextOperations = true
+
+  await addStop(ada, 1, 'Belém Tower')
+
+  await expect(day(other, 1).getByRole('listitem')).toHaveText(['Belém Tower'])
+  expect(link.losesNextOperations).toBe(false)
+  expect(link.catchUpCount()).toBe(1)
+})
+
 test('someone who is not a member cannot open the trip', async ({ browser, server }) => {
   const ada = await openBrowser(browser, server, newEmail())
   const eve = await openBrowser(browser, server, newEmail())

@@ -15,6 +15,7 @@ It is at an early stage: you can sign in, create a trip, invite others with a li
 | `core/vectors` | Test vectors that both cores must pass |
 | `server` | Sync server, FastAPI (`waypoint_server`) |
 | `board` | Trip board, React and Vite (`@waypoint/board`) |
+| `deploy` | Container image of the server, and the proxy in front of several |
 | `scripts` | Setup and checks, the same for people and CI |
 
 ## Install
@@ -45,7 +46,7 @@ To run one check at a time:
 | Tests | `scripts/with-services.sh uv run pytest` | `pnpm test` |
 | Browser tests | | `scripts/with-services.sh pnpm test:browser` |
 
-`scripts/with-services.sh` starts Postgres and Redis from `compose.yaml` for one command, on free ports, and removes them afterwards. The cores' tests need neither: `uv run pytest core/python` and `pnpm --filter @waypoint/core test`.
+`scripts/with-services.sh` starts Postgres and Redis from `compose.yaml` for one command, on free ports, and removes them afterwards. The server's tests also build the server's image and start the Compose stack with two servers, under a project name of its own. The cores' tests need neither: `uv run pytest core/python` and `pnpm --filter @waypoint/core test`.
 
 The convergence tests make random changes on several replicas and deliver them in random orders with duplicates. In one test all replicas are Python, and in the other Python and TypeScript replicas exchange operations and snapshots, which needs Node.js. Each does a quick 200 runs by default, in CI too, or as many as `WAYPOINT_CONVERGENCE_RUNS` says. To do a very large number of runs in Python, on half of the processors, and report how many converged:
 
@@ -78,6 +79,16 @@ uv run waypoint-server add-member <trip ID> grace@example.com --role viewer
 
 `docker compose down --volumes` removes Postgres and Redis with their data. If port 5432 or 6379 is taken, set `WAYPOINT_POSTGRES_PORT` or `WAYPOINT_REDIS_PORT`.
 
+### Run several servers
+
+```sh
+docker compose --profile servers up --build --detach --wait
+```
+
+This starts two sync servers behind one address, `http://127.0.0.1:8080`. Any of them serves any trip, and the proxy sends each connection to one of those that are running. `WAYPOINT_SERVERS` sets how many there are, and `WAYPOINT_PORT` the port. To use them, start the board with `WAYPOINT_SERVER_URL=http://127.0.0.1:8080 pnpm --filter @waypoint/board dev`. Sign-in codes are in `docker compose --profile servers logs server`, and `docker compose --profile servers down --volumes` removes everything.
+
+A proxy of your own must pass the `Host` header on, because a server accepts live connections only from pages of the same address.
+
 ### Server settings
 
 | Variable | Meaning |
@@ -88,5 +99,6 @@ uv run waypoint-server add-member <trip ID> grace@example.com --role viewer
 | `WAYPOINT_EMAIL_FROM` | Sender of those emails. Required with `WAYPOINT_SMTP_URL` |
 | `WAYPOINT_CODE_LIFETIME_SECONDS` | How long a sign-in code works. 10 minutes by default |
 | `WAYPOINT_SESSION_LIFETIME_SECONDS` | How long a person stays signed in. 90 days by default |
+| `WAYPOINT_COMPARE_INTERVAL_SECONDS` | How often a server looks in Postgres for operations and changed roles that it was not told about. 5 seconds by default |
 | `WAYPOINT_LOCAL` | `1` prints sign-in codes to the log when no mail server is set, and lets the session cookie travel over plain HTTP. Never set it on a public server |
 | `FORWARDED_ALLOW_IPS` | Uvicorn's list of proxies to trust. Behind a proxy it must name that proxy, or everyone shares one rate limit. Never use `*`, which lets clients invent addresses |

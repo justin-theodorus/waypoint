@@ -1,3 +1,4 @@
+from collections.abc import Sequence
 from typing import Literal
 
 from psycopg import AsyncConnection
@@ -52,6 +53,16 @@ async def find_members(connection: AsyncConnection, trip_id: str) -> list[Member
             [trip_id],
         )
         return await cursor.fetchall()
+
+
+async def find_roles(
+    connection: AsyncConnection, trip_ids: Sequence[str]
+) -> dict[tuple[str, str], Role]:
+    """The role of every member of these trips, by trip and user."""
+    cursor = await connection.execute(
+        "SELECT trip_id, user_id, role FROM members WHERE trip_id = ANY(%s)", [trip_ids]
+    )
+    return {(trip_id, user_id): role for trip_id, user_id, role in await cursor.fetchall()}
 
 
 async def change_role(

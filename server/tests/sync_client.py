@@ -8,6 +8,8 @@ from dataclasses import asdict, dataclass, replace
 from typing import Any
 from uuid import uuid4
 
+import psycopg
+import pytest
 from waypoint_core import (
     FORMAT_VERSION,
     Operation,
@@ -21,7 +23,7 @@ from websockets.exceptions import ConnectionClosed
 from websockets.sync.client import ClientConnection, connect
 from websockets.typing import Origin
 
-from .conftest import Server, SignedInUser
+from .conftest import Address, SignedInUser
 
 ANSWER_TIMEOUT_SECONDS = 5
 
@@ -37,7 +39,7 @@ def now_ms() -> int:
     return time.time_ns() // 1_000_000
 
 
-def create_trip(server: Server, owner: SignedInUser) -> str:
+def create_trip(server: Address, owner: SignedInUser) -> str:
     response = server.client(owner).post("/api/trips", json=TRIP)
     assert response.status_code == 201, response.text
     return str(response.json()["id"])
@@ -59,12 +61,20 @@ class Connection:
         self.send({"type": "ops", "ops": [operation_to_json(each) for each in operations]})
 
     def receive(self) -> dict[str, Any]:
-        message = json.loads(self.socket.recv(timeout=ANSWER_TIMEOUT_SECONDS))
-        assert isinstance(message, dict)
+        """The next message, after answering any comparison before it as every replica does."""
+        while (message := self.receive_any())["type"] == "vector":
+            own = self.replica.version_vector()
+            if any(seq > own.get(each, 0) for each, seq in message["version_vector"].items()):
+                self.send({"type": "vector", "version_vector": own})
         if "snapshot" in message:
             self._start_from(snapshot_from_json(message["snapshot"]))
         if message["type"] in ("catchup", "ops"):
             self.replica.receive(map(operation_from_json, message["ops"]))
+        return message
+
+    def receive_any(self) -> dict[str, Any]:
+        message = json.loads(self.socket.recv(timeout=ANSWER_TIMEOUT_SECONDS))
+        assert isinstance(message, dict)
         return message
 
     def join(self, trip_id: str, version_vector: Mapping[str, int] | None = None) -> dict[str, Any]:
@@ -96,7 +106,7 @@ class Connection:
 
     def is_closed_by_server(self) -> bool:
         try:
-            self.socket.recv(timeout=ANSWER_TIMEOUT_SECONDS)
+            self.receive()
         except ConnectionClosed:
             return True
         return False
@@ -104,7 +114,7 @@ class Connection:
 
 @contextlib.contextmanager
 def open_socket(
-    server: Server, session: str | None, origin: str | None = None
+    server: Address, session: str | None, origin: str | None = None
 ) -> Iterator[ClientConnection]:
     with connect(
         f"{server.url.replace('http', 'ws', 1)}/api/sync",
@@ -118,10 +128,14 @@ def open_socket(
 
 @contextlib.contextmanager
 def join_trip(
-    server: Server, user: SignedInUser, trip_id: str, replica: Replica | None = None
+    server: Address,
+    user: SignedInUser,
+    trip_id: str,
+    replica: Replica | None = None,
+    origin: str | None = None,
 ) -> Iterator[Connection]:
     """Connect as a new replica, or as an existing one, and catch up."""
-    with open_socket(server, user.session) as socket:
+    with open_socket(server, user.session, origin) as socket:
         connection = Connection(socket, replica or Replica(uuid4().hex, user.id))
         answer = connection.join(trip_id)
         assert answer["type"] == "catchup", answer
@@ -134,3 +148,19 @@ def ack_of(*operations: Operation) -> dict[str, Any]:
 
 def relay_of(*operations: Operation) -> dict[str, Any]:
     return {"type": "ops", "ops": [operation_to_json(each) for each in operations]}
+
+
+def end_blocked_connection(postgres: psycopg.Connection) -> None:
+    """End the server's connection that is waiting for this one."""
+    deadline = time.monotonic() + ANSWER_TIMEOUT_SECONDS
+    while time.monotonic() < deadline:
+        ended = postgres.execute(
+            """
+            SELECT pg_terminate_backend(pid) FROM pg_stat_activity
+            WHERE pg_backend_pid() = ANY(pg_blocking_pids(pid))
+            """
+        ).fetchall()
+        if ended:
+            return
+        time.sleep(0.01)
+    pytest.fail("the server did not wait for the lock")

@@ -1,5 +1,4 @@
 import json
-import time
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, replace
@@ -20,12 +19,13 @@ from waypoint_core import (
 )
 from websockets.exceptions import InvalidStatus
 
-from .conftest import CreateUsers, Server, SignedInUser, run_command
+from .conftest import AddMember, CreateUsers, Server
 from .sync_client import (
     ANSWER_TIMEOUT_SECONDS,
     Connection,
     ack_of,
     create_trip,
+    end_blocked_connection,
     join_trip,
     now_ms,
     open_socket,
@@ -34,14 +34,6 @@ from .sync_client import (
 
 MINUTE_MS = 60_000
 MAX_OPERATIONS_PER_MESSAGE = 100
-
-
-@pytest.fixture
-def add_member(server_env: dict[str, str]) -> Callable[..., None]:
-    def add(trip_id: str, user: SignedInUser, role: str = "editor") -> None:
-        run_command(server_env, "add-member", trip_id, user.email, "--role", role)
-
-    return add
 
 
 def test_opening_a_trip_sends_all_of_it_to_a_new_replica(
@@ -71,7 +63,7 @@ def test_the_answer_to_hello_says_what_time_it_is(
 
 
 def test_a_returning_replica_gets_only_what_it_is_missing(
-    server: Server, create_users: CreateUsers, add_member: Callable[..., None]
+    server: Server, create_users: CreateUsers, add_member: AddMember
 ) -> None:
     [ada, grace] = create_users(2)
     trip_id = create_trip(server, ada)
@@ -110,7 +102,7 @@ def test_a_returning_replica_learns_which_of_its_operations_were_stored(
 
 
 def test_a_replica_is_turned_away_when_someone_else_has_signed_in(
-    server: Server, create_users: CreateUsers, add_member: Callable[..., None]
+    server: Server, create_users: CreateUsers, add_member: AddMember
 ) -> None:
     [ada, grace] = create_users(2)
     trip_id = create_trip(server, ada)
@@ -126,7 +118,7 @@ def test_a_replica_is_turned_away_when_someone_else_has_signed_in(
 
 
 def test_an_accepted_operation_reaches_everyone_else_on_the_trip(
-    server: Server, create_users: CreateUsers, add_member: Callable[..., None]
+    server: Server, create_users: CreateUsers, add_member: AddMember
 ) -> None:
     [ada, grace] = create_users(2)
     trip_id = create_trip(server, ada)
@@ -257,29 +249,13 @@ def test_everyone_catches_up_again_when_storing_fails(
             postgres.execute("SELECT FROM members WHERE trip_id = %s FOR UPDATE", [trip_id])
             day = author.add_day()
             author.send_operations(day)
-            _end_blocked_connection(postgres)
+            end_blocked_connection(postgres)
 
         assert author.is_closed_by_server()
         assert other.is_closed_by_server()
     with join_trip(server, ada, trip_id, author.replica) as again:
         again.send_operations(day)
         assert again.receive() == ack_of(day)
-
-
-def _end_blocked_connection(postgres: psycopg.Connection) -> None:
-    """End the server's connection that is waiting for this one."""
-    deadline = time.monotonic() + ANSWER_TIMEOUT_SECONDS
-    while time.monotonic() < deadline:
-        ended = postgres.execute(
-            """
-            SELECT pg_terminate_backend(pid) FROM pg_stat_activity
-            WHERE pg_backend_pid() = ANY(pg_blocking_pids(pid))
-            """
-        ).fetchall()
-        if ended:
-            return
-        time.sleep(0.01)
-    pytest.fail("the server did not wait for the lock")
 
 
 @pytest.mark.parametrize("is_real_trip", [True, False])
@@ -311,7 +287,7 @@ def refused_ids(answer: dict[str, Any], code: str) -> list[dict[str, Any]]:
 
 
 def test_nobody_can_make_an_operation_in_someone_elses_name(
-    server: Server, create_users: CreateUsers, add_member: Callable[..., None]
+    server: Server, create_users: CreateUsers, add_member: AddMember
 ) -> None:
     [ada, eve] = create_users(2)
     trip_id = create_trip(server, ada)
@@ -329,7 +305,7 @@ def test_nobody_can_make_an_operation_in_someone_elses_name(
 
 
 def test_nobody_can_use_someone_elses_replica(
-    server: Server, create_users: CreateUsers, add_member: Callable[..., None]
+    server: Server, create_users: CreateUsers, add_member: AddMember
 ) -> None:
     [ada, eve] = create_users(2)
     trip_id = create_trip(server, ada)
@@ -350,7 +326,7 @@ def test_nobody_can_use_someone_elses_replica(
 
 
 def test_viewers_can_follow_but_not_change_a_trip(
-    server: Server, create_users: CreateUsers, add_member: Callable[..., None]
+    server: Server, create_users: CreateUsers, add_member: AddMember
 ) -> None:
     [ada, vera] = create_users(2)
     trip_id = create_trip(server, ada)
@@ -493,6 +469,7 @@ HELLO = {"type": "hello", "trip_id": "ab" * 16, "version_vector": {}, "format_ve
         json.dumps({**HELLO, "version_vector": {"\0": 1}}),
         json.dumps({**HELLO, "version_vector": {"ab": 2**70}}),
         json.dumps({**HELLO, "format_version": "1"}),
+        json.dumps({"type": "vector", "version_vector": {}}),
     ],
 )
 def test_a_connection_that_does_not_start_with_a_hello_is_closed(
@@ -514,6 +491,8 @@ def test_a_connection_that_does_not_start_with_a_hello_is_closed(
         json.dumps(HELLO),
         json.dumps({"type": "surprise"}),
         json.dumps({"type": "ops"}),
+        json.dumps({"type": "vector"}),
+        json.dumps({"type": "vector", "version_vector": {"ab": "1"}}),
         json.dumps({"type": "ops", "ops": [None] * (MAX_OPERATIONS_PER_MESSAGE + 1)}),
         json.dumps({"type": "ops", "ops": [], "padding": "x" * 5_000_000}),
     ],

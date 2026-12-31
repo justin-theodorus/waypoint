@@ -12,12 +12,14 @@ from psycopg_pool import AsyncConnectionPool
 from redis.asyncio import Redis
 from redis.exceptions import RedisError
 
+from waypoint_server.rooms import Rooms
+from waypoint_server.server_link import ServerLink
 from waypoint_server.sessions import user_requirement
 from waypoint_server.settings import load_settings
 from waypoint_server.sharing import sharing_routes
 from waypoint_server.sign_in import sign_in_routes
 from waypoint_server.snapshots import SnapshotBuilder
-from waypoint_server.sync import Rooms, sync_routes
+from waypoint_server.sync import sync_routes
 from waypoint_server.trips import trip_routes
 from waypoint_server.users import User
 
@@ -36,12 +38,12 @@ def create_app() -> FastAPI:
         settings.database_url, min_size=1, max_size=POSTGRES_CONNECTIONS, open=False
     )
     redis = Redis.from_url(settings.redis_url)
-    rooms = Rooms(postgres)
+    rooms = Rooms(postgres, ServerLink(settings.redis_url), settings.compare_interval_seconds)
     snapshots = SnapshotBuilder(postgres)
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
-        async with postgres, redis, snapshots.running():
+        async with postgres, redis, rooms.running(), snapshots.running():
             yield
 
     # Only our own board uses the API, so its description is not served.
@@ -83,7 +85,8 @@ def create_app() -> FastAPI:
         postgres_ok, redis_ok = await asyncio.gather(
             _answers("Postgres", query_postgres), _answers("Redis", ping_redis)
         )
-        if not (postgres_ok and redis_ok):
+        # Without Redis, trips still work (ADR 0017). No other server would do better.
+        if not postgres_ok:
             response.status_code = status.HTTP_503_SERVICE_UNAVAILABLE
         return {"postgres": postgres_ok, "redis": redis_ok}
 

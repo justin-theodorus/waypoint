@@ -1,0 +1,245 @@
+"""The open connections of this server, in one room per trip."""
+
+import asyncio
+import json
+import logging
+from collections.abc import AsyncIterator, Mapping
+from contextlib import asynccontextmanager, suppress
+from typing import Any
+
+import psycopg
+from fastapi import WebSocket, WebSocketDisconnect
+from psycopg_pool import AsyncConnectionPool
+
+from waypoint_server.history import MAX_OPERATION_BYTES, read_version_vectors
+from waypoint_server.members import Role, find_roles, lock_role
+from waypoint_server.server_link import ServerLink
+from waypoint_server.users import User
+
+MAX_OPERATIONS_PER_MESSAGE = 100
+COMPARE_TIMEOUT_SECONDS = 30
+MAX_MESSAGE_LENGTH = MAX_OPERATIONS_PER_MESSAGE * MAX_OPERATION_BYTES
+# The same for both, so that nobody can find out which trips exist.
+NO_ACCESS = "This trip does not exist, or you are not a member of it."
+
+logger = logging.getLogger(__name__)
+
+
+class ClosingError(Exception):
+    """Ends the connection, after telling the replica why."""
+
+    def __init__(self, code: str, message: str) -> None:
+        super().__init__(message)
+        self.code = code
+
+
+def malformed(message: str) -> ClosingError:
+    return ClosingError("malformed", message)
+
+
+def no_access() -> ClosingError:
+    return ClosingError("no_access", NO_ACCESS)
+
+
+class Connection:
+    """Sends in the background, so that a slow replica does not hold up the others."""
+
+    def __init__(self, websocket: WebSocket) -> None:
+        self._websocket = websocket
+        self._outbox = asyncio.Queue[str]()
+        # What the replica was last told. Read and sent under the lock, so that the last role that
+        # it hears is the current one.
+        self.role: Role | None = None
+        self.role_lock = asyncio.Lock()
+        # The version vector that the replica was last told.
+        self.told_vector: Mapping[str, int] = {}
+        # Once each time it is told, because an answer can be the whole history.
+        self.may_ask_for_missing = False
+
+    def send(self, message: Mapping[str, object]) -> None:
+        self.send_text(json.dumps(message))
+
+    def send_text(self, text: str) -> None:
+        # Once the connection is closing, the replica gets this when it comes back.
+        with suppress(asyncio.QueueShutDown):
+            self._outbox.put_nowait(text)
+
+    def tell_stored(self, version_vector: Mapping[str, int]) -> None:
+        """Say what is stored, so that a replica that lacks some of it asks for that."""
+        if version_vector != self.told_vector:
+            self.told_vector = version_vector
+            self.may_ask_for_missing = True
+            self.send({"type": "vector", "version_vector": version_vector})
+
+    def send_error(self, error: ClosingError) -> None:
+        self.send({"type": "error", "code": error.code, "message": str(error)})
+
+    async def receive(self) -> dict[str, Any]:
+        """The next message, which has a type. Raises WebSocketDisconnect when there is none."""
+        try:
+            text = await self._websocket.receive_text()
+        except KeyError as error:
+            raise malformed("Messages must be text.") from error
+        if len(text) > MAX_MESSAGE_LENGTH:
+            raise malformed("The message is too large.")
+        try:
+            message = json.loads(text)
+        except (ValueError, RecursionError) as error:
+            raise malformed("The message is not valid JSON.") from error
+        if not isinstance(message, dict) or not isinstance(message.get("type"), str):
+            raise malformed("The message has no type.")
+        return message
+
+    def finish(self) -> None:
+        """Send what is left, then close."""
+        self._outbox.shutdown()
+
+    async def write(self) -> None:
+        # A replica that is gone shows in receive, which ends the connection.
+        with suppress(WebSocketDisconnect):
+            with suppress(asyncio.QueueShutDown):
+                while True:
+                    await self._websocket.send_text(await self._outbox.get())
+            await self._websocket.close()
+
+
+class Rooms:
+    """The connections of each trip on this server, and the user behind each.
+
+    What happens in a room also happens on the other servers, as fast as the link to them allows.
+    What the link loses is found by comparing with Postgres.
+    """
+
+    def __init__(
+        self, postgres: AsyncConnectionPool, link: ServerLink, compare_interval_seconds: int
+    ) -> None:
+        self._postgres = postgres
+        self._link = link
+        self._compare_interval_seconds = compare_interval_seconds
+        self._rooms: dict[str, dict[Connection, User]] = {}
+
+    @asynccontextmanager
+    async def running(self) -> AsyncIterator[None]:
+        """Stay in step with the other servers."""
+        async with asyncio.TaskGroup() as tasks:
+
+            def take(message: Mapping[str, str]) -> None:
+                self._take_from_another_server(message, tasks)
+
+            background = [
+                tasks.create_task(self._link.send_waiting()),
+                tasks.create_task(self._link.receive(take)),
+                tasks.create_task(self._compare_regularly()),
+            ]
+            yield
+            for task in background:
+                task.cancel()
+        await self._link.close()
+
+    def enter(self, trip_id: str, connection: Connection, user: User) -> None:
+        self._rooms.setdefault(trip_id, {})[connection] = user
+
+    def leave(self, trip_id: str, connection: Connection) -> None:
+        room = self._rooms.get(trip_id, {})
+        room.pop(connection, None)
+        if not room:
+            self._rooms.pop(trip_id, None)
+
+    def close(self, trip_id: str) -> None:
+        self._close_here(trip_id)
+        self._link.send({"type": "close", "trip_id": trip_id})
+
+    def relay(self, trip_id: str, sender: Connection, message: Mapping[str, object]) -> None:
+        """Send a message to everyone on the trip except its sender, whatever their server."""
+        text = json.dumps(message)
+        self._relay_here(trip_id, text, sender)
+        self._link.send({"type": "relay", "trip_id": trip_id, "text": text})
+
+    async def recheck_access(self, trip_id: str, user_id: str) -> None:
+        """Apply a changed role or a removal to the user's open connections (ADR 0014).
+
+        Call it after the change is committed.
+        """
+        self._link.send({"type": "recheck_access", "trip_id": trip_id, "user_id": user_id})
+        await self._recheck_here(trip_id, user_id)
+
+    def _take_from_another_server(
+        self, message: Mapping[str, str], tasks: asyncio.TaskGroup
+    ) -> None:
+        trip_id = message["trip_id"]
+        match message["type"]:
+            case "relay":
+                self._relay_here(trip_id, message["text"])
+            case "close":
+                self._close_here(trip_id)
+            case "recheck_access":
+                # On its own, because it waits for Postgres while others want their messages.
+                tasks.create_task(self._recheck_here(trip_id, message["user_id"]))
+            case unknown:
+                raise ValueError(f"unknown type {unknown}")
+
+    def _relay_here(self, trip_id: str, text: str, sender: Connection | None = None) -> None:
+        for connection in self._rooms.get(trip_id, {}).keys() - {sender}:
+            connection.send_text(text)
+
+    def _close_here(self, trip_id: str) -> None:
+        for connection in self._rooms.get(trip_id, {}):
+            connection.finish()
+
+    async def _recheck_here(self, trip_id: str, user_id: str) -> None:
+        room = self._rooms.get(trip_id, {})
+        connections = [(each, user) for each, user in room.items() if user.id == user_id]
+        for connection, user in connections:
+            await self._recheck(trip_id, connection, user)
+
+    async def _recheck(self, trip_id: str, connection: Connection, user: User) -> None:
+        async with connection.role_lock:
+            try:
+                async with self._postgres.connection() as database:
+                    role = await lock_role(database, trip_id, user)
+            except psycopg.Error as error:
+                logger.error("Postgres failed while checking access again: %r", error)
+                # Access is checked when the replica comes back.
+                connection.finish()
+                return
+            if role is None:
+                connection.send_error(no_access())
+                connection.finish()
+            elif role != connection.role:
+                connection.role = role
+                connection.send({"type": "role", "role": role})
+
+    async def _compare_regularly(self) -> None:
+        while True:
+            await asyncio.sleep(self._compare_interval_seconds)
+            try:
+                async with asyncio.timeout(COMPARE_TIMEOUT_SECONDS):
+                    await self._compare()
+            except (psycopg.Error, TimeoutError) as error:
+                # The next round finds the same.
+                logger.error("Postgres failed while comparing: %r", error)
+
+    async def _compare(self) -> None:
+        """Find what messages from other servers left out (ADR 0017)."""
+        caught_up = [
+            (trip_id, connection, user)
+            for trip_id, room in self._rooms.items()
+            for connection, user in room.items()
+            if connection.role is not None
+        ]
+        if not caught_up:
+            return
+        trip_ids = list({trip_id for trip_id, _, _ in caught_up})
+        async with self._postgres.connection() as database:
+            roles = await find_roles(database, trip_ids)
+            vectors = await read_version_vectors(database, trip_ids)
+        changed = []
+        for trip_id, connection, user in caught_up:
+            if roles.get((trip_id, user.id)) == connection.role:
+                connection.tell_stored(vectors.get(trip_id, {}))
+            else:
+                changed.append((trip_id, connection, user))
+        # Afterwards, because these may have to wait.
+        for trip_id, connection, user in changed:
+            await self._recheck(trip_id, connection, user)
+            connection.tell_stored(vectors.get(trip_id, {}))

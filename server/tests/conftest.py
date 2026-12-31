@@ -32,15 +32,10 @@ class SignedInUser:
 
 
 @dataclass(frozen=True)
-class Server:
-    url: str
-    log: Path
-    process: subprocess.Popen[bytes]
+class Address:
+    """Where one or more servers answer."""
 
-    def kill(self) -> None:
-        """End the server at once, as a crash does."""
-        self.process.kill()
-        self.process.wait()
+    url: str
 
     def client(self, user: SignedInUser | None = None) -> httpx.Client:
         """A new browser, at an address of its own so that tests do not share rate limits."""
@@ -50,19 +45,34 @@ class Server:
         headers = {"X-Forwarded-For": address}
         return httpx.Client(base_url=self.url, headers=headers, cookies=cookies)
 
+
+@dataclass(frozen=True)
+class Server(Address):
+    log: Path
+    process: subprocess.Popen[bytes]
+
+    def kill(self) -> None:
+        """End the server at once, as a crash does."""
+        self.process.kill()
+        self.process.wait()
+
     def logged_code(self, email: str) -> str:
         """The newest sign-in code in the log for this email."""
+        return self.wait_for_log(rf"Sign-in code for {re.escape(email)}: (\d+)")
+
+    def wait_for_log(self, pattern: str) -> str:
+        """The newest match in the log, or its group if the pattern has one."""
         deadline = time.monotonic() + LOG_TIMEOUT_SECONDS
-        pattern = re.compile(rf"Sign-in code for {re.escape(email)}: (\d+)")
         while time.monotonic() < deadline:
-            if codes := pattern.findall(self.log.read_text()):
-                return str(codes[-1])
+            if matches := re.findall(pattern, self.log.read_text()):
+                return str(matches[-1])
             time.sleep(0.05)
-        pytest.fail(f"no sign-in code for {email} in the log")
+        pytest.fail(f"nothing in the log matches {pattern}")
 
 
 type StartServer = Callable[..., Server]
 type CreateUsers = Callable[..., list[SignedInUser]]
+type AddMember = Callable[..., None]
 
 
 def pytest_configure() -> None:
@@ -96,6 +106,8 @@ def server_env(postgres_url: str, redis_url: str) -> dict[str, str]:
         "WAYPOINT_DATABASE_URL": postgres_url,
         "WAYPOINT_REDIS_URL": redis_url,
         "WAYPOINT_LOCAL": "1",
+        # Longer than any test, so that only the tests of the comparison see its messages.
+        "WAYPOINT_COMPARE_INTERVAL_SECONDS": "3600",
     }
 
 
@@ -130,13 +142,23 @@ def server(
 @pytest.fixture
 def create_users(server_env: dict[str, str], migrated: None) -> CreateUsers:
     """Create this many users with a session each, without using up sign-in codes."""
+    return lambda count: create_signed_in_users(server_env, count)
 
-    def create(count: int) -> list[SignedInUser]:
-        emails = [f"{uuid4().hex}@example.com" for _ in range(count)]
-        printed = run_command(server_env, "create-user", *emails)
-        return [SignedInUser(**json.loads(line)) for line in printed.splitlines()]
 
-    return create
+@pytest.fixture
+def add_member(server_env: dict[str, str]) -> AddMember:
+    """Add someone to a trip without an invite link."""
+
+    def add(trip_id: str, user: SignedInUser, role: str = "editor") -> None:
+        run_command(server_env, "add-member", trip_id, user.email, "--role", role)
+
+    return add
+
+
+def create_signed_in_users(env: dict[str, str], count: int) -> list[SignedInUser]:
+    emails = [f"{uuid4().hex}@example.com" for _ in range(count)]
+    printed = run_command(env, "create-user", *emails)
+    return [SignedInUser(**json.loads(line)) for line in printed.splitlines()]
 
 
 def run_command(env: dict[str, str], *args: str) -> str:

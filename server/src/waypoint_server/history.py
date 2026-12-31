@@ -114,6 +114,20 @@ async def read_version_vector(connection: AsyncConnection, trip_id: str) -> dict
     return dict(await cursor.fetchall())
 
 
+async def read_version_vectors(
+    connection: AsyncConnection, trip_ids: Sequence[str]
+) -> dict[str, dict[str, int]]:
+    """The version vector of each of these trips that has operations."""
+    cursor = await connection.execute(
+        """
+        SELECT trip_id, jsonb_object_agg(replica_id, last_seq) FROM replicas
+        WHERE trip_id = ANY(%s) GROUP BY trip_id
+        """,
+        [trip_ids],
+    )
+    return dict(await cursor.fetchall())
+
+
 def count_operations(version_vector: Mapping[str, int]) -> int:
     """How many operations a version vector covers. Sequence numbers have no gaps."""
     return sum(version_vector.values())
