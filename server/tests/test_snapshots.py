@@ -82,7 +82,11 @@ def make_any_change(replica: Replica, known: list[OperationId], choose: random.R
     travellers = [each.id for each in trip.travellers]
     paid_for = tuple(choose.sample(travellers, choose.randint(1, len(travellers))))
     revision = Revision(
-        choose.randint(1, 9_999), "EUR", choose.choice(travellers), EqualSplit(paid_for)
+        description=f"Dinner {choose.random()}",
+        amount=choose.randint(1, 9_999),
+        currency="EUR",
+        payer=choose.choice(travellers),
+        split=EqualSplit(paid_for),
     )
     changes: list[Callable[[], Operation]] = [
         lambda: replica.restore_day(choose.choice(known), now_ms=at),
