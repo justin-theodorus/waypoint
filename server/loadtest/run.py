@@ -9,6 +9,7 @@ from multiprocessing.connection import Connection
 
 from .arrivals import Report
 from .containers import Containers
+from .errors import LoadTestError
 from .load import Load
 from .results import Result, summarize
 from .trips import Trips
@@ -16,11 +17,8 @@ from .worker import READY, Work, play, share_out
 
 START_DELAY_SECONDS = 1
 READY_TIMEOUT_SECONDS = 120
-STOP_TIMEOUT_SECONDS = 10
-
-
-class LoadTestError(Exception):
-    """The run went wrong, so it says nothing. Being slow is a result and not an error."""
+# For the last connections to close and the results to arrive, on a busy machine.
+STOP_TIMEOUT_SECONDS = 30
 
 
 @dataclass(frozen=True)

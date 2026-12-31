@@ -15,6 +15,7 @@ MIX = {
     "delete a stop": 5,
     "add or correct an expense": 5,
 }
+MAX_STOPS_PER_TRIP = 300
 TRAVELLERS = 4
 YES_SHARE = 0.7
 CORRECTION_SHARE = 0.3

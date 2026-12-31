@@ -9,6 +9,7 @@ import gc
 import signal
 import time
 from array import array
+from collections import Counter
 from collections.abc import Sequence
 from contextlib import suppress
 from dataclasses import dataclass
@@ -20,6 +21,8 @@ from .editor import Editor, Seat
 from .load import Load
 
 PROBE_INTERVAL_SECONDS = 0.005
+# For everyone to connect. Those who are turned away try again.
+READY_TIMEOUT_SECONDS = 60
 
 
 @dataclass(frozen=True)
@@ -71,7 +74,10 @@ async def _play(work: Work, parent: Connection) -> Report:
     async with asyncio.TaskGroup() as tasks:
         staying = [tasks.create_task(each.stay_connected()) for each in editors]
         for each in editors:
-            await each.is_ready.wait()
+            try:
+                await asyncio.wait_for(each.is_ready.wait(), READY_TIMEOUT_SECONDS)
+            except TimeoutError as error:
+                raise RuntimeError(f"could not connect: {each.last_failure}") from error
         parent.send(READY)
         start: float = await asyncio.to_thread(parent.recv)
         measured_from = start + work.load.warm_up_seconds
@@ -107,6 +113,7 @@ async def _play(work: Work, parent: Connection) -> Report:
         },
         made_late=made_late,
         lag=lag,
+        kinds=sum((each.kinds for each in editors), Counter()),
         cpu_share=cpu_share,
     )
 

@@ -175,12 +175,12 @@ Traces contain no emails, names, trip contents or queries, and no IDs of users, 
 scripts/load-test.sh > load-test.md
 ```
 
-This starts two sync servers with Postgres, Redis and the proxy, puts load on them, writes a report and removes everything again. It takes about 15 minutes. `--short` only shows that everything works, in about a minute, and CI runs that. `--help` lists the other arguments, `--only` picks parts, and `WAYPOINT_SERVERS=4` in front of the command starts four servers.
+This starts two sync servers with Postgres, Redis and the proxy, puts load on them, writes a report and removes everything again. It takes about 10 minutes. `--short` only shows that everything works, in about a minute, and CI runs that. `--help` lists the other arguments, `--only` picks parts, and `WAYPOINT_SERVERS=4` in front of the command starts four servers.
 
 | Part | What it does |
 | --- | --- |
 | `headline` | 20 editors on one trip make one operation per second each, for two minutes |
-| `editors` | Adds editors to one trip until p99 passes 200 ms, and narrows down where |
+| `editors` | Adds editors to one trip until p99 passes 200 ms, and narrows down where. A load over the target is tried again and counts only if two of up to three tries are over it |
 | `trips` | The same with more and more trips of five editors |
 | `storage` | Plans one trip with 500 to 10,000 operations and compares its snapshot with the operations |
 

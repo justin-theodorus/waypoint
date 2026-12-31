@@ -29,6 +29,8 @@ MAX_MESSAGE_BYTES = MAX_OPERATIONS_PER_MESSAGE * (MAX_OPERATION_BYTES + 1024)
 # What may wait for one replica, in characters. Thousands of ordinary operations.
 MAX_WAITING_LENGTH = 1024 * 1024
 CLOSE_TIMEOUT_SECONDS = 5
+# The load test counts this in the logs.
+READS_TOO_SLOWLY = "Closed a connection because its replica reads too slowly"
 # The same for both, so that nobody can find out which trips exist.
 NO_ACCESS = "This trip does not exist, or you are not a member of it."
 
@@ -96,7 +98,7 @@ class Connection:
             and self._waiting_length
             and self._waiting_length + len(text) > MAX_WAITING_LENGTH
         ):
-            logger.warning("Closed a connection because its replica reads too slowly")
+            logger.warning(READS_TOO_SLOWLY)
             self.finish()
             self._outbox.shutdown(immediate=True)
         self._put(Outgoing(text, propagation, span, len(text)))

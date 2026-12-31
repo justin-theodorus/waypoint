@@ -1,13 +1,15 @@
 """The load test: that it blames whoever was slow, and that its members speak the real protocol."""
 
+import contextlib
 import math
 import multiprocessing
 import os
 import signal
-import threading
 import time
 from array import array
-from collections.abc import Callable
+from collections import Counter
+from collections.abc import Callable, Iterator
+from concurrent.futures import ThreadPoolExecutor
 from random import Random
 
 import psycopg
@@ -16,11 +18,12 @@ from waypoint_core import Replica
 
 from ..loadtest.arrivals import Arrivals, Author, Closures, Received, Report, merge
 from ..loadtest.containers import Containers
+from ..loadtest.errors import LoadTestError
 from ..loadtest.load import Load
 from ..loadtest.planning import Planner
 from ..loadtest.report import Findings, Search, write_report
-from ..loadtest.results import Percentiles, Result, Verdict, percentile
-from ..loadtest.run import LoadTestError, Runner
+from ..loadtest.results import Percentiles, Result, Verdict, percentile, summarize
+from ..loadtest.run import Runner
 from ..loadtest.search import Limit, find_limit
 from ..loadtest.storage import measure_storage
 from ..loadtest.trips import Trips
@@ -28,7 +31,10 @@ from .conftest import Server, StartServer
 
 AUTHOR, OWN = "a1", "b2"
 PAUSE_SECONDS = 0.6
+START_TIMEOUT_SECONDS = 20
 LOAD = Load(trips=1, editors_per_trip=3, rate=20, seconds=2, warm_up_seconds=0.5)
+# Those of the new trip itself, and then some after the warm-up.
+OPERATIONS_BEFORE_PAUSE = 17 + 45
 
 
 @pytest.fixture
@@ -54,30 +60,31 @@ def test_every_operation_reaches_every_other_member(
 
 
 def test_a_pause_of_the_server_shows_in_everything_that_was_due_meanwhile(
-    start_server: StartServer, runner_for: Callable[[Server], Runner]
+    start_server: StartServer, runner_for: Callable[[Server], Runner], postgres_url: str
 ) -> None:
     server = start_server()
-    pausing = threading.Thread(target=_pause_when_edited, args=(server,))
-    pausing.start()
 
-    result = runner_for(server).run(LOAD)
-    pausing.join()
+    with _once_measured(postgres_url, lambda: _pause(server.process.pid)):
+        result = runner_for(server).run(LOAD)
 
-    # A fifth of the two seconds. If editors waited for the server, it would be one operation each.
+    # Almost a third of the two seconds. If editors waited, it would be one operation for each.
     assert result.everyone.p95 > PAUSE_SECONDS / 2
     assert result.everyone.p50 < PAUSE_SECONDS / 2
     assert result.verdict is Verdict.BEYOND
 
 
 def test_a_pause_of_the_generator_is_not_blamed_on_the_server(
-    start_server: StartServer, runner_for: Callable[[Server], Runner]
+    start_server: StartServer, runner_for: Callable[[Server], Runner], postgres_url: str
 ) -> None:
-    server = start_server()
-    pausing = threading.Thread(target=_pause_a_generator_when_edited, args=(server,))
-    pausing.start()
+    def pause_a_generator() -> None:
+        [process, *_] = multiprocessing.active_children()
+        assert process.pid
+        _pause(process.pid)
 
-    result = runner_for(server).run(LOAD)
-    pausing.join()
+    server = start_server()
+
+    with _once_measured(postgres_url, pause_a_generator):
+        result = runner_for(server).run(LOAD)
 
     assert result.everyone.p99 > PAUSE_SECONDS / 2
     assert result.verdict is Verdict.GENERATOR
@@ -87,22 +94,19 @@ def test_members_come_back_after_losing_their_connection(
     start_server: StartServer, runner_for: Callable[[Server], Runner], postgres_url: str
 ) -> None:
     """The server closes every connection of a trip when it cannot store something."""
-    server = start_server()
 
-    def end_a_database_connection() -> None:
-        server.wait_for_log("WebSocket /api/sync")
-        time.sleep(2)
+    def break_storing() -> None:
         with psycopg.connect(postgres_url, autocommit=True) as postgres:
             postgres.execute("ALTER TABLE operations RENAME TO operations_away")
             time.sleep(0.3)
             postgres.execute("ALTER TABLE operations_away RENAME TO operations")
 
-    breaking = threading.Thread(target=end_a_database_connection)
-    breaking.start()
-    result = runner_for(server).run(LOAD)
-    breaking.join()
+    server = start_server()
 
-    assert result.closures.closed + result.closures.cut_off >= 3
+    with _once_measured(postgres_url, break_storing):
+        result = runner_for(server).run(LOAD)
+
+    assert result.closures.closed + result.closures.cut_off >= LOAD.editors
     assert result.missing == 0
 
 
@@ -188,6 +192,25 @@ def test_an_operation_that_misses_a_member_took_forever() -> None:
     assert everyone == pytest.approx([0.4, math.inf])
 
 
+def test_short_pauses_of_several_processes_add_up() -> None:
+    """Each pauses for less than a hundredth of the time, but every operation needs all of them."""
+    reports = []
+    for process in range(3):
+        arrivals = Arrivals({AUTHOR: Author(due=[1.0], first_measured=0)})
+        arrivals.note(AUTHOR, 1, 1.5)
+        lag = array("d", [0.0] * 1000)
+        for moment in range(9):
+            lag[process * 100 + moment] = 0.4
+        report = _report(arrivals, lag)
+        report.made_late.append(0.0)
+        reports.append(report)
+
+    result = summarize(Load(1, 4, 1, 1, 0), reports, {})
+
+    assert result.lag == 0.4
+    assert result.verdict is Verdict.GENERATOR
+
+
 @pytest.mark.parametrize(
     ("share", "expected"), [(0.5, 50), (0.95, 95), (0.99, 99), (0.001, 1), (1, 100)]
 )
@@ -229,10 +252,13 @@ def test_the_search_narrows_down_the_limit(capacity: int, expected: Limit) -> No
     assert find_limit(20, 640, 2, measure) == expected
 
 
-def test_one_miss_does_not_end_the_search() -> None:
-    verdicts = iter([Verdict.BEYOND, Verdict.WITHIN, Verdict.WITHIN])
+def test_a_load_is_over_the_target_if_two_of_three_tries_are() -> None:
+    over, within = Verdict.BEYOND, Verdict.WITHIN
+    disturbed = iter([over, within, within, within])
+    too_much = iter([within, over, within, over])
 
-    assert find_limit(20, 40, 2, lambda _: next(verdicts)) == Limit(40, None)
+    assert find_limit(20, 40, 2, lambda _: next(disturbed)) == Limit(40, None)
+    assert find_limit(1, 2, 1, lambda _: next(too_much)) == Limit(1, 2)
 
 
 def test_the_search_ends_where_the_generator_is_too_slow() -> None:
@@ -243,32 +269,61 @@ def test_the_search_ends_where_the_generator_is_too_slow() -> None:
 
     assert limit == Limit(within=40, beyond=None, generator_failed_at=80)
     search = Search("editors on one trip", "", [(80, _result(math.inf, 0, 1))], limit)
-    report = write_report(Findings({}, None, [search], [], None))
+    report = write_report(Findings({}, searches=[search]))
     assert "The load generator was too slow for 80 editors on one trip" in report
     assert "It is at least 40." in report
     assert "| never |" in report
 
 
-def _pause_when_edited(server: Server) -> None:
-    server.wait_for_log("WebSocket /api/sync")
-    time.sleep(2)
-    server.process.send_signal(signal.SIGSTOP)
+def _wait_until_measured(postgres_url: str, trip_count: int) -> None:
+    """Until the editors of a trip made after these have made more than in the warm-up."""
+    deadline = time.monotonic() + START_TIMEOUT_SECONDS
+    with psycopg.connect(postgres_url, autocommit=True) as postgres:
+        while time.monotonic() < deadline:
+            row = postgres.execute(
+                """
+                SELECT sum(last_seq) FROM replicas JOIN trips ON trips.id = trip_id
+                WHERE created_at = (SELECT max(created_at) FROM trips)
+                  AND (SELECT count(*) FROM trips) > %s
+                """,
+                [trip_count],
+            ).fetchone()
+            if row and (row[0] or 0) > OPERATIONS_BEFORE_PAUSE:
+                return
+            time.sleep(0.02)
+    pytest.fail("the editors did not start")
+
+
+def _count_trips(postgres_url: str) -> int:
+    with psycopg.connect(postgres_url) as postgres:
+        row = postgres.execute("SELECT count(*) FROM trips").fetchone()
+        assert row
+        return int(row[0])
+
+
+@contextlib.contextmanager
+def _once_measured(postgres_url: str, act: Callable[[], None]) -> Iterator[None]:
+    """Do this in the middle of the run inside."""
+    trip_count = _count_trips(postgres_url)
+    with ThreadPoolExecutor(max_workers=1) as pool:
+
+        def wait_and_act() -> None:
+            _wait_until_measured(postgres_url, trip_count)
+            act()
+
+        acting = pool.submit(wait_and_act)
+        yield
+        acting.result()
+
+
+def _pause(process_id: int) -> None:
+    os.kill(process_id, signal.SIGSTOP)
     time.sleep(PAUSE_SECONDS)
-    server.process.send_signal(signal.SIGCONT)
+    os.kill(process_id, signal.SIGCONT)
 
 
-def _pause_a_generator_when_edited(server: Server) -> None:
-    server.wait_for_log("WebSocket /api/sync")
-    time.sleep(2)
-    [process, *_] = multiprocessing.active_children()
-    assert process.pid
-    os.kill(process.pid, signal.SIGSTOP)
-    time.sleep(PAUSE_SECONDS)
-    os.kill(process.pid, signal.SIGCONT)
-
-
-def _report(arrivals: Arrivals) -> Report:
-    return Report(arrivals, Closures(), {}, array("d"), array("d"), 0)
+def _report(arrivals: Arrivals, lag: "array[float] | None" = None) -> Report:
+    return Report(arrivals, Closures(), {}, array("d"), lag or array("d"), Counter(), 0)
 
 
 def _result(p99: float, own_delay: float, cpu_share: float) -> Result:
@@ -283,5 +338,6 @@ def _result(p99: float, own_delay: float, cpu_share: float) -> Result:
         made_late=own_delay / 2,
         lag=own_delay / 2,
         generator_cpu_share=cpu_share,
+        kinds={},
         cpus={},
     )

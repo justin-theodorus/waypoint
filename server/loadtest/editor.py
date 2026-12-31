@@ -8,7 +8,7 @@ So its operations are valid, but they build on its own stops and never on those 
 import asyncio
 import json
 import time
-from collections import deque
+from collections import Counter, deque
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from itertools import batched
@@ -21,18 +21,21 @@ from waypoint_core import (
     operation_from_json,
     operation_to_json,
 )
+from waypoint_server.rooms import MAX_OPERATIONS_PER_MESSAGE
 from websockets.asyncio.client import ClientConnection, connect
 from websockets.exceptions import ConnectionClosed, InvalidHandshake
 
 from .arrivals import Arrivals, Closures, Received
 from .load import Load
-from .planning import Planner
+from .planning import MAX_STOPS_PER_TRIP, Planner
 
-MAX_OPERATIONS_PER_MESSAGE = 100
-MAX_STOPS_PER_TRIP = 300
 # The board waits for a random time below this before it connects again (ADR 0026).
 MAX_RECONNECT_DELAY_SECONDS = 2
 OPEN_TIMEOUT_SECONDS = 30
+# A server that is too busy to say goodbye must not hold up the report.
+CLOSE_TIMEOUT_SECONDS = 1
+# How Uvicorn closes a connection that does not answer its pings.
+NO_ANSWER_CODE = 1011
 
 
 class FaultyError(Exception):
@@ -72,8 +75,11 @@ class Editor:
         self.is_ready = asyncio.Event()
         # Nothing is on its way any more, in either direction.
         self.is_settled = asyncio.Event()
+        # Why it could not connect, if that ever happened.
+        self.last_failure = "no server answered"
         self.acknowledged = 0
         self.closures = Closures()
+        self.kinds = Counter[str]()
 
     async def stay_connected(self) -> None:
         """Take what the servers send and send what is pending, until cancelled."""
@@ -84,6 +90,7 @@ class Editor:
                     additional_headers={"Cookie": f"waypoint_session={self._seat.session}"},
                     proxy=None,
                     open_timeout=OPEN_TIMEOUT_SECONDS,
+                    close_timeout=CLOSE_TIMEOUT_SECONDS,
                     # A page cannot ping either.
                     ping_interval=None,
                     max_size=None,
@@ -94,10 +101,10 @@ class Editor:
             except* ConnectionClosed as ended:
                 [error, *_] = ended.exceptions
                 assert isinstance(error, ConnectionClosed)
-                self.closures += Closures(1, 0) if error.rcvd else Closures(0, 1)
-            except* (OSError, InvalidHandshake):
+                self.closures += _classify(error)
+            except* (OSError, InvalidHandshake) as failed:
                 # Turned away because many connect at once, or no server answers.
-                pass
+                self.last_failure = repr(failed.exceptions[0])
             await asyncio.sleep(random() * MAX_RECONNECT_DELAY_SECONDS)
 
     async def edit(self, due: list[float]) -> None:
@@ -109,6 +116,7 @@ class Editor:
                 await asyncio.sleep(delay)
             self._note_made(each, time.monotonic())
             operation = planner.change(self._replica, time.time_ns() // 1_000_000)
+            self.kinds[type(operation.change).__name__] += 1
             self._received.made(operation.id.seq)
             self._pending.append((operation.id.seq, json.dumps(operation_to_json(operation))))
             self._has_made.set()
@@ -184,3 +192,9 @@ class Editor:
                 await socket.send(f'{{"type": "ops", "ops": [{texts}]}}')
                 [*_, (sent, _)] = batch
             await self._has_made.wait()
+
+
+def _classify(ended: ConnectionClosed) -> Closures:
+    if ended.rcvd is None:
+        return Closures(cut_off=1)
+    return Closures(unresponsive=1) if ended.rcvd.code == NO_ANSWER_CODE else Closures(closed=1)

@@ -1,6 +1,7 @@
 """What a run says about the servers, and whether it says anything about them at all."""
 
 import math
+from collections import Counter
 from collections.abc import Sequence
 from dataclasses import dataclass
 from enum import StrEnum
@@ -48,6 +49,8 @@ class Result:
     made_late: float
     lag: float
     generator_cpu_share: float
+    # How many changes of each kind were made, also in the warm-up.
+    kinds: dict[str, int]
     # Processors that each container used on average, by its name.
     cpus: dict[str, float]
 
@@ -63,6 +66,9 @@ class Result:
 
 
 def summarize(load: Load, reports: Sequence[Report], cpus: dict[str, float]) -> Result:
+    made_late = [late for report in reports for late in report.made_late]
+    # Of the slowest process at each moment, because an operation has to reach the members of all.
+    lag = map(max, zip(*(report.lag for report in reports), strict=False))
     each, everyone = merge(reports, load.editors_per_trip - 1)
     return Result(
         load=load,
@@ -72,10 +78,10 @@ def summarize(load: Load, reports: Sequence[Report], cpus: dict[str, float]) -> 
         deliveries=len(each),
         missing=sum(math.isinf(latency) for latency in each),
         closures=sum((report.closures for report in reports), Closures()),
-        # Of the slowest process, because the others cannot make up for it.
-        made_late=max(percentile(sorted(report.made_late), 0.99) for report in reports),
-        lag=max(percentile(sorted(report.lag), 0.99) for report in reports),
+        made_late=percentile(sorted(made_late), 0.99),
+        lag=percentile(sorted(lag), 0.99),
         generator_cpu_share=max(report.cpu_share for report in reports),
+        kinds=dict(sum((report.kinds for report in reports), Counter[str]()).most_common()),
         cpus=cpus,
     )
 

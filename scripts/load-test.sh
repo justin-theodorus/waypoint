@@ -8,6 +8,11 @@ unset CDPATH
 
 cd "$(dirname "$0")/.."
 
+# Without starting anything first.
+for argument in "$@"; do
+  case $argument in -h | --help) exec uv run python -m server.loadtest --help ;; esac
+done
+
 export COMPOSE_PROJECT_NAME="waypoint-load-$$" COMPOSE_PROFILES=servers
 # Port 0 lets Docker pick a free one.
 export WAYPOINT_PORT=0 WAYPOINT_POSTGRES_PORT=0 WAYPOINT_REDIS_PORT=0
@@ -54,5 +59,6 @@ run uv run python -m server.loadtest \
   --setting "Command=scripts/load-test.sh $*" \
   --setting "Sync servers=$WAYPOINT_SERVERS, behind Caddy in Docker Compose, on this machine" \
   --setting "WAYPOINT_COMPARE_INTERVAL_SECONDS=$WAYPOINT_COMPARE_INTERVAL_SECONDS" \
+  --setting "WAYPOINT_CONNECTIONS_PER_SECOND=$WAYPOINT_CONNECTIONS_PER_SECOND" \
   --setting "WAYPOINT_TRACE_RATIO=$WAYPOINT_TRACE_RATIO" \
   "$@"

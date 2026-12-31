@@ -6,7 +6,9 @@ from collections.abc import Mapping
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 
-SLOW_READER = "Closed a connection because its replica reads too slowly"
+from waypoint_server.rooms import READS_TOO_SLOWLY
+
+from .errors import LoadTestError
 
 
 @dataclass(frozen=True)
@@ -37,7 +39,7 @@ class Containers:
     def count_slow_readers(self) -> int:
         """How many connections the servers have closed because too much was waiting for them."""
         servers = [name for name in self._names if "-server-" in name]
-        return sum(_run("docker", "logs", each).count(SLOW_READER) for each in servers)
+        return sum(_run("docker", "logs", each).count(READS_TOO_SLOWLY) for each in servers)
 
 
 def _names_of(project: str) -> list[str]:
@@ -54,6 +56,8 @@ def _read_cpu(name: str) -> CpuReading:
 
 def _run(*command: str) -> str:
     result = subprocess.run(
-        command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, check=True
+        command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, check=False
     )
+    if result.returncode:
+        raise LoadTestError(f"{' '.join(command)} failed: {result.stdout.strip()}")
     return result.stdout

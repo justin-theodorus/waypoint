@@ -7,8 +7,9 @@ from .results import Verdict
 
 # How far apart the two ends of the answer may be.
 PRECISION = 0.1
-# A single disturbance can make a load miss the target, so it has to miss it twice.
+# A single disturbance can make a load miss the target, so two of up to three tries have to.
 MISSES_NEEDED = 2
+MAX_TRIES = 3
 
 
 @dataclass(frozen=True)
@@ -52,8 +53,14 @@ def find_limit(first: int, largest: int, smallest: int, measure: Callable[[int],
 
 
 def _measure_repeatedly(size: int, measure: Callable[[int], Verdict]) -> Verdict:
-    for _ in range(MISSES_NEEDED):
+    first = measure(size)
+    if first is not Verdict.BEYOND:
+        return first
+    verdicts: list[Verdict] = [first]
+    while len(verdicts) < MAX_TRIES and verdicts.count(Verdict.BEYOND) < MISSES_NEEDED:
         verdict = measure(size)
-        if verdict is Verdict.WITHIN:
-            break
-    return verdict
+        if verdict is Verdict.GENERATOR:
+            return verdict
+        verdicts.append(verdict)
+    is_beyond = verdicts.count(Verdict.BEYOND) >= MISSES_NEEDED
+    return Verdict.BEYOND if is_beyond else Verdict.WITHIN

@@ -12,11 +12,10 @@ from waypoint_server.history import append_operations, find_missing_operations
 from waypoint_server.snapshots import build_snapshot
 from waypoint_server.users import User
 
-from .planning import Planner
+from .planning import MAX_STOPS_PER_TRIP, Planner
 from .trips import Trips
 
 EDITORS = 4
-MAX_STOPS = 300
 # What one person does before the next one takes over.
 OPERATIONS_PER_TURN = 50
 
@@ -28,7 +27,8 @@ class Storage:
     operation_bytes: int
     snapshot_operations: int
     snapshot_bytes: int
-    # What Postgres has compressed the snapshot to.
+    # As Postgres keeps them, compressed where it does that, without indexes.
+    operation_disk_bytes: int
     snapshot_disk_bytes: int
 
 
@@ -53,7 +53,7 @@ async def _measure(
         replicas = [Replica(replica_id, user.id) for user, replica_id in editors]
         for replica in replicas:
             replica.receive(map(operation_from_json, stored))
-        planner = Planner(replicas, MAX_STOPS, Random(trip_id))
+        planner = Planner(replicas, MAX_STOPS_PER_TRIP, Random(trip_id))
         total = len(stored)
         turn = 0
         measured = []
@@ -80,7 +80,8 @@ async def _read_sizes(database: AsyncConnection, trip_id: str) -> Storage:
     cursor = await database.execute(
         """
         SELECT count(*), sum(octet_length(operation::text)), operation_count,
-          octet_length(snapshot::text), pg_column_size(snapshot)
+          octet_length(snapshot::text),
+          sum(pg_column_size(operations.*)), pg_column_size(snapshot)
         FROM operations JOIN snapshots USING (trip_id)
         WHERE trip_id = %s GROUP BY snapshots.trip_id
         """,

@@ -81,15 +81,21 @@ class Received:
 
 @dataclass
 class Closures:
-    """Connections that ended before the run did, by who can tell why."""
+    """Connections that ended before the run did, by what the member could see of it."""
 
     # The server said goodbye, mostly because too much was waiting for the member.
     closed: int = 0
+    # The server had no answer to a ping for 20 seconds, in which the member took nothing either.
+    unresponsive: int = 0
     # The connection was gone without a word.
     cut_off: int = 0
 
     def __add__(self, other: "Closures") -> "Closures":
-        return Closures(self.closed + other.closed, self.cut_off + other.cut_off)
+        return Closures(
+            self.closed + other.closed,
+            self.unresponsive + other.unresponsive,
+            self.cut_off + other.cut_off,
+        )
 
 
 @dataclass
@@ -102,8 +108,11 @@ class Report:
     acknowledged: dict[str, int]
     # How long after it was due the process made each measured operation.
     made_late: "array[float]"
-    # How long after it was due the process got to do anything at all, every few milliseconds.
+    # How long after it was due the process got to do anything at all, every few milliseconds. All
+    # processes note this for the same moments.
     lag: "array[float]"
+    # How many changes of each kind it made.
+    kinds: Counter[str]
     cpu_share: float
 
 
