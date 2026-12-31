@@ -40,7 +40,9 @@ def main() -> int:
     started_at = datetime.now(UTC)
     arguments.report_dir.mkdir(parents=True, exist_ok=True)
     path: Path = arguments.report_dir / f"{started_at:%Y%m%d-%H%M%S}.md"
-    # Ctrl+C removes the stack, so the other ways to stop this do the same.
+    # Ctrl+C removes the stack, so the other ways to stop this do the same. Python does not
+    # listen to it by itself when a script starts this in the background.
+    signal.signal(signal.SIGINT, signal.default_int_handler)
     for each in (signal.SIGTERM, signal.SIGHUP):
         signal.signal(each, lambda *_: signal.raise_signal(signal.SIGINT))
 
