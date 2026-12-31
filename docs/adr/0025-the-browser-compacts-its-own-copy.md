@@ -4,7 +4,7 @@ A replica that is always up to date never gets a snapshot from the server (ADR 0
 
 The snapshot is made in one transaction from what is saved, and not from what the tab has in memory, because another tab may have saved more. If the browser dies in the middle, everything is as it was before.
 
-Pending operations are left out of it and are never deleted by it. They may still be rejected, and nothing could take them out of a snapshot again.
+Pending operations are left out of it and are never deleted by it. They may still be rejected or get new timestamps (ADR 0023), and nothing could take them out of a snapshot again.
 
 ## Consequences
 
