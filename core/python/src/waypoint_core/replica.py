@@ -1,12 +1,13 @@
 from collections import defaultdict
 from collections.abc import Iterable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date, timedelta
 
 from waypoint_core.balances import Balance, balances
 from waypoint_core.fugue import FugueList
 from waypoint_core.ids import is_hex_id
 from waypoint_core.operations import (
+    MAX_CLOCK_LEAD_MS,
     AddDay,
     AddExpense,
     AddStop,
@@ -320,6 +321,33 @@ class Replica:
                     arrived.extend(self._held.pop(candidate.id, {}).values())
                 else:
                     self._held.setdefault(missing, {}).setdefault(candidate.id, candidate)
+
+    def restamp(
+        self, operations: Iterable[Operation], *, server_ms: int, lead_ms: int
+    ) -> list[Operation]:
+        """Take in pending operations, after correcting those that a wrong clock put in the future.
+
+        server_ms is the server's time, and lead_ms how far the clock that they were made with is
+        ahead of it. An operation too far ahead gets the time at which it was really made, but
+        always comes after everything else here. Returns all of them in their original order, as
+        they are now.
+
+        No other replica may have them (ADR 0023), and neither may this one.
+        """
+        restamped = []
+        latest = self._latest
+        for operation in sorted(operations, key=lambda each: (each.timestamp, each.id)):
+            if self._has(operation.id):
+                raise ValueError("the operation already has its timestamp here")
+            made_ms = operation.timestamp.wall_ms
+            if made_ms > server_ms + MAX_CLOCK_LEAD_MS:
+                timestamp = latest.next(min(made_ms - lead_ms, server_ms))
+                operation = replace(operation, timestamp=timestamp)
+            # Not self._latest, which leaves out what is held.
+            latest = max(latest, operation.timestamp)
+            restamped.append(operation)
+        self.receive(restamped)
+        return restamped
 
     def trip(self) -> Trip:
         start_date = self._fields.get("start_date")

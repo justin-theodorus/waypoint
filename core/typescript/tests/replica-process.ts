@@ -10,6 +10,7 @@ import {
   operationFromJson,
   operationToJson,
   Replica,
+  type ServerClock,
   snapshotFromJson,
   snapshotToJson,
 } from '../src/index.ts'
@@ -17,7 +18,7 @@ import { tripToJson } from './trip-json.ts'
 
 type LocalChange = Exclude<
   keyof Replica,
-  'receive' | 'trip' | 'versionVector' | 'missingFrom' | 'snapshot'
+  'receive' | 'restamp' | 'trip' | 'versionVector' | 'missingFrom' | 'snapshot'
 >
 
 const replicas = new Map<string, Replica>()
@@ -33,6 +34,10 @@ function call(replica: Replica, method: string, args: unknown[]): unknown {
     case 'receive':
       replica.receive((args[0] as unknown[]).map(operationFromJson))
       return null
+    case 'restamp': {
+      const operations = (args[0] as unknown[]).map(operationFromJson)
+      return replica.restamp(operations, args[1] as ServerClock).map(operationToJson)
+    }
     case 'trip':
       return tripToJson(replica.trip())
     case 'versionVector':

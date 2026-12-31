@@ -1,0 +1,1037 @@
+{
+  "description": "Every kind of change in format 1, after a snapshot in format 1. Never edit this file.",
+  "start_from": {
+    "format_version": 1,
+    "version_vector": {
+      "a1": 3
+    },
+    "latest_timestamp": {
+      "wall_ms": 1767225600003,
+      "counter": 1
+    },
+    "operations": [
+      {
+        "format_version": 1,
+        "id": {
+          "replica_id": "a1",
+          "seq": 1
+        },
+        "timestamp": {
+          "wall_ms": 1767225600001,
+          "counter": 1
+        },
+        "author": "a11ce0",
+        "change": {
+          "type": "set_trip_field",
+          "field": "name",
+          "value": "Lisbon with friends"
+        }
+      },
+      {
+        "format_version": 1,
+        "id": {
+          "replica_id": "a1",
+          "seq": 2
+        },
+        "timestamp": {
+          "wall_ms": 1767225600002,
+          "counter": 0
+        },
+        "author": "a11ce0",
+        "change": {
+          "type": "set_trip_field",
+          "field": "start_date",
+          "value": "2027-05-01"
+        }
+      },
+      {
+        "format_version": 1,
+        "id": {
+          "replica_id": "a1",
+          "seq": 3
+        },
+        "timestamp": {
+          "wall_ms": 1767225600003,
+          "counter": 1
+        },
+        "author": "a11ce0",
+        "change": {
+          "type": "add_day",
+          "place": {
+            "parent": null,
+            "side": "right"
+          }
+        }
+      }
+    ]
+  },
+  "steps": [
+    {
+      "receive": [
+        {
+          "format_version": 1,
+          "id": {
+            "replica_id": "a1",
+            "seq": 4
+          },
+          "timestamp": {
+            "wall_ms": 1767225600004,
+            "counter": 0
+          },
+          "author": "a11ce0",
+          "change": {
+            "type": "set_trip_field",
+            "field": "destination",
+            "value": "Lisbon"
+          }
+        },
+        {
+          "format_version": 1,
+          "id": {
+            "replica_id": "a1",
+            "seq": 5
+          },
+          "timestamp": {
+            "wall_ms": 1767225600005,
+            "counter": 1
+          },
+          "author": "a11ce0",
+          "change": {
+            "type": "add_day",
+            "place": {
+              "parent": {
+                "replica_id": "a1",
+                "seq": 3
+              },
+              "side": "right"
+            }
+          }
+        },
+        {
+          "format_version": 1,
+          "id": {
+            "replica_id": "a1",
+            "seq": 6
+          },
+          "timestamp": {
+            "wall_ms": 1767225600006,
+            "counter": 0
+          },
+          "author": "a11ce0",
+          "change": {
+            "type": "add_day",
+            "place": {
+              "parent": {
+                "replica_id": "a1",
+                "seq": 5
+              },
+              "side": "right"
+            }
+          }
+        },
+        {
+          "format_version": 1,
+          "id": {
+            "replica_id": "a1",
+            "seq": 7
+          },
+          "timestamp": {
+            "wall_ms": 1767225600007,
+            "counter": 1
+          },
+          "author": "a11ce0",
+          "change": {
+            "type": "move_day",
+            "day": {
+              "replica_id": "a1",
+              "seq": 6
+            },
+            "place": {
+              "parent": {
+                "replica_id": "a1",
+                "seq": 3
+              },
+              "side": "left"
+            }
+          }
+        },
+        {
+          "format_version": 1,
+          "id": {
+            "replica_id": "a1",
+            "seq": 8
+          },
+          "timestamp": {
+            "wall_ms": 1767225600008,
+            "counter": 0
+          },
+          "author": "a11ce0",
+          "change": {
+            "type": "delete_day",
+            "day": {
+              "replica_id": "a1",
+              "seq": 5
+            }
+          }
+        },
+        {
+          "format_version": 1,
+          "id": {
+            "replica_id": "a1",
+            "seq": 9
+          },
+          "timestamp": {
+            "wall_ms": 1767225600009,
+            "counter": 1
+          },
+          "author": "a11ce0",
+          "change": {
+            "type": "restore_day",
+            "day": {
+              "replica_id": "a1",
+              "seq": 5
+            }
+          }
+        },
+        {
+          "format_version": 1,
+          "id": {
+            "replica_id": "a1",
+            "seq": 10
+          },
+          "timestamp": {
+            "wall_ms": 1767225600010,
+            "counter": 0
+          },
+          "author": "a11ce0",
+          "change": {
+            "type": "add_stop",
+            "day": {
+              "replica_id": "a1",
+              "seq": 3
+            },
+            "place": {
+              "parent": null,
+              "side": "right"
+            }
+          }
+        },
+        {
+          "format_version": 1,
+          "id": {
+            "replica_id": "a1",
+            "seq": 11
+          },
+          "timestamp": {
+            "wall_ms": 1767225600011,
+            "counter": 1
+          },
+          "author": "a11ce0",
+          "change": {
+            "type": "add_stop",
+            "day": null,
+            "place": {
+              "parent": null,
+              "side": "right"
+            }
+          }
+        },
+        {
+          "format_version": 1,
+          "id": {
+            "replica_id": "a1",
+            "seq": 12
+          },
+          "timestamp": {
+            "wall_ms": 1767225600012,
+            "counter": 0
+          },
+          "author": "a11ce0",
+          "change": {
+            "type": "move_stop",
+            "stop": {
+              "replica_id": "a1",
+              "seq": 11
+            },
+            "day": {
+              "replica_id": "a1",
+              "seq": 3
+            },
+            "place": {
+              "parent": {
+                "replica_id": "a1",
+                "seq": 10
+              },
+              "side": "right"
+            }
+          }
+        },
+        {
+          "format_version": 1,
+          "id": {
+            "replica_id": "a1",
+            "seq": 13
+          },
+          "timestamp": {
+            "wall_ms": 1767225600013,
+            "counter": 1
+          },
+          "author": "a11ce0",
+          "change": {
+            "type": "set_stop_field",
+            "stop": {
+              "replica_id": "a1",
+              "seq": 10
+            },
+            "field": "name",
+            "value": "Castelo de São Jorge"
+          }
+        },
+        {
+          "format_version": 1,
+          "id": {
+            "replica_id": "a1",
+            "seq": 14
+          },
+          "timestamp": {
+            "wall_ms": 1767225600014,
+            "counter": 0
+          },
+          "author": "a11ce0",
+          "change": {
+            "type": "set_stop_field",
+            "stop": {
+              "replica_id": "a1",
+              "seq": 10
+            },
+            "field": "time",
+            "value": "09:30"
+          }
+        },
+        {
+          "format_version": 1,
+          "id": {
+            "replica_id": "a1",
+            "seq": 15
+          },
+          "timestamp": {
+            "wall_ms": 1767225600015,
+            "counter": 1
+          },
+          "author": "a11ce0",
+          "change": {
+            "type": "set_stop_field",
+            "stop": {
+              "replica_id": "a1",
+              "seq": 10
+            },
+            "field": "notes",
+            "value": "Tickets at the gate\nGo early"
+          }
+        },
+        {
+          "format_version": 1,
+          "id": {
+            "replica_id": "a1",
+            "seq": 16
+          },
+          "timestamp": {
+            "wall_ms": 1767225600016,
+            "counter": 0
+          },
+          "author": "a11ce0",
+          "change": {
+            "type": "set_stop_field",
+            "stop": {
+              "replica_id": "a1",
+              "seq": 10
+            },
+            "field": "link",
+            "value": "https://castelodesaojorge.pt/"
+          }
+        },
+        {
+          "format_version": 1,
+          "id": {
+            "replica_id": "a1",
+            "seq": 17
+          },
+          "timestamp": {
+            "wall_ms": 1767225600017,
+            "counter": 1
+          },
+          "author": "a11ce0",
+          "change": {
+            "type": "set_stop_field",
+            "stop": {
+              "replica_id": "a1",
+              "seq": 11
+            },
+            "field": "notes",
+            "value": "Where?"
+          }
+        },
+        {
+          "format_version": 1,
+          "id": {
+            "replica_id": "a1",
+            "seq": 18
+          },
+          "timestamp": {
+            "wall_ms": 1767225600018,
+            "counter": 0
+          },
+          "author": "a11ce0",
+          "change": {
+            "type": "set_stop_field",
+            "stop": {
+              "replica_id": "a1",
+              "seq": 11
+            },
+            "field": "notes",
+            "value": null
+          }
+        },
+        {
+          "format_version": 1,
+          "id": {
+            "replica_id": "a1",
+            "seq": 19
+          },
+          "timestamp": {
+            "wall_ms": 1767225600019,
+            "counter": 1
+          },
+          "author": "a11ce0",
+          "change": {
+            "type": "set_stop_field",
+            "stop": {
+              "replica_id": "a1",
+              "seq": 11
+            },
+            "field": "name",
+            "value": "Lunch"
+          }
+        },
+        {
+          "format_version": 1,
+          "id": {
+            "replica_id": "a1",
+            "seq": 20
+          },
+          "timestamp": {
+            "wall_ms": 1767225600020,
+            "counter": 0
+          },
+          "author": "a11ce0",
+          "change": {
+            "type": "set_stop_location",
+            "stop": {
+              "replica_id": "a1",
+              "seq": 10
+            },
+            "location": {
+              "latitude_e6": 38713900,
+              "longitude_e6": -9133500
+            }
+          }
+        },
+        {
+          "format_version": 1,
+          "id": {
+            "replica_id": "a1",
+            "seq": 21
+          },
+          "timestamp": {
+            "wall_ms": 1767225600021,
+            "counter": 1
+          },
+          "author": "a11ce0",
+          "change": {
+            "type": "set_vote",
+            "stop": {
+              "replica_id": "a1",
+              "seq": 10
+            },
+            "value": true
+          }
+        },
+        {
+          "format_version": 1,
+          "id": {
+            "replica_id": "a1",
+            "seq": 22
+          },
+          "timestamp": {
+            "wall_ms": 1767225600022,
+            "counter": 0
+          },
+          "author": "a11ce0",
+          "change": {
+            "type": "set_vote",
+            "stop": {
+              "replica_id": "a1",
+              "seq": 11
+            },
+            "value": false
+          }
+        },
+        {
+          "format_version": 1,
+          "id": {
+            "replica_id": "a1",
+            "seq": 23
+          },
+          "timestamp": {
+            "wall_ms": 1767225600023,
+            "counter": 1
+          },
+          "author": "a11ce0",
+          "change": {
+            "type": "set_stop_location",
+            "stop": {
+              "replica_id": "a1",
+              "seq": 11
+            },
+            "location": null
+          }
+        },
+        {
+          "format_version": 1,
+          "id": {
+            "replica_id": "a1",
+            "seq": 24
+          },
+          "timestamp": {
+            "wall_ms": 1767225600024,
+            "counter": 0
+          },
+          "author": "a11ce0",
+          "change": {
+            "type": "delete_stop",
+            "stop": {
+              "replica_id": "a1",
+              "seq": 11
+            }
+          }
+        },
+        {
+          "format_version": 1,
+          "id": {
+            "replica_id": "a1",
+            "seq": 25
+          },
+          "timestamp": {
+            "wall_ms": 1767225600025,
+            "counter": 1
+          },
+          "author": "a11ce0",
+          "change": {
+            "type": "restore_stop",
+            "stop": {
+              "replica_id": "a1",
+              "seq": 11
+            }
+          }
+        },
+        {
+          "format_version": 1,
+          "id": {
+            "replica_id": "a1",
+            "seq": 26
+          },
+          "timestamp": {
+            "wall_ms": 1767225600026,
+            "counter": 0
+          },
+          "author": "a11ce0",
+          "change": {
+            "type": "set_vote",
+            "stop": {
+              "replica_id": "a1",
+              "seq": 11
+            },
+            "value": null
+          }
+        },
+        {
+          "format_version": 1,
+          "id": {
+            "replica_id": "a1",
+            "seq": 27
+          },
+          "timestamp": {
+            "wall_ms": 1767225600027,
+            "counter": 1
+          },
+          "author": "a11ce0",
+          "change": {
+            "type": "add_traveller",
+            "name": "Ada"
+          }
+        },
+        {
+          "format_version": 1,
+          "id": {
+            "replica_id": "a1",
+            "seq": 28
+          },
+          "timestamp": {
+            "wall_ms": 1767225600028,
+            "counter": 0
+          },
+          "author": "a11ce0",
+          "change": {
+            "type": "add_traveller",
+            "name": "Grase"
+          }
+        },
+        {
+          "format_version": 1,
+          "id": {
+            "replica_id": "a1",
+            "seq": 29
+          },
+          "timestamp": {
+            "wall_ms": 1767225600029,
+            "counter": 1
+          },
+          "author": "a11ce0",
+          "change": {
+            "type": "set_traveller_name",
+            "traveller": {
+              "replica_id": "a1",
+              "seq": 28
+            },
+            "name": "Grace"
+          }
+        },
+        {
+          "format_version": 1,
+          "id": {
+            "replica_id": "a1",
+            "seq": 30
+          },
+          "timestamp": {
+            "wall_ms": 1767225600030,
+            "counter": 0
+          },
+          "author": "a11ce0",
+          "change": {
+            "type": "set_traveller_member",
+            "traveller": {
+              "replica_id": "a1",
+              "seq": 27
+            },
+            "member": "a11ce0"
+          }
+        },
+        {
+          "format_version": 1,
+          "id": {
+            "replica_id": "a1",
+            "seq": 31
+          },
+          "timestamp": {
+            "wall_ms": 1767225600031,
+            "counter": 1
+          },
+          "author": "a11ce0",
+          "change": {
+            "type": "delete_traveller",
+            "traveller": {
+              "replica_id": "a1",
+              "seq": 28
+            }
+          }
+        },
+        {
+          "format_version": 1,
+          "id": {
+            "replica_id": "a1",
+            "seq": 32
+          },
+          "timestamp": {
+            "wall_ms": 1767225600032,
+            "counter": 0
+          },
+          "author": "a11ce0",
+          "change": {
+            "type": "restore_traveller",
+            "traveller": {
+              "replica_id": "a1",
+              "seq": 28
+            }
+          }
+        },
+        {
+          "format_version": 1,
+          "id": {
+            "replica_id": "a1",
+            "seq": 33
+          },
+          "timestamp": {
+            "wall_ms": 1767225600033,
+            "counter": 1
+          },
+          "author": "a11ce0",
+          "change": {
+            "type": "add_expense",
+            "revision": {
+              "description": "Dinner",
+              "amount": 3001,
+              "currency": "EUR",
+              "payer": {
+                "replica_id": "a1",
+                "seq": 27
+              },
+              "split": {
+                "type": "equal",
+                "travellers": [
+                  {
+                    "replica_id": "a1",
+                    "seq": 27
+                  },
+                  {
+                    "replica_id": "a1",
+                    "seq": 28
+                  }
+                ]
+              }
+            }
+          }
+        },
+        {
+          "format_version": 1,
+          "id": {
+            "replica_id": "a1",
+            "seq": 34
+          },
+          "timestamp": {
+            "wall_ms": 1767225600034,
+            "counter": 0
+          },
+          "author": "a11ce0",
+          "change": {
+            "type": "correct_expense",
+            "expense": {
+              "replica_id": "a1",
+              "seq": 33
+            },
+            "revision": {
+              "description": "Dinner at the harbour",
+              "amount": 3000,
+              "currency": "EUR",
+              "payer": {
+                "replica_id": "a1",
+                "seq": 27
+              },
+              "split": {
+                "type": "exact",
+                "shares": [
+                  {
+                    "traveller": {
+                      "replica_id": "a1",
+                      "seq": 27
+                    },
+                    "amount": 1000
+                  },
+                  {
+                    "traveller": {
+                      "replica_id": "a1",
+                      "seq": 28
+                    },
+                    "amount": 2000
+                  }
+                ]
+              }
+            }
+          }
+        },
+        {
+          "format_version": 1,
+          "id": {
+            "replica_id": "a1",
+            "seq": 35
+          },
+          "timestamp": {
+            "wall_ms": 1767225600035,
+            "counter": 1
+          },
+          "author": "a11ce0",
+          "change": {
+            "type": "delete_expense",
+            "expense": {
+              "replica_id": "a1",
+              "seq": 33
+            }
+          }
+        },
+        {
+          "format_version": 1,
+          "id": {
+            "replica_id": "a1",
+            "seq": 36
+          },
+          "timestamp": {
+            "wall_ms": 1767225600036,
+            "counter": 0
+          },
+          "author": "a11ce0",
+          "change": {
+            "type": "restore_expense",
+            "expense": {
+              "replica_id": "a1",
+              "seq": 33
+            }
+          }
+        },
+        {
+          "format_version": 1,
+          "id": {
+            "replica_id": "a1",
+            "seq": 37
+          },
+          "timestamp": {
+            "wall_ms": 1767225600037,
+            "counter": 1
+          },
+          "author": "a11ce0",
+          "change": {
+            "type": "add_expense",
+            "revision": {
+              "description": "Tram",
+              "amount": 301,
+              "currency": "EUR",
+              "payer": {
+                "replica_id": "a1",
+                "seq": 28
+              },
+              "split": {
+                "type": "equal",
+                "travellers": [
+                  {
+                    "replica_id": "a1",
+                    "seq": 27
+                  },
+                  {
+                    "replica_id": "a1",
+                    "seq": 28
+                  }
+                ]
+              }
+            }
+          }
+        },
+        {
+          "format_version": 1,
+          "id": {
+            "replica_id": "a1",
+            "seq": 38
+          },
+          "timestamp": {
+            "wall_ms": 1767225600038,
+            "counter": 0
+          },
+          "author": "a11ce0",
+          "change": {
+            "type": "set_traveller_member",
+            "traveller": {
+              "replica_id": "a1",
+              "seq": 28
+            },
+            "member": "b0b000"
+          }
+        },
+        {
+          "format_version": 1,
+          "id": {
+            "replica_id": "a1",
+            "seq": 39
+          },
+          "timestamp": {
+            "wall_ms": 1767225600039,
+            "counter": 1
+          },
+          "author": "a11ce0",
+          "change": {
+            "type": "set_traveller_member",
+            "traveller": {
+              "replica_id": "a1",
+              "seq": 28
+            },
+            "member": null
+          }
+        }
+      ],
+      "trip": {
+        "name": "Lisbon with friends",
+        "start_date": "2027-05-01",
+        "destination": "Lisbon",
+        "days": [
+          {
+            "id": {
+              "replica_id": "a1",
+              "seq": 6
+            },
+            "date": "2027-05-01",
+            "stops": []
+          },
+          {
+            "id": {
+              "replica_id": "a1",
+              "seq": 3
+            },
+            "date": "2027-05-02",
+            "stops": [
+              {
+                "id": {
+                  "replica_id": "a1",
+                  "seq": 10
+                },
+                "name": "Castelo de São Jorge",
+                "time": "09:30",
+                "notes": "Tickets at the gate\nGo early",
+                "link": "https://castelodesaojorge.pt/",
+                "location": {
+                  "latitude_e6": 38713900,
+                  "longitude_e6": -9133500
+                },
+                "yes_votes": ["a11ce0"],
+                "no_votes": []
+              },
+              {
+                "id": {
+                  "replica_id": "a1",
+                  "seq": 11
+                },
+                "name": "Lunch",
+                "time": null,
+                "notes": null,
+                "link": null,
+                "location": null,
+                "yes_votes": [],
+                "no_votes": []
+              }
+            ]
+          },
+          {
+            "id": {
+              "replica_id": "a1",
+              "seq": 5
+            },
+            "date": "2027-05-03",
+            "stops": []
+          }
+        ],
+        "ideas": [],
+        "travellers": [
+          {
+            "id": {
+              "replica_id": "a1",
+              "seq": 27
+            },
+            "name": "Ada",
+            "member": "a11ce0"
+          },
+          {
+            "id": {
+              "replica_id": "a1",
+              "seq": 28
+            },
+            "name": "Grace",
+            "member": null
+          }
+        ],
+        "removed_travellers": [],
+        "expenses": [
+          {
+            "id": {
+              "replica_id": "a1",
+              "seq": 33
+            },
+            "revision": {
+              "description": "Dinner at the harbour",
+              "amount": 3000,
+              "currency": "EUR",
+              "payer": {
+                "replica_id": "a1",
+                "seq": 27
+              },
+              "split": {
+                "type": "exact",
+                "shares": [
+                  {
+                    "traveller": {
+                      "replica_id": "a1",
+                      "seq": 27
+                    },
+                    "amount": 1000
+                  },
+                  {
+                    "traveller": {
+                      "replica_id": "a1",
+                      "seq": 28
+                    },
+                    "amount": 2000
+                  }
+                ]
+              }
+            },
+            "is_repayment": false
+          },
+          {
+            "id": {
+              "replica_id": "a1",
+              "seq": 37
+            },
+            "revision": {
+              "description": "Tram",
+              "amount": 301,
+              "currency": "EUR",
+              "payer": {
+                "replica_id": "a1",
+                "seq": 28
+              },
+              "split": {
+                "type": "equal",
+                "travellers": [
+                  {
+                    "replica_id": "a1",
+                    "seq": 27
+                  },
+                  {
+                    "replica_id": "a1",
+                    "seq": 28
+                  }
+                ]
+              }
+            },
+            "is_repayment": false
+          }
+        ],
+        "balances": [
+          {
+            "currency": "EUR",
+            "traveller": {
+              "replica_id": "a1",
+              "seq": 27
+            },
+            "amount": 1849
+          },
+          {
+            "currency": "EUR",
+            "traveller": {
+              "replica_id": "a1",
+              "seq": 28
+            },
+            "amount": -1849
+          }
+        ]
+      },
+      "version_vector": {
+        "a1": 39
+      }
+    }
+  ]
+}

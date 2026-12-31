@@ -21,6 +21,7 @@ from hypothesis import settings
 from hypothesis import strategies as st
 from hypothesis.stateful import RuleBasedStateMachine, initialize, precondition, rule
 from waypoint_core import (
+    MAX_CLOCK_LEAD_MS,
     AddDay,
     AddExpense,
     AddStop,
@@ -73,7 +74,9 @@ REPLICA_PROCESS = Path(__file__).parents[2] / "typescript/tests/replica-process.
 # A replica that is replaced gets a new ID, but keeps its key in USERS.
 replica_ids = st.sampled_from(list(USERS))
 # So few times that clocks often tie, and often run backwards.
-times = st.integers(min_value=0, max_value=3)
+few_times = st.integers(min_value=0, max_value=3)
+# Some clocks are more than a minute fast.
+times = few_times | few_times.map(lambda time: time + MAX_CLOCK_LEAD_MS + 1)
 # Everything a text field accepts: no NUL and no lone surrogates.
 texts = st.text(st.characters(exclude_characters="\0", exclude_categories=["Cs"]), max_size=3)
 text_fields: st.SearchStrategy[TripField] = st.sampled_from(["name", "destination"])
@@ -345,6 +348,18 @@ class TypeScriptReplica:
         self._trip = None
         call_typescript(self._name, "receive", list(map(operation_to_json, operations)))
 
+    def restamp(
+        self, operations: Iterable[Operation], *, server_ms: int, lead_ms: int
+    ) -> list[Operation]:
+        self._trip = None
+        restamped = call_typescript(
+            self._name,
+            "restamp",
+            list(map(operation_to_json, operations)),
+            {"serverMs": server_ms, "leadMs": lead_ms},
+        )
+        return list(map(operation_from_json, restamped))
+
     def trip(self) -> Trip:
         if self._trip is None:
             self._trip = trip_from_json(call_typescript(self._name, "trip"))
@@ -563,6 +578,8 @@ class ConvergenceMachine(RuleBasedStateMachine):
         self.replicas = {key: self.new_replica(key, user) for key, user in USERS.items()}
         self.replica_ids = {key: key for key in USERS}
         self.operations: list[Operation] = []
+        # Those that may be on another replica, so that they must stay as they are.
+        self.sent: set[OperationId] = set()
         self.random = Random(0)
 
     @initialize(seed=st.integers(min_value=0, max_value=2**32))
@@ -794,11 +811,46 @@ class ConvergenceMachine(RuleBasedStateMachine):
         """Reopen a replica from its own snapshot, or replace it by a new one from another's."""
         if source != replica_id:
             self.replica_ids[replica_id] += "1"
+            self.sent.update(operation.id for operation in self.applied(source))
         original = self.replicas[source]
         loaded = self.load_snapshot(original, self.replica_ids[replica_id], USERS[replica_id])
         assert loaded.trip() == original.trip()
         assert loaded.version_vector() == original.version_vector()
         self.replicas[replica_id] = loaded
+
+    @rule(replica_id=replica_ids, server_ms=few_times, lead_ms=times)
+    def restamp(self, replica_id: str, server_ms: int, lead_ms: int) -> None:
+        """Correct what is pending on a replica, as it does when it connects."""
+        pending = self.pending(replica_id)
+        ids = {operation.id for operation in pending}
+        others = [each for each in self.applied(replica_id) if each.id not in ids]
+        # The server never passes on an operation that is too far ahead of its clock.
+        latest_ms = max((each.timestamp.wall_ms for each in others), default=0)
+        server_ms = max(server_ms, latest_ms - MAX_CLOCK_LEAD_MS)
+        before = self.replicas[replica_id].trip()
+
+        corrected = self.new_replica(self.replica_ids[replica_id], USERS[replica_id])
+        corrected.receive(others)
+        restamped = corrected.restamp(pending, server_ms=server_ms, lead_ms=lead_ms)
+
+        assert [each.id for each in in_order(restamped)] == [each.id for each in in_order(pending)]
+        for original, now in zip(in_order(pending), restamped, strict=True):
+            is_too_far_ahead = original.timestamp.wall_ms > server_ms + MAX_CLOCK_LEAD_MS
+            assert is_too_far_ahead or now == original
+        # They still win over everything that was seen here.
+        assert corrected.trip() == before
+        self.replicas[replica_id] = corrected
+        self.operations = [each for each in self.operations if each.id not in ids] + restamped
+
+    def pending(self, replica_id: str) -> list[Operation]:
+        """The changes made here since the last one that may be on another replica."""
+        own = [
+            operation
+            for operation in self.applied(replica_id)
+            if operation.id.replica_id == self.replica_ids[replica_id]
+        ]
+        last_sent = max((each.id.seq for each in own if each.id in self.sent), default=0)
+        return [operation for operation in own if operation.id.seq > last_sent]
 
     def set_trip_field(self, replica_id: str, field: TripField, value: str, now_ms: int) -> None:
         replica = self.replicas[replica_id]
@@ -901,6 +953,8 @@ class ConvergenceMachine(RuleBasedStateMachine):
         ]
 
     def deliver(self, replica_id: str, operations: Iterable[Operation]) -> None:
+        operations = list(operations)
+        self.sent.update(operation.id for operation in operations)
         text = json.dumps([operation_to_json(operation) for operation in operations])
         self.replicas[replica_id].receive(operation_from_json(value) for value in json.loads(text))
 

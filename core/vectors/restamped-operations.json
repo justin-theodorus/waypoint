@@ -1,0 +1,797 @@
+{
+  "description": "Pending operations, and the timestamps they must have once they are corrected (ADR 0023).",
+  "cases": [
+    {
+      "description": "a clock that is a day fast",
+      "known": [
+        {
+          "format_version": 1,
+          "id": {
+            "replica_id": "b",
+            "seq": 1
+          },
+          "timestamp": {
+            "wall_ms": 1767214800000,
+            "counter": 4
+          },
+          "author": "a11ce0",
+          "change": {
+            "type": "set_trip_field",
+            "field": "name",
+            "value": "Seen before"
+          }
+        }
+      ],
+      "pending": [
+        {
+          "format_version": 1,
+          "id": {
+            "replica_id": "a",
+            "seq": 1
+          },
+          "timestamp": {
+            "wall_ms": 1767304800000,
+            "counter": 0
+          },
+          "author": "a11ce0",
+          "change": {
+            "type": "set_trip_field",
+            "field": "name",
+            "value": "Name 1"
+          }
+        },
+        {
+          "format_version": 1,
+          "id": {
+            "replica_id": "a",
+            "seq": 2
+          },
+          "timestamp": {
+            "wall_ms": 1767308400000,
+            "counter": 0
+          },
+          "author": "a11ce0",
+          "change": {
+            "type": "set_trip_field",
+            "field": "name",
+            "value": "Name 2"
+          }
+        }
+      ],
+      "server_ms": 1767225600000,
+      "lead_ms": 86400000,
+      "restamped": [
+        {
+          "id": {
+            "replica_id": "a",
+            "seq": 1
+          },
+          "timestamp": {
+            "wall_ms": 1767218400000,
+            "counter": 0
+          }
+        },
+        {
+          "id": {
+            "replica_id": "a",
+            "seq": 2
+          },
+          "timestamp": {
+            "wall_ms": 1767222000000,
+            "counter": 0
+          }
+        }
+      ]
+    },
+    {
+      "description": "a clock that is a day slow",
+      "known": [
+        {
+          "format_version": 1,
+          "id": {
+            "replica_id": "b",
+            "seq": 1
+          },
+          "timestamp": {
+            "wall_ms": 1767214800000,
+            "counter": 4
+          },
+          "author": "a11ce0",
+          "change": {
+            "type": "set_trip_field",
+            "field": "name",
+            "value": "Seen before"
+          }
+        }
+      ],
+      "pending": [
+        {
+          "format_version": 1,
+          "id": {
+            "replica_id": "a",
+            "seq": 1
+          },
+          "timestamp": {
+            "wall_ms": 1767132000000,
+            "counter": 0
+          },
+          "author": "a11ce0",
+          "change": {
+            "type": "set_trip_field",
+            "field": "name",
+            "value": "Name 1"
+          }
+        },
+        {
+          "format_version": 1,
+          "id": {
+            "replica_id": "a",
+            "seq": 2
+          },
+          "timestamp": {
+            "wall_ms": 1767135600000,
+            "counter": 0
+          },
+          "author": "a11ce0",
+          "change": {
+            "type": "set_trip_field",
+            "field": "name",
+            "value": "Name 2"
+          }
+        }
+      ],
+      "server_ms": 1767225600000,
+      "lead_ms": -86400000,
+      "restamped": [
+        {
+          "id": {
+            "replica_id": "a",
+            "seq": 1
+          },
+          "timestamp": {
+            "wall_ms": 1767132000000,
+            "counter": 0
+          }
+        },
+        {
+          "id": {
+            "replica_id": "a",
+            "seq": 2
+          },
+          "timestamp": {
+            "wall_ms": 1767135600000,
+            "counter": 0
+          }
+        }
+      ]
+    },
+    {
+      "description": "a minute ahead is allowed, and a millisecond more is not",
+      "known": [
+        {
+          "format_version": 1,
+          "id": {
+            "replica_id": "b",
+            "seq": 1
+          },
+          "timestamp": {
+            "wall_ms": 1767214800000,
+            "counter": 4
+          },
+          "author": "a11ce0",
+          "change": {
+            "type": "set_trip_field",
+            "field": "name",
+            "value": "Seen before"
+          }
+        }
+      ],
+      "pending": [
+        {
+          "format_version": 1,
+          "id": {
+            "replica_id": "a",
+            "seq": 1
+          },
+          "timestamp": {
+            "wall_ms": 1767225660000,
+            "counter": 0
+          },
+          "author": "a11ce0",
+          "change": {
+            "type": "set_trip_field",
+            "field": "name",
+            "value": "Name 1"
+          }
+        },
+        {
+          "format_version": 1,
+          "id": {
+            "replica_id": "a",
+            "seq": 2
+          },
+          "timestamp": {
+            "wall_ms": 1767225660001,
+            "counter": 0
+          },
+          "author": "a11ce0",
+          "change": {
+            "type": "set_trip_field",
+            "field": "name",
+            "value": "Name 2"
+          }
+        }
+      ],
+      "server_ms": 1767225600000,
+      "lead_ms": 60001,
+      "restamped": [
+        {
+          "id": {
+            "replica_id": "a",
+            "seq": 1
+          },
+          "timestamp": {
+            "wall_ms": 1767225660000,
+            "counter": 0
+          }
+        },
+        {
+          "id": {
+            "replica_id": "a",
+            "seq": 2
+          },
+          "timestamp": {
+            "wall_ms": 1767225660000,
+            "counter": 1
+          }
+        }
+      ]
+    },
+    {
+      "description": "several operations in the same millisecond",
+      "known": [
+        {
+          "format_version": 1,
+          "id": {
+            "replica_id": "b",
+            "seq": 1
+          },
+          "timestamp": {
+            "wall_ms": 1767214800000,
+            "counter": 4
+          },
+          "author": "a11ce0",
+          "change": {
+            "type": "set_trip_field",
+            "field": "name",
+            "value": "Seen before"
+          }
+        }
+      ],
+      "pending": [
+        {
+          "format_version": 1,
+          "id": {
+            "replica_id": "a",
+            "seq": 1
+          },
+          "timestamp": {
+            "wall_ms": 1767308400000,
+            "counter": 0
+          },
+          "author": "a11ce0",
+          "change": {
+            "type": "set_trip_field",
+            "field": "name",
+            "value": "Name 1"
+          }
+        },
+        {
+          "format_version": 1,
+          "id": {
+            "replica_id": "a",
+            "seq": 2
+          },
+          "timestamp": {
+            "wall_ms": 1767308400000,
+            "counter": 1
+          },
+          "author": "a11ce0",
+          "change": {
+            "type": "set_trip_field",
+            "field": "name",
+            "value": "Name 2"
+          }
+        },
+        {
+          "format_version": 1,
+          "id": {
+            "replica_id": "a",
+            "seq": 3
+          },
+          "timestamp": {
+            "wall_ms": 1767308400000,
+            "counter": 2
+          },
+          "author": "a11ce0",
+          "change": {
+            "type": "set_trip_field",
+            "field": "name",
+            "value": "Name 3"
+          }
+        }
+      ],
+      "server_ms": 1767225600000,
+      "lead_ms": 86400000,
+      "restamped": [
+        {
+          "id": {
+            "replica_id": "a",
+            "seq": 1
+          },
+          "timestamp": {
+            "wall_ms": 1767222000000,
+            "counter": 0
+          }
+        },
+        {
+          "id": {
+            "replica_id": "a",
+            "seq": 2
+          },
+          "timestamp": {
+            "wall_ms": 1767222000000,
+            "counter": 1
+          }
+        },
+        {
+          "id": {
+            "replica_id": "a",
+            "seq": 3
+          },
+          "timestamp": {
+            "wall_ms": 1767222000000,
+            "counter": 2
+          }
+        }
+      ]
+    },
+    {
+      "description": "a clock that was put right since then",
+      "known": [
+        {
+          "format_version": 1,
+          "id": {
+            "replica_id": "b",
+            "seq": 1
+          },
+          "timestamp": {
+            "wall_ms": 1767214800000,
+            "counter": 4
+          },
+          "author": "a11ce0",
+          "change": {
+            "type": "set_trip_field",
+            "field": "name",
+            "value": "Seen before"
+          }
+        }
+      ],
+      "pending": [
+        {
+          "format_version": 1,
+          "id": {
+            "replica_id": "a",
+            "seq": 1
+          },
+          "timestamp": {
+            "wall_ms": 1767304800000,
+            "counter": 0
+          },
+          "author": "a11ce0",
+          "change": {
+            "type": "set_trip_field",
+            "field": "name",
+            "value": "Name 1"
+          }
+        },
+        {
+          "format_version": 1,
+          "id": {
+            "replica_id": "a",
+            "seq": 2
+          },
+          "timestamp": {
+            "wall_ms": 1767308400000,
+            "counter": 0
+          },
+          "author": "a11ce0",
+          "change": {
+            "type": "set_trip_field",
+            "field": "name",
+            "value": "Name 2"
+          }
+        }
+      ],
+      "server_ms": 1767225600000,
+      "lead_ms": 0,
+      "restamped": [
+        {
+          "id": {
+            "replica_id": "a",
+            "seq": 1
+          },
+          "timestamp": {
+            "wall_ms": 1767225600000,
+            "counter": 0
+          }
+        },
+        {
+          "id": {
+            "replica_id": "a",
+            "seq": 2
+          },
+          "timestamp": {
+            "wall_ms": 1767225600000,
+            "counter": 1
+          }
+        }
+      ]
+    },
+    {
+      "description": "a clock that is even further ahead now",
+      "known": [
+        {
+          "format_version": 1,
+          "id": {
+            "replica_id": "b",
+            "seq": 1
+          },
+          "timestamp": {
+            "wall_ms": 1767214800000,
+            "counter": 4
+          },
+          "author": "a11ce0",
+          "change": {
+            "type": "set_trip_field",
+            "field": "name",
+            "value": "Seen before"
+          }
+        }
+      ],
+      "pending": [
+        {
+          "format_version": 1,
+          "id": {
+            "replica_id": "a",
+            "seq": 1
+          },
+          "timestamp": {
+            "wall_ms": 1767304800000,
+            "counter": 0
+          },
+          "author": "a11ce0",
+          "change": {
+            "type": "set_trip_field",
+            "field": "name",
+            "value": "Name 1"
+          }
+        },
+        {
+          "format_version": 1,
+          "id": {
+            "replica_id": "a",
+            "seq": 2
+          },
+          "timestamp": {
+            "wall_ms": 1767308400000,
+            "counter": 0
+          },
+          "author": "a11ce0",
+          "change": {
+            "type": "set_trip_field",
+            "field": "name",
+            "value": "Name 2"
+          }
+        }
+      ],
+      "server_ms": 1767225600000,
+      "lead_ms": 25920000000000,
+      "restamped": [
+        {
+          "id": {
+            "replica_id": "a",
+            "seq": 1
+          },
+          "timestamp": {
+            "wall_ms": 1767214800000,
+            "counter": 5
+          }
+        },
+        {
+          "id": {
+            "replica_id": "a",
+            "seq": 2
+          },
+          "timestamp": {
+            "wall_ms": 1767214800000,
+            "counter": 6
+          }
+        }
+      ]
+    },
+    {
+      "description": "a clock that went wrong halfway",
+      "known": [
+        {
+          "format_version": 1,
+          "id": {
+            "replica_id": "b",
+            "seq": 1
+          },
+          "timestamp": {
+            "wall_ms": 1767214800000,
+            "counter": 4
+          },
+          "author": "a11ce0",
+          "change": {
+            "type": "set_trip_field",
+            "field": "name",
+            "value": "Seen before"
+          }
+        }
+      ],
+      "pending": [
+        {
+          "format_version": 1,
+          "id": {
+            "replica_id": "a",
+            "seq": 1
+          },
+          "timestamp": {
+            "wall_ms": 1767218400000,
+            "counter": 0
+          },
+          "author": "a11ce0",
+          "change": {
+            "type": "set_trip_field",
+            "field": "name",
+            "value": "Name 1"
+          }
+        },
+        {
+          "format_version": 1,
+          "id": {
+            "replica_id": "a",
+            "seq": 2
+          },
+          "timestamp": {
+            "wall_ms": 1767308400000,
+            "counter": 0
+          },
+          "author": "a11ce0",
+          "change": {
+            "type": "set_trip_field",
+            "field": "name",
+            "value": "Name 2"
+          }
+        }
+      ],
+      "server_ms": 1767225600000,
+      "lead_ms": 86400000,
+      "restamped": [
+        {
+          "id": {
+            "replica_id": "a",
+            "seq": 1
+          },
+          "timestamp": {
+            "wall_ms": 1767218400000,
+            "counter": 0
+          }
+        },
+        {
+          "id": {
+            "replica_id": "a",
+            "seq": 2
+          },
+          "timestamp": {
+            "wall_ms": 1767222000000,
+            "counter": 0
+          }
+        }
+      ]
+    },
+    {
+      "description": "operations of two replicas, in another order",
+      "known": [
+        {
+          "format_version": 1,
+          "id": {
+            "replica_id": "b",
+            "seq": 1
+          },
+          "timestamp": {
+            "wall_ms": 1767214800000,
+            "counter": 4
+          },
+          "author": "a11ce0",
+          "change": {
+            "type": "set_trip_field",
+            "field": "name",
+            "value": "Seen before"
+          }
+        }
+      ],
+      "pending": [
+        {
+          "format_version": 1,
+          "id": {
+            "replica_id": "a",
+            "seq": 1
+          },
+          "timestamp": {
+            "wall_ms": 1767308400000,
+            "counter": 0
+          },
+          "author": "a11ce0",
+          "change": {
+            "type": "set_trip_field",
+            "field": "name",
+            "value": "Name 1"
+          }
+        },
+        {
+          "format_version": 1,
+          "id": {
+            "replica_id": "c",
+            "seq": 1
+          },
+          "timestamp": {
+            "wall_ms": 1767304800000,
+            "counter": 0
+          },
+          "author": "a11ce0",
+          "change": {
+            "type": "set_trip_field",
+            "field": "name",
+            "value": "Name 1"
+          }
+        },
+        {
+          "format_version": 1,
+          "id": {
+            "replica_id": "c",
+            "seq": 2
+          },
+          "timestamp": {
+            "wall_ms": 1767308400000,
+            "counter": 0
+          },
+          "author": "a11ce0",
+          "change": {
+            "type": "set_trip_field",
+            "field": "name",
+            "value": "Name 2"
+          }
+        }
+      ],
+      "server_ms": 1767225600000,
+      "lead_ms": 86400000,
+      "restamped": [
+        {
+          "id": {
+            "replica_id": "c",
+            "seq": 1
+          },
+          "timestamp": {
+            "wall_ms": 1767218400000,
+            "counter": 0
+          }
+        },
+        {
+          "id": {
+            "replica_id": "a",
+            "seq": 1
+          },
+          "timestamp": {
+            "wall_ms": 1767222000000,
+            "counter": 0
+          }
+        },
+        {
+          "id": {
+            "replica_id": "c",
+            "seq": 2
+          },
+          "timestamp": {
+            "wall_ms": 1767222000000,
+            "counter": 1
+          }
+        }
+      ]
+    },
+    {
+      "description": "operations that are held until the earlier ones arrive",
+      "known": [
+        {
+          "format_version": 1,
+          "id": {
+            "replica_id": "b",
+            "seq": 1
+          },
+          "timestamp": {
+            "wall_ms": 1767214800000,
+            "counter": 4
+          },
+          "author": "a11ce0",
+          "change": {
+            "type": "set_trip_field",
+            "field": "name",
+            "value": "Seen before"
+          }
+        }
+      ],
+      "pending": [
+        {
+          "format_version": 1,
+          "id": {
+            "replica_id": "a",
+            "seq": 2
+          },
+          "timestamp": {
+            "wall_ms": 1767304800000,
+            "counter": 0
+          },
+          "author": "a11ce0",
+          "change": {
+            "type": "set_trip_field",
+            "field": "name",
+            "value": "Name 2"
+          }
+        },
+        {
+          "format_version": 1,
+          "id": {
+            "replica_id": "a",
+            "seq": 3
+          },
+          "timestamp": {
+            "wall_ms": 1767304800000,
+            "counter": 1
+          },
+          "author": "a11ce0",
+          "change": {
+            "type": "set_trip_field",
+            "field": "name",
+            "value": "Name 3"
+          }
+        }
+      ],
+      "server_ms": 1767225600000,
+      "lead_ms": 86400000,
+      "restamped": [
+        {
+          "id": {
+            "replica_id": "a",
+            "seq": 2
+          },
+          "timestamp": {
+            "wall_ms": 1767218400000,
+            "counter": 0
+          }
+        },
+        {
+          "id": {
+            "replica_id": "a",
+            "seq": 3
+          },
+          "timestamp": {
+            "wall_ms": 1767218400000,
+            "counter": 1
+          }
+        }
+      ]
+    }
+  ]
+}

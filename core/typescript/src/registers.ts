@@ -26,6 +26,7 @@ export class Registers<Key extends string, Value> {
   }
 }
 
-function comparePrecedence(a: Operation, b: Operation): number {
+/** The order in which last-writer-wins values are written, so that the last one wins. */
+export function comparePrecedence(a: Operation, b: Operation): number {
   return compareTimestamps(a.timestamp, b.timestamp) || compareIds(a.id, b.id)
 }
