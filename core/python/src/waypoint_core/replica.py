@@ -423,6 +423,20 @@ class Replica:
             operations=tuple(operation for operation in operations if operation.id in needed),
         )
 
+    @classmethod
+    def combine_snapshots(cls, first: Snapshot, second: Snapshot) -> Snapshot:
+        """One snapshot of the same trip that covers everything that either of them covers."""
+        combined = cls("0", "0", first)
+        # What the first one covers and does not hold no longer matters.
+        added = [each for each in second.operations if not combined._has(each.id)]
+        for operation in added:
+            combined._merge(operation)
+        combined._applied.extend(added)
+        combined._latest = max(combined._latest, second.latest_timestamp)
+        for replica_id, seq in second.version_vector.items():
+            combined._vector[replica_id] = max(seq, combined._vector.get(replica_id, 0))
+        return combined.snapshot()
+
     def _change(self, change: Change, now_ms: int) -> Operation:
         operation = Operation(
             id=OperationId(self._replica_id, self._vector.get(self._replica_id, 0) + 1),
