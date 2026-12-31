@@ -10,6 +10,6 @@ A replica gets the snapshot if it lacks at least 500 of the operations that the 
 
 With the snapshot come all operations after it, whether or not the replica has some of them, so the two together are always a complete trip.
 
-A build that fails is tried again after another 500 operations. Until then replicas get more operations, but miss nothing.
+A build that fails is tried again when someone opens the trip, or after another 500 operations. Until then replicas get more operations, but miss nothing.
 
-Snapshots can be deleted at any time and are built again. That is also the way to change what they hold.
+Snapshots can be deleted at any time and are built again when someone opens the trip. That is also the way to change what they hold.

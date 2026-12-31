@@ -28,7 +28,6 @@ from waypoint_server.history import (
     RefusedError,
     RejectedError,
     append_operations,
-    count_operations,
     now_ms,
     read_operation,
 )
@@ -207,7 +206,7 @@ def sync_routes(
                 catch_up = await read_catch_up(database, trip_id, version_vector)
                 connection.role = role
                 connection.send_text(_write_catch_up(catch_up, role))
-            snapshots.note_stored(trip_id, count_operations(catch_up.version_vector))
+            snapshots.note_opened(trip_id, catch_up)
             while True:
                 values = _read_ops(await connection.receive())
                 await _accept(connection, trip_id, user, values)

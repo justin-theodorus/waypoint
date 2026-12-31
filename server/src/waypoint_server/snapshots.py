@@ -37,6 +37,8 @@ class CatchUp:
     operations: list[dict[str, object]]
     # What was stored at the time. The operations may include later ones.
     version_vector: dict[str, int]
+    # How many operations the newest snapshot covers, also if the replica does not need it.
+    covered_count: int
 
 
 async def read_catch_up(
@@ -57,7 +59,7 @@ async def read_catch_up(
             version_vector, snapshot = row
     stored = await read_version_vector(connection, trip_id)
     operations = await find_missing_operations(connection, trip_id, version_vector)
-    return CatchUp(snapshot, operations, stored)
+    return CatchUp(snapshot, operations, stored, count_operations(covered))
 
 
 def load_replica(catch_up: CatchUp) -> Replica:
@@ -111,15 +113,24 @@ class SnapshotBuilder:
     def __init__(self, postgres: AsyncConnectionPool) -> None:
         self._postgres = postgres
         self._due = asyncio.Queue[str]()
+        # The trips in that queue.
+        self._waiting: set[str] = set()
         # The operation count of each trip from which the next snapshot is counted.
         self._last_count: dict[str, int] = {}
+
+    def note_opened(self, trip_id: str, catch_up: CatchUp) -> None:
+        """Have a snapshot built if the last one is missing or old, also if that failed before."""
+        self._last_count[trip_id] = catch_up.covered_count
+        self.note_stored(trip_id, count_operations(catch_up.version_vector))
 
     def note_stored(self, trip_id: str, operation_count: int) -> None:
         """Have a snapshot built if the trip has enough operations since the last one."""
         if operation_count - self._last_count.get(trip_id, 0) >= OPERATIONS_PER_SNAPSHOT:
             # Now and not once it is built, so that one that fails is not tried again at once.
             self._last_count[trip_id] = operation_count
-            self._due.put_nowait(trip_id)
+            if trip_id not in self._waiting:
+                self._waiting.add(trip_id)
+                self._due.put_nowait(trip_id)
 
     @asynccontextmanager
     async def running(self) -> AsyncIterator[None]:
@@ -134,6 +145,7 @@ class SnapshotBuilder:
     async def _build_all(self) -> None:
         while True:
             trip_id = await self._due.get()
+            self._waiting.remove(trip_id)
             try:
                 await self._build_if_due(trip_id)
             except Exception:
