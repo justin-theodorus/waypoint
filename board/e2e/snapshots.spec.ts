@@ -113,7 +113,6 @@ const DOWNGRADE_STORAGE = `(async () => {
   const done = (request) => new Promise((resolve, reject) => {
     request.onsuccess = () => resolve(request.result)
     request.onerror = () => reject(request.error)
-    request.onblocked = () => reject(new Error('the database is in use'))
   })
   const names = ['replica', 'operations', 'pending', 'roles']
   const before = await done(indexedDB.open('waypoint'))
