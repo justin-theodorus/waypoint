@@ -12,7 +12,7 @@ The connection of a suspended tab stays open until it wakes up or the server not
 
 Switching between tabs moves the connection, which costs a short catch-up.
 
-If an operation is rejected, every tab drops what is pending and says so, because they are one replica.
+If an operation is rejected, every tab drops what is pending and says so, because they are one replica. Each reads the list of what was not accepted from the storage (ADR 0004). When the user has lost access, the connected tab deletes the copy and the others stop using it.
 
 Browsers offer locks only over HTTPS and on localhost. Elsewhere every tab connects for itself.
 

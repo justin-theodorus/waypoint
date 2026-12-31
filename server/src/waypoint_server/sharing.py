@@ -66,7 +66,7 @@ def sharing_routes(
 
     @router.delete("/trips/{trip_id}", status_code=status.HTTP_204_NO_CONTENT)
     async def delete_trip(trip_id: Id, user: Annotated[User, signed_in]) -> None:
-        """Without members the trip is gone for everyone. Its operations stay (ADR 0020)."""
+        """Without members the trip is gone for everyone. Its operations stay (ADR 0021)."""
         former_ids: list[str] = []
         try:
             async with postgres.connection() as connection:
