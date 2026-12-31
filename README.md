@@ -2,7 +2,7 @@
 
 Waypoint is a shared trip board that a group edits together, online or offline. Everyone's changes merge when they reconnect, with no conflict dialogs. Underneath is a custom CRDT with a Python reference and a TypeScript port.
 
-It is at an early stage: you can sign in and create trips, but not plan them yet. The Python and TypeScript cores merge changes to a trip, its days, stops and votes, and can save it as a snapshot, but the server and the board do not use them yet.
+It is at an early stage: you can sign in and create trips, but not plan them yet. The Python and TypeScript cores merge changes to a trip, its days, stops, votes, travellers and expenses, and can save it as a snapshot, but the server and the board do not use them yet.
 
 [CONTEXT.md](CONTEXT.md) defines the words used here, and [docs/adr](docs/adr) records the technical decisions and their reasons.
 

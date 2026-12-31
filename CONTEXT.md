@@ -66,6 +66,10 @@ _Avoid_: Bill, transaction, entry
 A complete statement of an expense at one point in its history. Correcting an expense adds a revision, and only the latest one counts.
 _Avoid_: Edit, version, replacement entry
 
+**Split**:
+How the amount of an expense is divided between the travellers it was paid for, equally or by exact amounts.
+_Avoid_: Allocation, division
+
 **Repayment**:
 An expense paid by one traveller entirely on behalf of another, to settle what they owe.
 _Avoid_: Settlement, transfer
