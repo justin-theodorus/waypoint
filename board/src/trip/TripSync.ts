@@ -3,6 +3,7 @@ import {
   InvalidOperationError,
   type Operation,
   type Replica,
+  type Snapshot,
   type Trip,
 } from '@waypoint/core'
 import type { Role } from '@/api'
@@ -223,7 +224,7 @@ export class TripSync {
         this.send(local.pending)
         await Promise.all([
           this.setRole(message.role, local),
-          this.receive([...message.ops, ...this.early], local),
+          this.receive([...message.ops, ...this.early], local, message.snapshot),
         ])
         this.early = []
         break
@@ -256,8 +257,12 @@ export class TripSync {
     this.update({ connection: isDone ? 'online' : 'syncing' })
   }
 
-  private async receive(operations: readonly Operation[], local: LocalTrip): Promise<void> {
-    const saving = local.receive(operations)
+  private async receive(
+    operations: readonly Operation[],
+    local: LocalTrip,
+    snapshot: Snapshot | null = null,
+  ): Promise<void> {
+    const saving = local.receive(operations, snapshot)
     this.update({ trip: local.trip() })
     try {
       await saving

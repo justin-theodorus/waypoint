@@ -17,6 +17,8 @@ export interface RunningServer {
   addMember(tripId: string, email: string, role: 'editor' | 'viewer'): Promise<void>
   /** Make a trip look as if it had been created earlier. */
   backdateTrip(tripId: string, byMs: number): Promise<void>
+  /** Have this member rename a new stop on day 1 so often that the trip gets a snapshot. */
+  addLongHistory(tripId: string, email: string, stopName: string): Promise<void>
   /** The IDs of all operations of a trip in Postgres, as text. */
   storedOperations(tripId: string): Promise<string[]>
   stop(): Promise<void>
@@ -42,6 +44,36 @@ with psycopg.connect(os.environ["WAYPOINT_DATABASE_URL"]) as database:
         """,
         [sys.argv[2], sys.argv[1]],
     )
+`
+
+const ADD_LONG_HISTORY = `
+import asyncio, os, sys, psycopg
+from waypoint_core import Replica
+from waypoint_server.history import append_operations, now_ms
+from waypoint_server.snapshots import (
+    OPERATIONS_PER_SNAPSHOT, build_snapshot, load_replica, read_catch_up
+)
+from waypoint_server.users import find_or_create_user, new_id
+
+async def main(trip_id, email, stop_name):
+    url = os.environ["WAYPOINT_DATABASE_URL"]
+    async with await psycopg.AsyncConnection.connect(url) as database:
+        user = await find_or_create_user(database, email)
+        stored = load_replica(await read_catch_up(database, trip_id, {}))
+        replica = Replica(new_id(), user.id, stored.snapshot())
+        before = replica.version_vector()
+        stop = replica.add_stop(day=replica.trip().days[0].id, after=None, now_ms=now_ms()).id
+        for number in range(OPERATIONS_PER_SNAPSHOT):
+            replica.set_stop_field(stop, "name", f"Name {number}", now_ms=now_ms())
+        replica.set_stop_field(stop, "name", stop_name, now_ms=now_ms())
+        appended = await append_operations(
+            database, trip_id, user, replica.missing_from(before)
+        )
+        if appended.refusal:
+            raise appended.refusal
+        await build_snapshot(database, trip_id)
+
+asyncio.run(main(*sys.argv[1:]))
 `
 
 /** Start a real server on the database in WAYPOINT_DATABASE_URL, and serve the built board. */
@@ -78,6 +110,9 @@ export async function startServer(): Promise<RunningServer> {
       },
       backdateTrip: async (tripId, byMs) => {
         await finish('python', '-c', BACKDATE, tripId, String(byMs))
+      },
+      addLongHistory: async (tripId, email, stopName) => {
+        await finish('python', '-c', ADD_LONG_HISTORY, tripId, email, stopName)
       },
       storedOperations: async (tripId) =>
         JSON.parse(await finish('python', '-c', LIST_OPERATIONS, tripId)) as string[],

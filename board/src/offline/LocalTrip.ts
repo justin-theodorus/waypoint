@@ -3,6 +3,9 @@ import {
   operationFromJson,
   operationToJson,
   Replica,
+  type Snapshot,
+  snapshotFromJson,
+  snapshotToJson,
   type Trip,
 } from '@waypoint/core'
 import type { Role } from '@/api'
@@ -10,6 +13,8 @@ import { type OperationKey, transact, type Transaction } from '@/offline/databas
 
 const REPLICA_ID_BYTES = 16
 const CURRENT = 'current'
+
+type VersionVector = Readonly<Record<string, number>>
 
 interface Loaded {
   readonly replicaId: string
@@ -96,12 +101,17 @@ export class LocalTrip {
     })
   }
 
-  /** Take in operations from the server. They are here at once, also if saving them fails. */
-  async receive(operations: readonly Operation[]): Promise<void> {
+  /**
+   * Take in operations from the server, after the snapshot if it sent one. They are here at once,
+   * also if saving them fails.
+   */
+  async receive(operations: readonly Operation[], snapshot: Snapshot | null = null): Promise<void> {
+    if (snapshot) this.loaded = startFrom(snapshot, this.loaded, this.userId)
     this.loaded.replica.receive(operations)
     await transact('relaxed', async (transaction) => {
       // Another tab may have emptied the saved copy, and these alone are not the whole trip.
       if (!(await this.isCurrent(transaction))) return
+      if (snapshot) await this.saveSnapshot(transaction, snapshot)
       const store = transaction.objectStore('operations')
       await Promise.all(
         operations.map((operation) => store.put(operationToJson(operation), this.keyOf(operation))),
@@ -117,7 +127,7 @@ export class LocalTrip {
   }
 
   /** Note what the server has stored, as the last sequence number of each replica. */
-  async acknowledge(stored: Readonly<Record<string, number>>): Promise<void> {
+  async acknowledge(stored: VersionVector): Promise<void> {
     const isStored = ({ id }: Operation) => id.seq <= (stored[id.replicaId] ?? 0)
     const replicaIds = new Set(this.pending.filter(isStored).map(({ id }) => id.replicaId))
     if (replicaIds.size === 0) return
@@ -150,6 +160,7 @@ export class LocalTrip {
         const trip = keysUnder([this.userId, this.tripId])
         await Promise.all([
           transaction.objectStore('replica').delete(CURRENT),
+          transaction.objectStore('snapshots').delete([this.userId, this.tripId]),
           transaction.objectStore('operations').delete(trip),
           transaction.objectStore('pending').delete(trip),
         ])
@@ -170,13 +181,23 @@ export class LocalTrip {
 
     // All of them, because those operations may depend on others that are only in the other tab.
     const newSeq = lastSeq() + unseenCount
-    replica.receive(await readOperations(store, this.tripId, this.userId))
-    if (lastSeq() !== newSeq) throw new Error('an earlier change waits for a missing operation')
-    return {
-      replicaId,
-      replica,
-      pending: await readPending(transaction, this.tripId, this.userId),
+    const snapshot = await readSnapshot(transaction, this.tripId, this.userId)
+    const loaded = snapshot ? startFrom(snapshot, this.loaded, this.userId) : this.loaded
+    loaded.replica.receive(await readOperations(store, this.tripId, this.userId))
+    if (loaded.replica.versionVector()[replicaId] !== newSeq) {
+      throw new Error('an earlier change waits for a missing operation')
     }
+    return { ...loaded, pending: await readPending(transaction, this.tripId, this.userId) }
+  }
+
+  /** Operations that it covers stay, because other tabs find the last sequence number in them. */
+  private async saveSnapshot(transaction: Transaction, snapshot: Snapshot): Promise<void> {
+    const saved = await readSnapshot(transaction, this.tripId, this.userId)
+    // Another tab may have a newer one, and saved only the operations after that.
+    if (saved && covers(saved.versionVector, snapshot.versionVector)) return
+    await transaction
+      .objectStore('snapshots')
+      .put(snapshotToJson(snapshot), [this.userId, this.tripId])
   }
 
   private async isCurrent(transaction: Transaction): Promise<boolean> {
@@ -206,9 +227,34 @@ export async function startAsUser(userId: string): Promise<string[]> {
 
 async function load(transaction: Transaction, tripId: string, userId: string): Promise<Loaded> {
   const replicaId = await claimReplica(transaction, userId)
-  const replica = new Replica(replicaId, userId)
+  const snapshot = await readSnapshot(transaction, tripId, userId)
+  const replica = new Replica(replicaId, userId, snapshot ?? undefined)
   replica.receive(await readOperations(transaction.objectStore('operations'), tripId, userId))
   return { replicaId, replica, pending: await readPending(transaction, tripId, userId) }
+}
+
+/** The same replica with a snapshot, and with everything it already had. */
+function startFrom(snapshot: Snapshot, loaded: Loaded, userId: string): Loaded {
+  const { replicaId, replica, pending } = loaded
+  if (covers(replica.versionVector(), snapshot.versionVector)) return loaded
+  const started = new Replica(replicaId, userId, snapshot)
+  started.receive(replica.missingFrom(snapshot.versionVector))
+  // Also those that were held until now.
+  started.receive(pending)
+  return { replicaId, replica: started, pending }
+}
+
+function covers(vector: VersionVector, other: VersionVector): boolean {
+  return Object.entries(other).every(([replicaId, seq]) => seq <= (vector[replicaId] ?? 0))
+}
+
+async function readSnapshot(
+  transaction: Transaction,
+  tripId: string,
+  userId: string,
+): Promise<Snapshot | null> {
+  const saved = await transaction.objectStore('snapshots').get([userId, tripId])
+  return saved === undefined ? null : snapshotFromJson(saved)
 }
 
 /** The ID of this browser's replica, which is a new one unless the user had it last. */
