@@ -15,19 +15,10 @@ import {
 } from '../src/index.ts'
 import { tripToJson } from './trip-json.ts'
 
-type LocalChange =
-  | 'setTripField'
-  | 'addDay'
-  | 'moveDay'
-  | 'deleteDay'
-  | 'restoreDay'
-  | 'addStop'
-  | 'moveStop'
-  | 'setStopField'
-  | 'setStopLocation'
-  | 'setVote'
-  | 'deleteStop'
-  | 'restoreStop'
+type LocalChange = Exclude<
+  keyof Replica,
+  'receive' | 'trip' | 'versionVector' | 'missingFrom' | 'snapshot'
+>
 
 const replicas = new Map<string, Replica>()
 

@@ -610,9 +610,9 @@ class ConvergenceMachine(RuleBasedStateMachine):
             assert replica.version_vector() == reader.version_vector()
             assert replica.missing_from(reader.version_vector()) == []
             # Each kept the operations that still matter, whatever it saw or started from.
-            assert in_order([*replica.snapshot().operations]) == in_order(
-                [*reader.snapshot().operations]
-            )
+            kept, expected_kept = replica.snapshot(), reader.snapshot()
+            assert in_order([*kept.operations]) == in_order([*expected_kept.operations])
+            assert kept.latest_timestamp == expected_kept.latest_timestamp
         assert self.load_snapshot(reader, "e", "f00d").trip() == reader.trip()
 
 
