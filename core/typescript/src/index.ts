@@ -63,3 +63,4 @@ export {
   snapshotFromJson,
   snapshotToJson,
 } from './serialization.ts'
+export { comparePrecedence } from './registers.ts'
