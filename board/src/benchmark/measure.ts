@@ -1,6 +1,6 @@
 import { operationToJson } from '@waypoint/core'
 import type { Scenario } from '@/benchmark/scenario'
-import { emptyBenchmarkDatabase } from '@/offline/database'
+import { switchToEmptyBenchmarkDatabase } from '@/offline/database'
 import { LocalTrip } from '@/offline/LocalTrip'
 import { readServerMessage } from '@/trip/messages'
 
@@ -27,7 +27,7 @@ export interface Timing {
  * message arrives. Throws if the result is not what it must be.
  */
 export async function measureMerge({ history, offline, merged }: Scenario): Promise<Timing> {
-  await emptyBenchmarkDatabase()
+  await switchToEmptyBenchmarkDatabase()
   const message = JSON.stringify({ type: 'ops', ops: offline.map(operationToJson) })
   const saved = await LocalTrip.open(TRIP_ID, USER_ID)
   await saved.receive({ snapshot: null, ops: history })
@@ -52,7 +52,7 @@ export async function measureMerge({ history, offline, merged }: Scenario): Prom
   for (const each of [trip, reopened.trip()]) {
     if (JSON.stringify(each) !== JSON.stringify(merged)) throw new Error('the trip is wrong')
   }
-  await emptyBenchmarkDatabase()
+  await switchToEmptyBenchmarkDatabase()
   return {
     read: read - started,
     merge: taken - read,

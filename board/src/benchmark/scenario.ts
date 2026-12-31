@@ -9,7 +9,7 @@ import {
 export const DAY_COUNT = 14
 /** Beyond this, stops are only changed, moved and deleted. */
 export const MAX_STOPS = 300
-export const SEED = 31
+const SEED = 31
 /** How often each kind of change is made, in percent. */
 export const MIX = {
   'change a detail': 45,
@@ -23,6 +23,7 @@ type Kind = keyof typeof MIX
 
 const USERS = ['a1', 'b2', 'c3', 'd4'] as const
 const DETAILS: readonly StopField[] = ['name', 'time', 'notes', 'link']
+const YES_SHARE = 0.7
 const START_MS = Date.UTC(2027, 0, 1)
 const MS_BETWEEN_CHANGES = 20_000
 
@@ -45,7 +46,7 @@ export function makeScenario({ historyCount, offlineCount }: ScenarioSize): Scen
   const random = seededRandom(SEED)
   const [away, ...others] = USERS.map((user) => new Replica(`${user}00`, user))
   if (!away) throw new Error('nobody is offline')
-  const group = new Session([...others, away], random)
+  const group = new Group([...others, away], random)
   group.addDays()
   group.makeChanges(historyCount - offlineCount - group.made.length)
 
@@ -65,7 +66,7 @@ export function makeScenario({ historyCount, offlineCount }: ScenarioSize): Scen
 }
 
 /** People who hear of each other's changes at once. */
-class Session {
+class Group {
   readonly made: Operation[] = []
   private readonly replicas: readonly Replica[]
   private readonly random: () => number
@@ -74,7 +75,7 @@ class Session {
   private readonly stops: { readonly id: OperationId; day: OperationId }[]
   private nowMs: number
 
-  constructor(replicas: readonly Replica[], random: () => number, before?: Session) {
+  constructor(replicas: readonly Replica[], random: () => number, before?: Group) {
     this.replicas = replicas
     this.random = random
     this.days = [...(before?.days ?? [])]
@@ -83,8 +84,8 @@ class Session {
   }
 
   /** Some of them carry on without the rest. */
-  continueWith(replicas: readonly Replica[]): Session {
-    return new Session(replicas, this.random, this)
+  continueWith(replicas: readonly Replica[]): Group {
+    return new Group(replicas, this.random, this)
   }
 
   addDays(): void {
@@ -119,7 +120,7 @@ class Session {
         break
       }
       case 'vote on a stop': {
-        const isYes = this.random() < 0.7
+        const isYes = this.random() < YES_SHARE
         this.make((replica, when) => replica.setVote(stop.id, isYes, when))
         break
       }

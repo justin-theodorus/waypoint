@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Field, FieldGroup, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
+import { formatMoment } from '@/dates'
 
 const DEFAULTS = { historyCount: 10_000, offlineCount: 1_000, runCount: 5 }
 const MAX_OPERATIONS = 50_000
@@ -19,7 +20,7 @@ interface Result {
   readonly settings: Settings
   readonly stopCount: number
   readonly timings: readonly Timing[]
-  readonly measuredAt: Date
+  readonly measuredAt: number
 }
 
 const STEPS: readonly [keyof Timing, string][] = [
@@ -88,7 +89,7 @@ async function run(settings: Settings, onProgress: (progress: string) => void): 
   }
   const { days, ideas } = scenario.merged
   const stopCount = days.reduce((count, day) => count + day.stops.length, ideas.length)
-  return { settings, stopCount, timings, measuredAt: new Date() }
+  return { settings, stopCount, timings, measuredAt: Date.now() }
 }
 
 /** Otherwise the page would not show what it is doing. */
@@ -200,10 +201,10 @@ function SettingsCard({ settings, stopCount, measuredAt }: Result) {
     <Section title="Settings">
       <Facts>
         <Fact name="Operations on the trip">
-          {inWords(historyCount)}, of which {inWords(offlineCount)} were made during the offline
-          session
+          {withCommas(historyCount)}, of which {withCommas(offlineCount)} were made during the
+          offline session
         </Fact>
-        <Fact name="Offline operations">{inWords(offlineCount)}, in one message</Fact>
+        <Fact name="Offline operations">{withCommas(offlineCount)}, in one message</Fact>
         <Fact name="Merged trip">
           {DAY_COUNT} days and {stopCount} stops. At most {MAX_STOPS} stops for each side
         </Fact>
@@ -217,7 +218,7 @@ function SettingsCard({ settings, stopCount, measuredAt }: Result) {
         </Fact>
         <Fact name="Processors">{navigator.hardwareConcurrency}</Fact>
         <Fact name="Browser">{navigator.userAgent}</Fact>
-        <Fact name="Measured">{measuredAt.toLocaleString()}</Fact>
+        <Fact name="Measured">{formatMoment(measuredAt)}</Fact>
       </Facts>
     </Section>
   )
@@ -255,7 +256,7 @@ const Fact = ({ name, children }: { name: string; children: ReactNode }) => (
 )
 
 const inMs = (duration: number) => `${Math.round(duration)} ms`
-const inWords = (count: number) => count.toLocaleString('en')
+const withCommas = (count: number) => count.toLocaleString('en')
 
 function median(values: readonly number[]): number {
   const sorted = values.toSorted((a, b) => a - b)
