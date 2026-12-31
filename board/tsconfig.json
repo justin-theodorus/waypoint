@@ -1,4 +1,6 @@
 {
   "files": [],
+  // shadcn looks for the alias here.
+  "compilerOptions": { "paths": { "@/*": ["./src/*"] } },
   "references": [{ "path": "./tsconfig.app.json" }, { "path": "./tsconfig.node.json" }]
 }

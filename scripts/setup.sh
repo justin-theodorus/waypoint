@@ -15,3 +15,4 @@ done
 
 uv sync --all-packages --locked
 pnpm install --frozen-lockfile
+pnpm --filter @waypoint/board exec playwright install --only-shell chromium

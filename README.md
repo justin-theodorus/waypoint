@@ -2,7 +2,7 @@
 
 Waypoint is a shared trip board that a group edits together, online or offline. Everyone's changes merge when they reconnect, with no conflict dialogs. Underneath is a custom CRDT with a Python reference and a TypeScript port.
 
-It is at an early stage: the Python core merges changes to a trip's name, start date and destination, and there is nothing to use yet.
+It is at an early stage: you can sign in and create trips, but not plan them yet. The Python core merges changes to a trip's name, start date and destination, and the server does not use it yet.
 
 [CONTEXT.md](CONTEXT.md) defines the words used here, and [docs/adr](docs/adr) records the technical decisions and their reasons.
 
@@ -18,7 +18,7 @@ It is at an early stage: the Python core merges changes to a trip's name, start 
 
 ## Install
 
-You need [uv](https://docs.astral.sh/uv/), [Node.js](https://nodejs.org) 22.13 or later, [pnpm](https://pnpm.io) and [Docker](https://docs.docker.com/get-docker/) with Compose. uv installs Python itself if it is missing.
+You need [uv](https://docs.astral.sh/uv/), [Node.js](https://nodejs.org) 22.13 or later, [pnpm](https://pnpm.io) and [Docker](https://docs.docker.com/get-docker/) with Compose. uv installs Python itself if it is missing. The setup script also downloads the Chromium build that the browser tests use.
 
 ```sh
 git clone https://github.com/justin-theodorus/waypoint.git && cd waypoint
@@ -31,7 +31,7 @@ scripts/setup.sh
 scripts/check.sh
 ```
 
-This runs lint, format check, typecheck and tests for both languages, and builds the board. Every pull request must pass it in CI.
+This runs lint, format check, typecheck and tests for both languages, and browser tests against the built board. Every pull request must pass it in CI.
 
 To run one check at a time:
 
@@ -42,6 +42,7 @@ To run one check at a time:
 | Fix formatting | `uv run ruff format` | `pnpm format` |
 | Typecheck | `uv run mypy` | `pnpm typecheck` |
 | Tests | `scripts/with-services.sh uv run pytest` | `pnpm test` |
+| Browser tests | | `scripts/with-services.sh pnpm test:browser` |
 
 `scripts/with-services.sh` starts Postgres and Redis from `compose.yaml` for one command, on free ports, and removes them afterwards. The core's tests need neither: `uv run pytest core/python`.
 
@@ -57,7 +58,26 @@ WAYPOINT_CONVERGENCE_RUNS=10000 uv run pytest core/python/tests/test_convergence
 docker compose up --detach --wait
 export WAYPOINT_DATABASE_URL=postgresql://waypoint:waypoint@127.0.0.1:5432/waypoint
 export WAYPOINT_REDIS_URL=redis://127.0.0.1:6379
+export WAYPOINT_LOCAL=1
+uv run waypoint-server migrate
 uv run uvicorn --factory waypoint_server.app:create_app --reload
 ```
 
-In another terminal, start the board with `pnpm --filter @waypoint/board dev`. `docker compose down --volumes` removes Postgres and Redis with their data. If port 5432 or 6379 is taken, set `WAYPOINT_POSTGRES_PORT` or `WAYPOINT_REDIS_PORT`.
+In another terminal, start the board with `pnpm --filter @waypoint/board dev` and open the address it prints. It expects the server at `http://127.0.0.1:8000`, or at `WAYPOINT_SERVER_URL`.
+
+To sign in, enter an email such as `ada@example.com`. The code appears in the server's log. To skip the code, create test users with `uv run waypoint-server create-user ada@example.com`, which prints the value of their `waypoint_session` cookie.
+
+`docker compose down --volumes` removes Postgres and Redis with their data. If port 5432 or 6379 is taken, set `WAYPOINT_POSTGRES_PORT` or `WAYPOINT_REDIS_PORT`.
+
+### Server settings
+
+| Variable | Meaning |
+| --- | --- |
+| `WAYPOINT_DATABASE_URL` | Postgres. Required |
+| `WAYPOINT_REDIS_URL` | Redis. Required |
+| `WAYPOINT_SMTP_URL` | Mail server for sign-in codes, `smtps://user:password@host:465`, with special characters percent-encoded. Required unless `WAYPOINT_LOCAL` is `1` |
+| `WAYPOINT_EMAIL_FROM` | Sender of those emails. Required with `WAYPOINT_SMTP_URL` |
+| `WAYPOINT_CODE_LIFETIME_SECONDS` | How long a sign-in code works. 10 minutes by default |
+| `WAYPOINT_SESSION_LIFETIME_SECONDS` | How long a person stays signed in. 90 days by default |
+| `WAYPOINT_LOCAL` | `1` prints sign-in codes to the log when no mail server is set, and lets the session cookie travel over plain HTTP. Never set it on a public server |
+| `FORWARDED_ALLOW_IPS` | Uvicorn's list of proxies to trust. Behind a proxy it must name that proxy, or everyone shares one rate limit. Never use `*`, which lets clients invent addresses |

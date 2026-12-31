@@ -12,6 +12,7 @@
     "format:check": "prettier --check .",
     "typecheck": "pnpm --recursive --no-bail run typecheck",
     "test": "pnpm --recursive --no-bail run test",
+    "test:browser": "pnpm --filter @waypoint/board run test:browser",
     "build": "pnpm --recursive --no-bail run build"
   },
   "devDependencies": {
