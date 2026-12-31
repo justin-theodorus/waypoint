@@ -8,7 +8,9 @@ All trips share one channel. A channel per trip would spare a server the message
 
 ## Consequences
 
-Without Redis, edits are accepted as before, and members on other servers get them, a changed role or a removal within one interval, 5 seconds by default. Only signing in needs Redis, for its rate limits. The health check therefore reports Redis but fails only without Postgres.
+Without Redis, operations are accepted as before, and members on other servers get them, a changed role or a removal within one interval, 5 seconds by default. Only signing in needs Redis, for its rate limits. The health check therefore reports Redis but fails only without Postgres.
+
+A replica may ask only once each time it is told something. Otherwise a faulty one could have the whole history sent to it again and again.
 
 A server never waits for Redis before it acknowledges. If Redis is slow, a limited number of messages wait, and further ones are dropped.
 

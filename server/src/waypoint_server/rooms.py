@@ -52,6 +52,8 @@ class Connection:
         self.role_lock = asyncio.Lock()
         # The version vector that the replica was last told.
         self.told_vector: Mapping[str, int] = {}
+        # Once each time it is told, because an answer can be the whole history.
+        self.may_ask_for_missing = False
 
     def send(self, message: Mapping[str, object]) -> None:
         self.send_text(json.dumps(message))
@@ -65,6 +67,7 @@ class Connection:
         """Say what is stored, so that a replica that lacks some of it asks for that."""
         if version_vector != self.told_vector:
             self.told_vector = version_vector
+            self.may_ask_for_missing = True
             self.send({"type": "vector", "version_vector": version_vector})
 
     def send_error(self, error: ClosingError) -> None:
@@ -186,17 +189,18 @@ class Rooms:
         room = self._rooms.get(trip_id, {})
         connections = [(each, user) for each, user in room.items() if user.id == user_id]
         for connection, user in connections:
+            await self._recheck(trip_id, connection, user)
+
+    async def _recheck(self, trip_id: str, connection: Connection, user: User) -> None:
+        async with connection.role_lock:
             try:
-                await self._recheck(trip_id, connection, user)
+                async with self._postgres.connection() as database:
+                    role = await lock_role(database, trip_id, user)
             except psycopg.Error as error:
                 logger.error("Postgres failed while checking access again: %r", error)
                 # Access is checked when the replica comes back.
                 connection.finish()
-
-    async def _recheck(self, trip_id: str, connection: Connection, user: User) -> None:
-        async with connection.role_lock:
-            async with self._postgres.connection() as database:
-                role = await lock_role(database, trip_id, user)
+                return
             if role is None:
                 connection.send_error(no_access())
                 connection.finish()
@@ -210,7 +214,7 @@ class Rooms:
             try:
                 await self._compare()
             except psycopg.Error as error:
-                # Without Postgres nothing changes either.
+                # The next round finds the same.
                 logger.error("Postgres failed while comparing: %r", error)
 
     async def _compare(self) -> None:

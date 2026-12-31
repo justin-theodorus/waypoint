@@ -62,7 +62,7 @@ class Connection:
 
     def receive(self) -> dict[str, Any]:
         """The next message, after answering any comparison before it as every replica does."""
-        while (message := self._receive_any())["type"] == "vector":
+        while (message := self.receive_any())["type"] == "vector":
             own = self.replica.version_vector()
             if any(seq > own.get(each, 0) for each, seq in message["version_vector"].items()):
                 self.send({"type": "vector", "version_vector": own})
@@ -72,7 +72,7 @@ class Connection:
             self.replica.receive(map(operation_from_json, message["ops"]))
         return message
 
-    def _receive_any(self) -> dict[str, Any]:
+    def receive_any(self) -> dict[str, Any]:
         message = json.loads(self.socket.recv(timeout=ANSWER_TIMEOUT_SECONDS))
         assert isinstance(message, dict)
         return message

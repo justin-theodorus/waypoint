@@ -85,7 +85,7 @@ def create_app() -> FastAPI:
         postgres_ok, redis_ok = await asyncio.gather(
             _answers("Postgres", query_postgres), _answers("Redis", ping_redis)
         )
-        # Without Redis, trips still work (ADR 0007). No other server would do better.
+        # Without Redis, trips still work (ADR 0016). No other server would do better.
         if not postgres_ok:
             response.status_code = status.HTTP_503_SERVICE_UNAVAILABLE
         return {"postgres": postgres_ok, "redis": redis_ok}

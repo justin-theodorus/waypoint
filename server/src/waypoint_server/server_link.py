@@ -77,7 +77,7 @@ class ServerLink:
             message = json.loads(data)
             if message["server"] != self._server_id:
                 handle(message)
-        except (ValueError, KeyError, TypeError) as error:
+        except (ValueError, KeyError, TypeError, RecursionError) as error:
             # A server of another version may send it during an update.
             logger.warning("Ignored a message from another server: %r", error)
 

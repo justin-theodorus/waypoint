@@ -108,6 +108,9 @@ def sync_routes(
     async def _fill_gaps(
         connection: Connection, trip_id: str, user: User, version_vector: dict[str, int]
     ) -> None:
+        if not connection.may_ask_for_missing:
+            return
+        connection.may_ask_for_missing = False
         async with connection.role_lock, postgres.connection() as database:
             if await lock_role(database, trip_id, user) is None:
                 raise no_access()

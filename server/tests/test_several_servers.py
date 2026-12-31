@@ -89,7 +89,14 @@ def test_a_message_that_a_server_cannot_read_does_not_end_the_link(
     [ada] = create_users(1)
     trip_id = create_trip(here, ada)
     with Redis.from_url(redis_url) as redis:
-        for message in ("not json", "[]", "{}", '{"server": "x", "type": "surprise"}', b"\xff"):
+        for message in (
+            "not json",
+            "[]",
+            "{}",
+            '{"server": "x", "type": "surprise"}',
+            b"\xff",
+            "[" * 100_000,
+        ):
             assert redis.publish("waypoint:servers", message) >= len(servers)
 
     with join_trip(here, ada, trip_id) as author, join_trip(there, ada, trip_id) as other:
@@ -117,24 +124,30 @@ def test_without_redis_members_on_different_servers_catch_up(
         assert viewer.replica.trip() == author.replica.trip()
 
 
-def test_a_replica_can_ask_for_what_it_is_missing(
-    server: Server, create_users: CreateUsers
+def test_a_replica_gets_what_it_is_missing_once_each_time_it_is_told(
+    start_server: StartServer, create_users: CreateUsers
 ) -> None:
+    server = start_server(WAYPOINT_COMPARE_INTERVAL_SECONDS="1")
     [ada] = create_users(1)
     trip_id = create_trip(server, ada)
     with join_trip(server, ada, trip_id) as connection:
+        nothing = {"type": "vector", "version_vector": {}}
+        # Too early, so there is no answer.
+        connection.send(nothing)
         days = [connection.add_day(), connection.add_day()]
         connection.send_operations(*days)
         assert connection.receive() == ack_of(*days)
+
         everything = connection.replica.version_vector()
+        assert connection.receive_any() == {"type": "vector", "version_vector": everything}
+        lacking = {**everything, days[0].id.replica_id: 1}
+        for _ in range(3):
+            connection.send({"type": "vector", "version_vector": lacking})
+        following = connection.add_day()
+        connection.send_operations(following)
 
-        connection.send({"type": "vector", "version_vector": everything})
-        connection.send(
-            {"type": "vector", "version_vector": {**everything, days[0].id.replica_id: 1}}
-        )
-
-        # Nothing came for the first one.
         assert connection.receive() == relay_of(days[1])
+        assert connection.receive() == ack_of(following)
 
 
 @pytest.mark.parametrize("has_redis", [True, False])
@@ -180,9 +193,10 @@ def test_removing_someone_ends_their_connections_on_every_server(
         assert staying.receive() == ack_of(day)
 
 
-def test_a_former_member_gets_nothing_when_they_ask(
-    server: Server, create_users: CreateUsers, add_member: AddMember, postgres_url: str
+def test_a_lost_removal_is_found_without_help_from_the_replica(
+    start_server: StartServer, create_users: CreateUsers, add_member: AddMember, postgres_url: str
 ) -> None:
+    server = start_server(WAYPOINT_COMPARE_INTERVAL_SECONDS="1")
     [ada, grace] = create_users(2)
     trip_id = create_trip(server, ada)
     add_member(trip_id, grace)
@@ -191,7 +205,6 @@ def test_a_former_member_gets_nothing_when_they_ask(
         # Without telling the server, as if the notice from another one had been lost.
         with psycopg.connect(postgres_url) as postgres:
             postgres.execute("DELETE FROM members WHERE user_id = %s", [grace.id])
-        former.send({"type": "vector", "version_vector": {}})
 
         assert former.receive()["code"] == "no_access"
         assert former.is_closed_by_server()
