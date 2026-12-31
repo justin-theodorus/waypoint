@@ -175,7 +175,7 @@ Traces contain no emails, names, trip contents or queries, and no IDs of users, 
 scripts/load-test.sh > load-test.md
 ```
 
-This starts two sync servers with Postgres, Redis and the proxy, puts load on them, writes a report and removes everything again. It takes about 10 minutes. `--short` only shows that everything works, in about a minute, and CI runs that. `--help` lists the other arguments, `--only` picks parts, and `WAYPOINT_SERVERS=4` in front of the command starts four servers.
+This starts two sync servers with Postgres, Redis and the proxy, puts load on them, writes a report and removes everything again. It takes about 15 minutes. `--short` only shows that everything works, in about a minute, and CI runs that. `--help` lists the other arguments, `--only` picks parts, and `WAYPOINT_SERVERS=4` in front of the command starts four servers.
 
 | Part | What it does |
 | --- | --- |
