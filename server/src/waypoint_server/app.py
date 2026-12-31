@@ -12,12 +12,13 @@ from psycopg_pool import AsyncConnectionPool
 from redis.asyncio import Redis
 from redis.exceptions import RedisError
 
+from waypoint_server.rooms import Rooms
 from waypoint_server.sessions import user_requirement
 from waypoint_server.settings import load_settings
 from waypoint_server.sharing import sharing_routes
 from waypoint_server.sign_in import sign_in_routes
 from waypoint_server.snapshots import SnapshotBuilder
-from waypoint_server.sync import Rooms, sync_routes
+from waypoint_server.sync import sync_routes
 from waypoint_server.trips import trip_routes
 from waypoint_server.users import User
 

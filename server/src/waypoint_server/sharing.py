@@ -25,8 +25,8 @@ from waypoint_server.members import (
     lock_role,
     remove_member,
 )
+from waypoint_server.rooms import NO_ACCESS, Rooms
 from waypoint_server.sessions import RequireUser
-from waypoint_server.sync import NO_ACCESS, Rooms
 from waypoint_server.users import User
 
 MAX_INVITE_LIFETIME_SECONDS = 30 * 24 * 60 * 60
