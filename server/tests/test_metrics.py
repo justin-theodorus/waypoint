@@ -166,6 +166,40 @@ def test_only_replicas_that_come_back_count_as_reconnects(
     _wait_for_metric(server, "waypoint_reconnects_total", 2)
 
 
+def test_operations_from_postgres_are_counted_by_why_the_replica_lacked_them(
+    start_server: StartServer, create_users: CreateUsers
+) -> None:
+    server = _start_measured(start_server, WAYPOINT_COMPARE_INTERVAL_SECONDS="1")
+    [ada] = create_users(1)
+    trip_id = create_trip(server, ada)
+    name = "waypoint_caught_up_operations_total"
+
+    with join_trip(server, ada, trip_id) as author:
+        days = [author.add_day() for _ in range(3)]
+        author.send_operations(*days)
+        assert author.receive() == ack_of(*days)
+        created = _read_metric(server, name, {"reason": "open"})
+        for reason in ("reconnect", "comparison"):
+            _wait_for_metric(server, name, 0, reason=reason)
+
+        lacking = {**author.replica.version_vector(), days[0].id.replica_id: 2}
+        # As if the first two had got through, and a message with the third had been lost.
+        assert author.receive_any()["type"] == "vector"
+        author.send({"type": "vector", "version_vector": lacking})
+        assert author.receive() == relay_of(days[2])
+    with join_trip(server, ada, trip_id):
+        pass
+    for _ in range(2):
+        with join_trip(server, ada, trip_id, is_reconnect=True):
+            pass
+    with join_trip(server, ada, trip_id, author.replica, is_reconnect=True):
+        pass
+
+    _wait_for_metric(server, name, 1, reason="comparison")
+    _wait_for_metric(server, name, created + (created + 3), reason="open")
+    _wait_for_metric(server, name, 2 * (created + 3), reason="reconnect")
+
+
 def test_the_size_of_the_operation_log_is_measured(
     start_server: StartServer, create_users: CreateUsers, postgres_url: str
 ) -> None:
@@ -223,7 +257,10 @@ def test_metrics_name_nobody_and_no_trip(
         for name, value in sample.labels.items()
         if name != "le"
     }
-    assert labels == {("path", "same_server"), ("path", "redis")}
+    assert labels == {
+        *(("path", path) for path in ("same_server", "redis")),
+        *(("reason", reason) for reason in ("open", "reconnect", "comparison")),
+    }
 
 
 def test_metrics_are_served_only_at_an_address_of_their_own(start_server: StartServer) -> None:

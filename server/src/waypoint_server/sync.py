@@ -33,7 +33,7 @@ from waypoint_server.history import (
     read_operation,
 )
 from waypoint_server.members import Role, lock_role
-from waypoint_server.metrics import CONNECTIONS, RECONNECTS
+from waypoint_server.metrics import CAUGHT_UP_OPERATIONS, CONNECTIONS, RECONNECTS, CatchUpReason
 from waypoint_server.rooms import (
     MAX_OPERATIONS_PER_MESSAGE,
     ClosingError,
@@ -44,6 +44,7 @@ from waypoint_server.rooms import (
 )
 from waypoint_server.sessions import SESSION_COOKIE, Session, find_session
 from waypoint_server.snapshots import CatchUp, SnapshotBuilder, read_catch_up
+from waypoint_server.tracing import start_step, start_trace, trace_step
 from waypoint_server.users import User
 
 logger = logging.getLogger(__name__)
@@ -109,6 +110,8 @@ def sync_routes(
                 if hello.is_reconnect:
                     RECONNECTS.inc()
                 catch_up = await read_catch_up(database, trip_id, hello.version_vector)
+                reason = CatchUpReason.RECONNECT if hello.is_reconnect else CatchUpReason.OPEN
+                CAUGHT_UP_OPERATIONS.labels(reason).inc(len(catch_up.operations))
                 connection.role = role
                 connection.told_vector = catch_up.version_vector
                 connection.send_text(_write_catch_up(catch_up, role))
@@ -122,7 +125,9 @@ def sync_routes(
                 if message["type"] == "vector":
                     await _fill_gaps(connection, trip_id, user, _read_vector(message))
                 else:
-                    await _accept(connection, trip_id, user, _read_ops(message), received_at)
+                    values = _read_ops(message)
+                    with start_trace("accept operations", received_at, operations=len(values)):
+                        await _accept(connection, trip_id, user, values, received_at)
         finally:
             rooms.leave(trip_id, connection)
 
@@ -137,6 +142,7 @@ def sync_routes(
                 raise no_access()
             missing = await find_missing_operations(database, trip_id, version_vector)
             if missing:
+                CAUGHT_UP_OPERATIONS.labels(CatchUpReason.COMPARISON).inc(len(missing))
                 connection.send({"type": "ops", "ops": missing})
 
     async def _accept(
@@ -146,10 +152,12 @@ def sync_routes(
         values: list[object],
         received_at: float,
     ) -> None:
-        operations, refusal = _read_operations(values, user)
+        with trace_step("check"):
+            operations, refusal = _read_operations(values, user)
         try:
-            async with postgres.connection() as database:
-                appended = await append_operations(database, trip_id, user, operations)
+            with trace_step("persist"):
+                async with postgres.connection() as database:
+                    appended = await append_operations(database, trip_id, user, operations)
         except psycopg.Error:
             # They may be stored all the same. When the author sends them again they are no longer
             # new, so the others would never get them. Everyone has to catch up instead.
@@ -190,7 +198,10 @@ def _answer(
 ) -> None:
     stored = operations[: appended.stored_count]
     if stored:
-        connection.send({"type": "ack", "op_ids": [asdict(each.id) for each in stored]})
+        connection.send(
+            {"type": "ack", "op_ids": [asdict(each.id) for each in stored]},
+            start_step("acknowledge"),
+        )
     if isinstance(refusal, RefusedError):
         logger.warning("Refused an operation, so a replica is faulty: %s", refusal)
     if refusal:

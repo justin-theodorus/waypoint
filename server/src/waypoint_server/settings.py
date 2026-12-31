@@ -38,6 +38,10 @@ class Settings:
     compare_interval_seconds: int
     # None serves no metrics.
     metrics_address: Address | None
+    # Where a collector takes traces over OTLP. None traces nothing.
+    traces_url: str | None
+    # The share of traces to send, from 0 to 1.
+    trace_ratio: float
 
 
 def load_settings() -> Settings:
@@ -55,6 +59,8 @@ def load_settings() -> Settings:
             "WAYPOINT_COMPARE_INTERVAL_SECONDS", COMPARE_INTERVAL_SECONDS
         ),
         metrics_address=_address("WAYPOINT_METRICS_ADDRESS"),
+        traces_url=_http_url("WAYPOINT_TRACES_URL"),
+        trace_ratio=_ratio("WAYPOINT_TRACE_RATIO"),
     )
 
 
@@ -96,6 +102,27 @@ def _address(name: str) -> Address | None:
     if host is None or port is None:
         raise RuntimeError(f"{name} must look like 127.0.0.1:9464")
     return Address(host, port)
+
+
+def _http_url(name: str) -> str | None:
+    value = os.environ.get(name)
+    if not value:
+        return None
+    parts = urlsplit(value)
+    if parts.scheme not in ("http", "https") or not parts.hostname:
+        raise RuntimeError(f"{name} must look like http://127.0.0.1:4318/v1/traces")
+    return value
+
+
+def _ratio(name: str) -> float:
+    value = os.environ.get(name) or "1"
+    try:
+        ratio = float(value)
+    except ValueError:
+        ratio = -1
+    if not 0 <= ratio <= 1:
+        raise RuntimeError(f"{name} must be a number from 0 to 1")
+    return ratio
 
 
 def _required(name: str) -> str:
