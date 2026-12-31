@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { ApiError, createTrip, getMe, getTrips, type NewTrip, type Trip } from '@/api'
-import { readTrips, saveTrips } from '@/offline/savedUser'
+import { onTripGone, readTrips, saveTrips } from '@/offline/savedUser'
 
 const RETRY_DELAY_MS = 2_000
 
@@ -21,6 +21,8 @@ export type UserTrips = ReturnType<typeof useTrips>
  */
 export function useTrips({ userId, openTripId, signIns, onSignedOut }: Options) {
   const [trips, setTrips] = useState<readonly Trip[] | null>(null)
+  /** The last list that the server gave this page, and never a saved one. */
+  const [listed, setListed] = useState<readonly Trip[] | null>(null)
   /** Why the server's list is not shown, if it is not. */
   const [problem, setProblem] = useState<string | null>(null)
   /** Goes up when the list has to be read again on the same page. */
@@ -52,6 +54,7 @@ export function useTrips({ userId, openTripId, signIns, onSignedOut }: Options) 
           return
         }
         setTrips(listed)
+        setListed(listed)
         setProblem(null)
         keep(userId, listed)
       } catch (error) {
@@ -78,8 +81,15 @@ export function useTrips({ userId, openTripId, signIns, onSignedOut }: Options) 
     }
   }, [])
 
+  useEffect(
+    () =>
+      onTripGone(userId, (gone) => setTrips((now) => now?.filter(({ id }) => id !== gone) ?? null)),
+    [userId],
+  )
+
   return {
     trips,
+    listed,
     problem,
     refreshes,
     retry: () => setRefreshes(refreshes + 1),

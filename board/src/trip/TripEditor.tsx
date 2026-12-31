@@ -4,6 +4,7 @@ import { Button } from '@/components/ui/button'
 import { Field, FieldDescription, FieldGroup, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 import { LAST_START_DATE, MAX_TITLE_LENGTH } from '@/limits'
+import { DeleteTrip } from '@/trip/DeleteTrip'
 import { EditorDialog } from '@/trip/EditorDialog'
 import type { TripFieldChange } from '@/trip/tripChanges'
 import { useDraft } from '@/trip/useDraft'
@@ -12,6 +13,8 @@ interface Props {
   trip: Trip
   /** Returns whether it was saved. The editor stays open if not, to keep what was typed. */
   onSave: (changes: readonly TripFieldChange[]) => Promise<boolean>
+  /** Null if the user may not delete it. Throws an ApiError if it could not be deleted. */
+  onDelete: (() => Promise<void>) | null
   onClose: () => void
   /** Called when it is time to give the focus back. */
   onCloseAutoFocus: () => void
@@ -20,7 +23,7 @@ interface Props {
 const FIELDS = ['name', 'destination', 'start_date'] as const satisfies readonly TripField[]
 
 /** Edits the name, the destination and the start date of a trip. */
-export function TripEditor({ trip, onSave, onClose, onCloseAutoFocus }: Props) {
+export function TripEditor({ trip, onSave, onDelete, onClose, onCloseAutoFocus }: Props) {
   const saved = { name: trip.name, destination: trip.destination, start_date: trip.startDate }
   const { id, typed, field, run, hasFailed, hasTyped } = useDraft<TripField>(saved)
 
@@ -82,6 +85,7 @@ export function TripEditor({ trip, onSave, onClose, onCloseAutoFocus }: Props) {
             <Button type="button" variant="ghost" onClick={onClose}>
               Cancel
             </Button>
+            {onDelete && <DeleteTrip tripName={trip.name ?? 'this trip'} onDelete={onDelete} />}
           </div>
         </FieldGroup>
       </form>

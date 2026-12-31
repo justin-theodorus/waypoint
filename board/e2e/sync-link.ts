@@ -21,6 +21,8 @@ export class SyncLink {
   losesRoles = false
   /** Whether the next operations from the server get lost, as between two servers. */
   losesNextOperations = false
+  /** Whether the connection is cut once the server has said that something is wrong. */
+  cutsAfterErrors = false
   private isCut = false
   private open: WebSocketRoute[] = []
   private messages: { from: 'server' | 'board'; message: Message }[] = []
@@ -97,6 +99,7 @@ export class SyncLink {
         this.losesNextOperations = false
         return
       }
+      if (message.type === 'error' && this.cutsAfterErrors) this.isCut = true
       socket.send(data)
     })
   }

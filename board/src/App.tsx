@@ -9,6 +9,7 @@ import { SignInAgain } from '@/sign-in/SignInAgain'
 import { useSession } from '@/sign-in/useSession'
 import { TripPage } from '@/trip/TripPage'
 import { useCopyTrips } from '@/trip/useCopyTrips'
+import { useForgetTrips } from '@/trip/useForgetTrips'
 import { useSendPending } from '@/trip/useSendPending'
 import { Trips } from '@/trips/Trips'
 import { useTrips } from '@/trips/useTrips'
@@ -51,6 +52,7 @@ function KnownUser({ user, signIns, onSignedOut }: Props) {
   const list = useTrips({ userId: user.id, openTripId, signIns, onSignedOut })
   const hasUnsent = useSendPending(user.id, openTripId, signIns)
   useCopyTrips(user.id, list, openTripId, signIns)
+  useForgetTrips(user.id, list, openTripId)
   useEffect(() => void requestPersistence(), [])
 
   return (

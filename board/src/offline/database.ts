@@ -1,12 +1,29 @@
 import { type DBSchema, type IDBPDatabase, type IDBPTransaction, openDB } from 'idb'
 import type { Role, Trip, User } from '@/api'
+import type { DescribedChange } from '@/not-accepted/describeChanges'
 
 const NAME = 'waypoint'
-const VERSION = 4
-const STORES = ['replica', 'operations', 'pending', 'roles', 'snapshots', 'user', 'trips'] as const
+const VERSION = 5
+const STORES = [
+  'replica',
+  'operations',
+  'pending',
+  'roles',
+  'snapshots',
+  'user',
+  'trips',
+  'notAccepted',
+] as const
 
 /** The user, the trip, the replica and the sequence number, so that a key range covers a trip. */
 export type OperationKey = [userId: string, tripId: string, replicaId: string, seq: number]
+
+/** What the server did not accept of a trip, oldest first. It is in words, because the trip may be gone. */
+export interface NotAccepted {
+  readonly tripId: string
+  readonly tripName: string | null
+  readonly changes: readonly DescribedChange[]
+}
 
 type TripKey = [userId: string, tripId: string]
 
@@ -25,6 +42,8 @@ interface Schema extends DBSchema {
   user: { key: string; value: User }
   /** The list of trips of each user, as the server last gave it. Since version 4. */
   trips: { key: string; value: readonly Trip[] }
+  /** Kept until the user discards it, also when the trip is not. Since version 5. */
+  notAccepted: { key: TripKey; value: NotAccepted }
 }
 
 export type Transaction = IDBPTransaction<Schema, (typeof STORES)[number][], 'readwrite'>
