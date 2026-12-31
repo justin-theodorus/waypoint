@@ -1,9 +1,11 @@
 import { ArrowLeft, UserPlus } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { type ReactNode, useEffect, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router'
 import { ApiError, deleteTrip, type Role, type User } from '@/api'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import { Expenses } from '@/expenses/Expenses'
 import { lookForUpdate } from '@/lookForUpdate'
 import { NotAcceptedChanges } from '@/not-accepted/NotAcceptedChanges'
 import { StorageWarning } from '@/offline/StorageWarning'
@@ -41,7 +43,7 @@ function OpenTrip({
   const isUsable = status === 'open' || status === 'signed-out'
   // The names are saved only for a trip whose role is.
   const canAskForNames = connection !== 'offline' && role !== null
-  const { nameOf } = useMemberNames(tripId, user.id, canAskForNames)
+  const { members, nameOf } = useMemberNames(tripId, user.id, canAskForNames)
   const [isSharing, setIsSharing] = useState(false)
   const navigate = useNavigate()
 
@@ -105,14 +107,49 @@ function OpenTrip({
           {isSharing && role === 'owner' && (
             <Sharing key={signIns} tripId={tripId} onSignedOut={onSignedOut} />
           )}
-          {canEdit(role) ? (
-            <Board trip={trip} sync={sync} userId={user.id} nameOf={nameOf} />
-          ) : (
-            <ReadOnlyBoard trip={trip} userId={user.id} nameOf={nameOf} />
-          )}
+          <Tabs defaultValue="plan" className="gap-4">
+            <TabsList>
+              <TabsTrigger value="plan">Plan</TabsTrigger>
+              <TabsTrigger value="expenses">Expenses</TabsTrigger>
+            </TabsList>
+            <TripTab value="plan">
+              {canEdit(role) ? (
+                <Board trip={trip} sync={sync} userId={user.id} nameOf={nameOf} />
+              ) : (
+                <ReadOnlyBoard trip={trip} userId={user.id} nameOf={nameOf} />
+              )}
+            </TripTab>
+            <TripTab value="expenses">
+              <Expenses
+                trip={trip}
+                sync={sync}
+                userId={user.id}
+                members={members}
+                canEdit={canEdit(role)}
+              />
+            </TripTab>
+          </Tabs>
         </>
       )}
     </div>
+  )
+}
+
+/**
+ * One part of a trip. It stays there while another is shown, with its Undo and what was typed.
+ *
+ * It has parts to focus, so it does not take the focus as a whole.
+ */
+function TripTab({ value, children }: { value: string; children: ReactNode }) {
+  return (
+    <TabsContent
+      value={value}
+      forceMount
+      tabIndex={undefined}
+      className="data-[state=inactive]:hidden"
+    >
+      {children}
+    </TabsContent>
   )
 }
 
