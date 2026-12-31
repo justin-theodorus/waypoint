@@ -15,7 +15,7 @@ It is at an early stage: you can sign in, create a trip, invite others with a li
 | `core/vectors` | Test vectors that both cores must pass |
 | `server` | Sync server, FastAPI (`waypoint_server`), and in `server/loadtest` its load test |
 | `board` | Trip board, React and Vite (`@waypoint/board`) |
-| `server/simulation` | Simulated members, on the Python core and the real protocol |
+| `server/simulation` | Simulated members, on the Python core and the real protocol, and the users and trips of the chaos and load tests |
 | `server/chaos` | Chaos tests |
 | `deploy` | Container image of the server, the proxy in front of several, and the setup of Prometheus, Tempo, Grafana and Toxiproxy |
 | `scripts` | Setup, checks and the load test, the same for people and CI |
