@@ -45,6 +45,40 @@ test('the board also waits longer when its connections do not last', async ({
   }
 })
 
+for (const { end, message, make } of [
+  {
+    end: 'the trip is deleted',
+    message: 'This trip does not exist, or you are not a member of it.',
+    make: async (page: Page, tripId: string) => {
+      const response = await page.request.delete(`/api/trips/${tripId}`)
+      expect(response.ok()).toBe(true)
+    },
+  },
+  {
+    end: 'the session has expired',
+    message: 'Your sign-in has expired',
+    make: async (page: Page, _tripId: string, link: SyncLink) => {
+      await page.context().clearCookies()
+      await link.cut()
+      link.restore()
+    },
+  },
+]) {
+  test(`the board stops trying to connect once ${end}`, async ({ browser, server }) => {
+    const { page, link, tripId } = await openWithStoppedClock(browser, server)
+
+    await make(page, tripId, link)
+    await expect(page.getByRole('alert').filter({ hasText: message })).toBeVisible()
+    await page.waitForTimeout(SETTLE_MS)
+    const { attempts } = link
+    await page.clock.runFor(60_000)
+    link.restore()
+
+    await page.waitForTimeout(SETTLE_MS)
+    expect(link.attempts).toBe(attempts)
+  })
+}
+
 test('the boards of a restarted server do not all come back at once', async ({
   browser,
   server,
@@ -115,10 +149,11 @@ async function openWithStoppedClock(browser: Browser, server: RunningServer) {
   const link = await SyncLink.of(page.context())
   await page.addInitScript(() => (Math.random = () => 0.999_999))
   await page.clock.install()
-  await page.goto(`/trips/${await createTrip(page)}`)
+  const tripId = await createTrip(page)
+  await page.goto(`/trips/${tripId}`)
   await expect(connection(page)).toHaveText('Online')
   await page.clock.pauseAt(Date.now() + 60_000)
-  return { page, link }
+  return { page, link, tripId }
 }
 
 /** Check that the board tries to connect after this many seconds, and not a second earlier. */

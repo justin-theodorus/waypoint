@@ -8,7 +8,7 @@ const STEADY_MS = 10_000
  * How long to wait before connecting again.
  *
  * Each wait is drawn at random below a limit that doubles, so that the replicas of a server that
- * stopped come back spread out, and less often the longer it takes (ADR 0021).
+ * stopped come back spread out, and less often the longer it takes (ADR 0023).
  */
 export class Backoff {
   private failures = 0
