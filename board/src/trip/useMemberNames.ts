@@ -4,6 +4,9 @@ import { getMemberNames, type MemberName } from '@/api'
 import { readNames, saveNames } from '@/offline/savedNames'
 import { allStops } from '@/trip/places'
 
+/** What to call the user who is signed in. */
+export const YOU = 'You'
+
 /** What to call a user of the trip. */
 export type NameOf = (userId: string) => string
 
@@ -43,7 +46,7 @@ export function useMemberNames(
   }, [userId, tripId, isConnected, voters])
 
   return (id) => {
-    if (id === userId) return 'You'
+    if (id === userId) return YOU
     return (
       members?.find((member) => member.id === id)?.name ?? (members ? 'Former member' : 'Member')
     )

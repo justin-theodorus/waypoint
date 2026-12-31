@@ -3,7 +3,7 @@ import { ThumbsDown, ThumbsUp } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { stopName } from '@/trip/stopName'
-import type { NameOf } from '@/trip/useMemberNames'
+import { type NameOf, YOU } from '@/trip/useMemberNames'
 
 interface TallyProps {
   stop: Stop
@@ -41,7 +41,9 @@ export function Votes({ stop, nameOf, userId, onVote }: Props) {
       >
         <ThumbsDown />
       </Button>
-      <VoteTally stop={stop} nameOf={nameOf} />
+      <div className="ml-2">
+        <VoteTally stop={stop} nameOf={nameOf} />
+      </div>
     </div>
   )
 }
@@ -56,7 +58,7 @@ export function VoteTally({ stop, nameOf }: TallyProps) {
       <PopoverTrigger asChild>
         <Button
           variant="ghost"
-          className="px-2 text-muted-foreground tabular-nums"
+          className="-ml-2 px-2 text-muted-foreground tabular-nums"
           aria-label={`${tally}. Who voted on ${stopName(stop)}`}
         >
           {tally}
@@ -85,7 +87,9 @@ function Voters({ answer, userIds, nameOf }: VotersProps) {
   if (userIds.length === 0) return null
   const voters = userIds
     .map((id) => ({ id, name: nameOf(id) }))
-    .toSorted((a, b) => a.name.localeCompare(b.name))
+    .toSorted(
+      (a, b) => Number(b.name === YOU) - Number(a.name === YOU) || a.name.localeCompare(b.name),
+    )
   return (
     <div>
       <p className="font-medium">{answer}</p>

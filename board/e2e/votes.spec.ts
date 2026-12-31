@@ -83,6 +83,8 @@ test('editors vote, change their vote and take it back, and all see who voted', 
   for (const page of [ada, grace]) {
     await expect(tally(page, 'Sintra')).toHaveText('2 yes, 0 no')
   }
+  await expectVoters(ada, 'Sintra', { yes: ['You', graceName] })
+  await expectVoters(grace, 'Sintra', { yes: ['You', adaName] })
   await expect(voteButton(grace, 'no', 'Sintra')).toHaveAttribute('aria-pressed', 'false')
 
   await voteButton(ada, 'yes', 'Sintra').click()
