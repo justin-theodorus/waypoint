@@ -27,11 +27,11 @@ MAX_CREATE_RETRIES = 20
 LOST_MESSAGES = "other servers get lost"
 
 
-class ScenarioRun:
+class ScenarioRun[S: Stack]:
     """One round of a scenario on a trip of its own, so that a long run does not slow down."""
 
     def __init__(
-        self, stack: Stack, scenario: Scenario, round_number: int, settings: Settings
+        self, stack: S, scenario: Scenario[S], round_number: int, settings: Settings
     ) -> None:
         self._stack = stack
         self._scenario = scenario
@@ -103,7 +103,7 @@ class ScenarioRun:
             users = await create_signed_in_users(database, self._settings.members)
             return await create_shared_trip(url, database, users)
 
-    async def _strike(self, group: Group, fault: Fault) -> list[str]:
+    async def _strike(self, group: Group, fault: Fault[S]) -> list[str]:
         """Add the result, and return what is wrong with it."""
         print(f"  {fault.description}", flush=True)
         await asyncio.sleep(CALM_SECONDS)

@@ -8,6 +8,8 @@ from pathlib import Path
 
 @dataclass(frozen=True)
 class Settings:
+    # What the servers run in.
+    stack: str
     servers: int
     members: int
     changes_per_second: float
@@ -78,8 +80,9 @@ def render(report: Report) -> str:
         f"**{_verdict(report.passed)}.** {report.started_at}, commit {report.commit}.",
         "",
         f"{settings.members} members made {settings.changes_per_second:g} changes per second each "
-        f"on {settings.servers} servers. Rounds: {settings.rounds}. Each fault lasted "
-        f"{settings.fault_seconds:g} seconds or longer. Seed: {settings.seed}.",
+        f"on {settings.servers} servers in {settings.stack}. Rounds: {settings.rounds}. "
+        f"Each fault was given {settings.fault_seconds:g} seconds or longer. "
+        f"Seed: {settings.seed}.",
         "",
         "| Scenario | Round | Result | Operations made | Made offline | Acknowledged | Returns |",
         "| --- | --- | --- | --- | --- | --- | --- |",

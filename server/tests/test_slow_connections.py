@@ -12,11 +12,13 @@ from urllib.parse import urlsplit
 from uuid import uuid4
 
 import psycopg
+import pytest
 from waypoint_core import Operation, Replica, Trip
-from websockets.exceptions import ConnectionClosed, InvalidStatus
+from websockets.exceptions import ConnectionClosed, InvalidHandshake, InvalidStatus
+from websockets.frames import CloseCode
 
 from .conftest import AddMember, CreateUsers, Server, SignedInUser, StartServer
-from .metrics_client import start_measured, wait_for_metric
+from .metrics_client import read_metric, start_measured, wait_for_metric
 from .sync_client import (
     Connection,
     ack_of,
@@ -145,6 +147,36 @@ def test_a_stalled_reader_is_cut_off_on_a_trip_where_nothing_happens(
         stalled.say_hello(trip_id)
         wait_for_metric(server, "waypoint_connections", 1)
         wait_for_metric(server, "waypoint_connections", 0)
+
+
+def test_a_server_that_stops_closes_every_connection_and_waits_for_no_stalled_reader(
+    start_server: StartServer, create_users: CreateUsers
+) -> None:
+    server = start_measured(start_server)
+    [ada] = create_users(1)
+    trip_id, _ = _create_long_trip(server, ada)
+
+    with join_trip(server, ada, trip_id) as member, _open_plain(server, ada) as (stalled, may_read):
+        caught_up = "waypoint_caught_up_operations_total"
+        before = read_metric(server, caught_up, {"reason": "open"})
+        operation_count = sum(member.replica.version_vector().values())
+        may_read.clear()
+        stalled.say_hello(trip_id)
+        wait_for_metric(server, caught_up, before + operation_count, reason="open")
+
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            stopping = pool.submit(server.stop)
+            with pytest.raises(ConnectionClosed) as closed:
+                member.receive()
+            assert closed.value.rcvd is not None
+            assert closed.value.rcvd.code == CloseCode.SERVICE_RESTART
+            # Whoever comes back now must not end up here again.
+            with (
+                pytest.raises((OSError, InvalidHandshake)),
+                open_socket(server, ada.session, open_timeout=1),
+            ):
+                pass
+            stopping.result()
 
 
 def test_a_slow_reader_gets_all_of_a_long_catch_up_and_stays_connected(

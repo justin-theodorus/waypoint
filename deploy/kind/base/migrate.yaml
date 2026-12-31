@@ -1,0 +1,25 @@
+# stack.sh runs it again each time, before it replaces the servers.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: migrate
+  labels: { stage: migrate }
+spec:
+  backoffLimit: 2
+  template:
+    spec:
+      # Keeps the pods that failed, and their logs.
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      containers:
+        - name: migrate
+          image: waypoint-server
+          command: [waypoint-server, migrate]
+          env:
+            - name: PASSWORD
+              valueFrom: { secretKeyRef: { name: postgres, key: password } }
+            - name: WAYPOINT_DATABASE_URL
+              value: postgresql://waypoint:$(PASSWORD)@postgres/waypoint
+            - { name: WAYPOINT_REDIS_URL, value: 'redis://redis' }
+            - { name: WAYPOINT_LOCAL, value: '1' }

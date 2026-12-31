@@ -17,7 +17,7 @@ It is at an early stage: you can sign in, create a trip, invite others with a li
 | `board` | Trip board, React and Vite (`@waypoint/board`) |
 | `server/simulation` | Simulated members, on the Python core and the real protocol, and the users and trips of the chaos and load tests |
 | `server/chaos` | Chaos tests |
-| `deploy` | Container image of the server, the proxy in front of several, and the setup of Prometheus, Tempo, Grafana and Toxiproxy |
+| `deploy` | Container image of the server, the proxy in front of several, and the setup of Prometheus, Tempo, Grafana and Toxiproxy. `deploy/kind` runs the servers on Kubernetes |
 | `scripts` | Setup, checks and the load test, the same for people and CI |
 
 ## Install
@@ -171,6 +171,36 @@ Traces contain no emails, names, trip contents or queries, and no IDs of users, 
 
 `WAYPOINT_TRACE_RATIO=0.1` in front of the command traces a tenth of the messages, and `0` none. Use a low number for load tests, because every connection adds a step to every trace. Neither Tempo nor Prometheus is published or reachable through the proxy.
 
+### Run them on Kubernetes
+
+```sh
+deploy/kind/stack.sh up
+```
+
+This creates a [kind](https://kind.sigs.k8s.io) cluster of one node, which is one Docker container, and starts Postgres, Redis, two sync servers and the proxy in it. The address is again `http://127.0.0.1:8080`. It needs only Docker, `curl` and `openssl`, on macOS or Linux. `kind` and `kubectl` are downloaded in fixed versions to `.kind` in this checkout, and your own `~/.kube/config` is neither read nor changed. Run `up` again after a change: it builds the image, migrates the database and replaces the servers one after another, while everyone can go on. It refuses a cluster that another checkout has created. Give yours another name in `WAYPOINT_KIND_CLUSTER` then, and another port.
+
+```sh
+deploy/kind/stack.sh kubectl get pods                       # any command of kubectl
+deploy/kind/stack.sh kubectl logs --selector app=server     # has the sign-in codes
+deploy/kind/stack.sh kubectl exec deploy/server -- waypoint-server create-user ada@example.com
+deploy/kind/stack.sh down                                   # deletes the cluster with its data
+```
+
+`WAYPOINT_SERVERS` in front of `up` sets how many servers there are, and `WAYPOINT_PORT` the port of a new cluster. `up --monitoring` adds Prometheus, Tempo and Grafana. Give the option each time. The dashboards are at `http://127.0.0.1:3000` while this runs:
+
+```sh
+deploy/kind/stack.sh kubectl port-forward service/grafana 3000
+```
+
+Only the proxy is reachable from outside the cluster. Everyone has the same address there, so all share one limit for sign-in codes. Kubernetes asks each server two questions:
+
+| Address | Meaning |
+| --- | --- |
+| `/healthz` | Whether the server can serve trips now, which needs Postgres. While it cannot, it gets no new connections |
+| `/livez` | Whether it works at all. It fails if the background work of the server has ended, and then the server is started again. An outage of Postgres or Redis does not count |
+
+[ADR 0029](docs/adr/0029-ready-needs-postgres-and-alive-does-not.md) has the reasons.
+
 ### Measure how much the servers can take
 
 ```sh
@@ -224,7 +254,15 @@ By default each fault lasts 10 seconds and comes in 3 rounds, with 8 members on 
 uv run python -m server.chaos --rounds 20 --fault-seconds 30 --members 20 --servers 3
 ```
 
-`--changes-per-second` is for each member, and `--seed` repeats the random choices of an earlier run, but not its timing. CI runs every scenario once with short faults, in a job of its own. [ADR 0027](docs/adr/0027-chaos-runs-compare-operations-not-counts.md) has the reasons.
+`--changes-per-second` is for each member, and `--seed` repeats the random choices of an earlier run, but not its timing. CI runs every scenario once with short faults, in a job of its own.
+
+To kill pods instead, in a kind cluster that the command creates and deletes again:
+
+```sh
+uv run python -m server.chaos --kubernetes
+```
+
+The scenarios there are `kill-server`, `restart-postgres`, `restart-redis` and `rolling-restart`, in which every server is stopped and replaced in turn. That one also fails if a server did not stop by itself in time. The checks and the report are the same. Kubernetes replaces a killed pod at once, also before the time for the fault is over. CI runs this too. [ADR 0027](docs/adr/0027-chaos-runs-compare-operations-not-counts.md) and [ADR 0029](docs/adr/0029-ready-needs-postgres-and-alive-does-not.md) have the reasons.
 
 ### Server settings
 

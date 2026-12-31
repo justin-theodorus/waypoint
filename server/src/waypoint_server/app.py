@@ -27,6 +27,8 @@ from waypoint_server.users import User
 
 HEALTH_CHECK_TIMEOUT_SECONDS = 2
 POSTGRES_CONNECTIONS = 10
+# Without it, each attempt lasts minutes if Postgres has moved and nobody answers where it was.
+POSTGRES_CONNECT_TIMEOUT_SECONDS = 5
 
 logger = logging.getLogger(__name__)
 
@@ -37,7 +39,11 @@ def create_app() -> FastAPI:
     logging.getLogger("waypoint_server").setLevel(logging.INFO)
     settings = load_settings()
     postgres = AsyncConnectionPool(
-        settings.database_url, min_size=1, max_size=POSTGRES_CONNECTIONS, open=False
+        settings.database_url,
+        kwargs={"connect_timeout": POSTGRES_CONNECT_TIMEOUT_SECONDS},
+        min_size=1,
+        max_size=POSTGRES_CONNECTIONS,
+        open=False,
     )
     redis = Redis.from_url(settings.redis_url)
     rooms = Rooms(postgres, ServerLink(settings.redis_url), settings.compare_interval_seconds)
@@ -89,8 +95,14 @@ def create_app() -> FastAPI:
         return JSONResponse({"detail": problems}, status.HTTP_422_UNPROCESSABLE_CONTENT)
 
     async def query_postgres() -> None:
-        async with postgres.connection() as connection:
-            await connection.execute("SELECT 1")
+        try:
+            async with postgres.connection() as connection:
+                await connection.execute("SELECT 1")
+        except psycopg.OperationalError:
+            # After a restart of Postgres, the other idle connections are broken too. Each would
+            # fail whoever gets it next.
+            await postgres.check()
+            raise
 
     async def ping_redis() -> None:
         await redis.ping()
@@ -104,6 +116,13 @@ def create_app() -> FastAPI:
         if not postgres_ok:
             response.status_code = status.HTTP_503_SERVICE_UNAVAILABLE
         return {"postgres": postgres_ok, "redis": redis_ok}
+
+    @app.get("/livez")
+    async def livez(response: Response) -> None:
+        # The background work has ended with an unexpected error, and closed this on its way out.
+        # Uvicorn goes on without it, and only starting the server again helps.
+        if postgres.closed:
+            response.status_code = status.HTTP_503_SERVICE_UNAVAILABLE
 
     return app
 

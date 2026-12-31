@@ -1,0 +1,26 @@
+# What compose.yaml adds with --profile monitoring, for `stack.sh up --monitoring`.
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+namespace: waypoint
+resources:
+  - monitoring.yaml
+configMapGenerator:
+  - name: prometheus
+    files: [../../prometheus/prometheus.yml]
+  - name: tempo
+    files: [../../tempo/tempo.yaml]
+  - name: grafana-datasources
+    files: [../../grafana/provisioning/datasources/waypoint.yaml]
+  - name: grafana-providers
+    files: [../../grafana/provisioning/dashboards/waypoint.yaml]
+  - name: grafana-dashboards
+    files:
+      - ../../grafana/dashboards/traces.json
+      - ../../grafana/dashboards/waypoint.json
+generatorOptions: { labels: { stage: monitoring } }
+patches:
+  - target: { kind: Deployment, name: server }
+    patch: |
+      - op: add
+        path: /spec/template/spec/containers/0/env/-
+        value: { name: WAYPOINT_TRACES_URL, value: "http://tempo:4318/v1/traces" }

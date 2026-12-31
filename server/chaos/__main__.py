@@ -1,7 +1,7 @@
 """Start a stack, break it while simulated members edit, and check that nothing acknowledged was
 lost and that every replica agrees.
 
-Usage: uv run python -m server.chaos [scenario ...] [--rounds N] [--fault-seconds N] ...
+Usage: uv run python -m server.chaos [scenario ...] [--kubernetes] [--rounds N] ...
 """
 
 import argparse
@@ -10,7 +10,7 @@ import logging
 import signal
 import subprocess
 import sys
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime
 from pathlib import Path
 from random import Random
@@ -18,11 +18,13 @@ from random import Random
 import httpx
 import psycopg
 
-from .faults import SCENARIOS, Scenario
+from .cluster import running_cluster
+from .faults import CLUSTER_SCENARIOS, SCENARIOS, Scenario
 from .report import Report, ScenarioResult, Settings, render, write_report
 from .run import ScenarioRun
 from .stack import ROOT, Stack, StackError, running_stack
 
+KUBERNETES = "Kubernetes, which replaces killed pods by itself"
 MAX_SEED = 2**32
 # The proxy picks servers at random, and each needs a member.
 MIN_MEMBERS_PER_SERVER = 2
@@ -31,6 +33,7 @@ MIN_MEMBERS_PER_SERVER = 2
 def main() -> int:
     arguments = _read_arguments()
     settings = Settings(
+        stack=KUBERNETES if arguments.kubernetes else "Docker Compose",
         servers=arguments.servers,
         members=arguments.members,
         changes_per_second=arguments.changes_per_second,
@@ -38,7 +41,6 @@ def main() -> int:
         fault_seconds=arguments.fault_seconds,
         seed=arguments.seed,
     )
-    scenarios = [SCENARIOS[name] for name in dict.fromkeys(arguments.scenarios)]
     started_at = datetime.now(UTC)
     arguments.report_dir.mkdir(parents=True, exist_ok=True)
     path: Path = arguments.report_dir / f"{started_at:%Y%m%d-%H%M%S}.md"
@@ -51,8 +53,14 @@ def main() -> int:
     results: list[ScenarioResult] = []
     stopped_by: str | None = None
     try:
-        with running_stack(settings.servers, path.with_suffix(".log")) as stack:
-            asyncio.run(_run(stack, scenarios, settings, results))
+        log = path.with_suffix(".log")
+        if arguments.kubernetes:
+            with running_cluster(settings.servers, log) as cluster:
+                chosen = _choose(CLUSTER_SCENARIOS, arguments.scenarios)
+                asyncio.run(_run(cluster, chosen, settings, results))
+        else:
+            with running_stack(settings.servers, log) as stack:
+                asyncio.run(_run(stack, _choose(SCENARIOS, arguments.scenarios), settings, results))
     except KeyboardInterrupt:
         stopped_by = "it was interrupted"
     except (StackError, OSError, httpx.HTTPError, psycopg.Error) as error:
@@ -70,8 +78,18 @@ def main() -> int:
     return 0 if report.passed else 1
 
 
-async def _run(
-    stack: Stack, scenarios: Sequence[Scenario], settings: Settings, results: list[ScenarioResult]
+def _choose[S: Stack](
+    scenarios: Mapping[str, Scenario[S]], names: Sequence[str]
+) -> list[Scenario[S]]:
+    """Those with these names, or all."""
+    return [scenarios[name] for name in dict.fromkeys(names or scenarios)]
+
+
+async def _run[S: Stack](
+    stack: S,
+    scenarios: Sequence[Scenario[S]],
+    settings: Settings,
+    results: list[ScenarioResult],
 ) -> None:
     """Add each result when it is there, so that a run that ends early still reports them."""
     for round_number in range(1, settings.rounds + 1):
@@ -94,9 +112,14 @@ def _read_arguments() -> argparse.Namespace:
     parser.add_argument(
         "scenarios",
         nargs="*",
-        default=list(SCENARIOS),
         metavar="scenario",
-        help=f"any of {', '.join(SCENARIOS)}. All of them by default",
+        help=f"any of {', '.join(SCENARIOS)}, or with --kubernetes any of "
+        f"{', '.join(CLUSTER_SCENARIOS)}. All of them by default",
+    )
+    parser.add_argument(
+        "--kubernetes",
+        action="store_true",
+        help="kill pods in a kind cluster instead of containers of Docker Compose",
     )
     parser.add_argument("--rounds", type=_positive_integer, default=3, help="3 by default")
     parser.add_argument(
@@ -118,8 +141,9 @@ def _read_arguments() -> argparse.Namespace:
     )
     parser.add_argument("--report-dir", type=Path, default=ROOT / "reports/chaos")
     arguments = parser.parse_args()
-    if unknown := [each for each in arguments.scenarios if each not in SCENARIOS]:
-        parser.error(f"unknown scenario {unknown[0]}. Choose from {', '.join(SCENARIOS)}")
+    scenarios = list(CLUSTER_SCENARIOS if arguments.kubernetes else SCENARIOS)
+    if unknown := [each for each in arguments.scenarios if each not in scenarios]:
+        parser.error(f"unknown scenario {unknown[0]}. Choose from {', '.join(scenarios)}")
     if arguments.members < MIN_MEMBERS_PER_SERVER * arguments.servers:
         parser.error(f"there must be at least {MIN_MEMBERS_PER_SERVER} members for each server")
     return arguments

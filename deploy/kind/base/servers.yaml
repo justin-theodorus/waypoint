@@ -1,0 +1,94 @@
+# Without an address of its own, its name leads to every server that is ready and not stopping.
+# The proxy and Prometheus find them by it.
+apiVersion: v1
+kind: Service
+metadata:
+  name: server
+  labels: { stage: servers }
+spec:
+  clusterIP: None
+  selector: { app: server }
+  ports:
+    - { name: http, port: 8000 }
+    # No Service leads to it from outside.
+    - { name: metrics, port: 9464 }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: server
+  labels: { stage: servers }
+spec:
+  strategy: { rollingUpdate: { maxSurge: 1, maxUnavailable: 0 } }
+  selector:
+    matchLabels: { app: server }
+  template:
+    metadata:
+      labels: { app: server }
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      containers:
+        - name: server
+          image: waypoint-server
+          env:
+            - name: PASSWORD
+              valueFrom: { secretKeyRef: { name: postgres, key: password } }
+            - name: WAYPOINT_DATABASE_URL
+              value: postgresql://waypoint:$(PASSWORD)@postgres/waypoint
+            - { name: WAYPOINT_REDIS_URL, value: 'redis://redis' }
+            - { name: WAYPOINT_LOCAL, value: '1' }
+            # The proxy may be any pod, and only pods reach the servers.
+            - { name: FORWARDED_ALLOW_IPS, value: 10.244.0.0/16 }
+            - { name: WAYPOINT_METRICS_ADDRESS, value: '0.0.0.0:9464' }
+          # Whether it gets new connections. It keeps those it has.
+          readinessProbe:
+            httpGet: { path: /healthz, port: 8000 }
+            periodSeconds: 2
+            timeoutSeconds: 5
+          # Whether to start it again. Not when only Postgres or Redis is gone.
+          livenessProbe:
+            httpGet: { path: /livez, port: 8000 }
+            periodSeconds: 5
+            timeoutSeconds: 5
+          lifecycle:
+            # Until the proxy sends nobody here any more. Then the server closes its connections,
+            # and those who come back reach another one.
+            preStop: { sleep: { seconds: 5 } }
+---
+# The only Service that leads out of the cluster, to 127.0.0.1 of this machine (cluster.yaml).
+apiVersion: v1
+kind: Service
+metadata:
+  name: proxy
+  labels: { stage: servers }
+spec:
+  type: NodePort
+  selector: { app: proxy }
+  ports: [{ port: 80, nodePort: 30080 }]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: proxy
+  labels: { stage: servers }
+spec:
+  selector:
+    matchLabels: { app: proxy }
+  template:
+    metadata:
+      labels: { app: proxy }
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      containers:
+        - name: proxy
+          image: caddy:2.11-alpine
+          readinessProbe:
+            tcpSocket: { port: 80 }
+            periodSeconds: 1
+          volumeMounts:
+            - { name: config, mountPath: /etc/caddy }
+      volumes:
+        - name: config
+          configMap: { name: proxy }

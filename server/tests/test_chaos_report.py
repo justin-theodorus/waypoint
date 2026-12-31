@@ -30,7 +30,13 @@ REPORT = Report(
     started_at="2027-01-01 12:00:00 UTC",
     commit="abc1234",
     settings=Settings(
-        servers=2, members=8, changes_per_second=2, rounds=1, fault_seconds=5, seed=7
+        stack="Docker Compose",
+        servers=2,
+        members=8,
+        changes_per_second=2,
+        rounds=1,
+        fault_seconds=5,
+        seed=7,
     ),
     scenarios=[PASSED],
 )
@@ -41,6 +47,7 @@ def test_names_what_was_broken_the_operations_and_the_result(tmp_path: Path) -> 
 
     text = (tmp_path / "run.md").read_text()
     assert "**Passed.**" in text
+    assert "on 2 servers in Docker Compose." in text
     assert "| restart-redis | 1 | Passed | 200 | 30 | 200 | 4 |" in text
     assert "| Redis was killed and started again | 5.2 s | 80 | 2 | 1.5 s |" in text
     data = json.loads((tmp_path / "run.json").read_text())
