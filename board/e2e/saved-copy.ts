@@ -23,6 +23,27 @@ const COUNT_SAVED = `new Promise((resolve, reject) => {
 export const countSaved = (page: Page, tripId: string) =>
   page.evaluate<number>(COUNT_SAVED.replace('TRIP_ID', JSON.stringify(tripId)))
 
+const COUNT_IN_STORE = `new Promise((resolve, reject) => {
+  const opening = indexedDB.open('waypoint')
+  opening.onerror = () => reject(opening.error)
+  opening.onsuccess = () => {
+    const keys = opening.result.transaction(STORE).objectStore(STORE).getAllKeys()
+    keys.onsuccess = () => {
+      opening.result.close()
+      resolve(keys.result.filter((key) => key[1] === TRIP_ID).length)
+    }
+  }
+})`
+
+/** How many operations of a trip this browser has saved, or how many of them are pending. */
+export const countOperations = (page: Page, tripId: string, store: 'operations' | 'pending') =>
+  page.evaluate<number>(
+    COUNT_IN_STORE.replaceAll('STORE', JSON.stringify(store)).replace(
+      'TRIP_ID',
+      JSON.stringify(tripId),
+    ),
+  )
+
 const READ_COPY = `new Promise((resolve, reject) => {
   const opening = indexedDB.open('waypoint')
   opening.onerror = () => reject(opening.error)

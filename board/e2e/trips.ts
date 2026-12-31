@@ -164,3 +164,48 @@ const COUNT_SAVED_TRIPS = `new Promise((resolve, reject) => {
 
 /** How many trips this browser has a copy of. */
 export const savedTripCount = (page: Page) => page.evaluate<number>(COUNT_SAVED_TRIPS)
+
+/** Every operation of the trip once, and none missing. */
+export async function expectGapless(
+  server: RunningServer,
+  tripId: string,
+  madeHere: readonly string[],
+) {
+  const stored = await server.storedOperations(tripId)
+  expect(new Set(stored).size).toBe(stored.length)
+  const made = new Set(madeHere)
+  expect(stored).toEqual(expect.arrayContaining([...made]))
+  const seqs = [...made].map((id) => Number(id.split(' ')[1])).toSorted((a, b) => a - b)
+  expect(seqs).toEqual(seqs.map((_, index) => index + 1))
+}
+
+/** Makes a tab neither hear nor tell the others anything, as in a version without shared tabs. */
+const KEEP_TO_ITSELF = `
+  delete Navigator.prototype.locks
+  window.BroadcastChannel = class extends EventTarget {
+    postMessage() {}
+    close() {}
+  }
+`
+
+/** Another tab of the same browser that only shares its storage, and is offline from now on. */
+export async function openLoneTab(page: Page, tripId: string) {
+  const lone = await page.context().newPage()
+  await lone.addInitScript(KEEP_TO_ITSELF)
+  let isDown = false
+  await lone.routeWebSocket('**/api/sync', async (socket) => {
+    if (isDown) await socket.close()
+    else socket.connectToServer()
+  })
+  await lone.goto(`/trips/${tripId}`)
+  await expect(connection(lone)).toHaveText('Online')
+  isDown = true
+  await lone.evaluate('window.dispatchEvent(new Event("offline"))')
+  await expect(connection(lone)).toHaveText('Offline')
+  return {
+    lone,
+    goOnline: () => {
+      isDown = false
+    },
+  }
+}

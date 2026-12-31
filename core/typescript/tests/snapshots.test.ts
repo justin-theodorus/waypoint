@@ -103,6 +103,23 @@ describe('a snapshot', () => {
     }
   })
 
+  it('combines with another one when neither covers the other', () => {
+    const [a, b] = [new Replica('a', ALICE), new Replica('b', BOB)]
+    const stop = a.addStop({ day: null, after: null, nowMs: 1 })
+    b.receive([stop])
+    a.setStopField(stop.id, 'name', 'Ramen', { nowMs: 2 })
+    b.setStopField(stop.id, 'name', 'Sushi', { nowMs: 3 })
+    b.addStop({ day: null, after: stop.id, nowMs: 4 })
+
+    const combined = Replica.combineSnapshots(copy(a.snapshot()), copy(b.snapshot()))
+
+    expect(combined.versionVector).toStrictEqual({ a: 2, b: 2 })
+    a.receive(b.missingFrom({ a: 1 }))
+    expect(new Replica('c', BOB, copy(combined)).trip()).toStrictEqual(a.trip())
+    // Without the name that lost.
+    expect(combined.operations).toHaveLength(a.snapshot().operations.length)
+  })
+
   it('is refused as too new, whatever its shape', () => {
     const value = { format_version: FORMAT_VERSION + 1, something: 'else' }
 

@@ -852,6 +852,27 @@ class ConvergenceMachine(RuleBasedStateMachine):
         last_sent = max((each.id.seq for each in own if each.id in self.sent), default=0)
         return [operation for operation in own if operation.id.seq > last_sent]
 
+    @rule(replica_id=replica_ids, source=replica_ids)
+    def start_from_both_snapshots(self, replica_id: str, source: str) -> None:
+        """Reopen a replica from its snapshot and one that may cover less, more or neither."""
+        if source != replica_id:
+            self.sent.update(operation.id for operation in self.applied(source))
+        own, other = self.replicas[replica_id], self.replicas[source]
+        combined = self.combine_snapshots(replica_id, own.snapshot(), other.snapshot())
+        loaded = self.new_replica(self.replica_ids[replica_id], USERS[replica_id], combined)
+        vectors = own.version_vector(), other.version_vector()
+        assert loaded.version_vector() == {
+            each: max(vector.get(each, 0) for vector in vectors)
+            for each in vectors[0].keys() | vectors[1].keys()
+        }
+        self.replicas[replica_id] = loaded
+
+    def combine_snapshots(self, replica_id: str, first: Snapshot, second: Snapshot) -> Snapshot:
+        if replica_id not in self.typescript_ids:
+            return Replica.combine_snapshots(first, second)
+        snapshots = snapshot_to_json(first), snapshot_to_json(second)
+        return snapshot_from_json(call_typescript("", "combineSnapshots", *snapshots))
+
     def set_trip_field(self, replica_id: str, field: TripField, value: str, now_ms: int) -> None:
         replica = self.replicas[replica_id]
         self.operations.append(replica.set_trip_field(field, value, now_ms=now_ms))

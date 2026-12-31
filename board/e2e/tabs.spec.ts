@@ -9,6 +9,7 @@ import {
   createTrip,
   day,
   deleteDay,
+  expectGapless,
   holdStorage,
   newEmail,
   openBrowser,
@@ -76,16 +77,6 @@ const FINISH_READING_THE_COPY_LATE = `{
     return transaction
   }
 }`
-
-/** Every operation of the trip once, and none missing. */
-async function expectGapless(server: RunningServer, tripId: string, madeHere: readonly string[]) {
-  const stored = await server.storedOperations(tripId)
-  expect(new Set(stored).size).toBe(stored.length)
-  const made = new Set(madeHere)
-  expect(stored).toEqual(expect.arrayContaining([...made]))
-  const seqs = [...made].map((id) => Number(id.split(' ')[1])).toSorted((a, b) => a - b)
-  expect(seqs).toEqual(seqs.map((_, index) => index + 1))
-}
 
 test('several tabs are one connection, and any of them can be used', async ({
   browser,

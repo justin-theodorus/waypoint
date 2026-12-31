@@ -1,9 +1,9 @@
 // Replicas for a test in another language to drive, one JSON request and one JSON answer a line.
 //
 // A request is [name, method, arguments]: the name of a replica, a method of Replica and what to
-// call it with. The method "start" makes that replica, and "reset" forgets all of them. The answer
-// is {"result": ...} or {"error": message}. Operations, snapshots and trips are written as in
-// core/vectors, and everything else as Replica takes it.
+// call it with. The method "start" makes that replica, "reset" forgets all of them, and
+// "combineSnapshots" needs none. The answer is {"result": ...} or {"error": message}. Operations,
+// snapshots and trips are written as in core/vectors, and everything else as Replica takes it.
 import { createInterface } from 'node:readline'
 import {
   type Operation,
@@ -60,6 +60,11 @@ function answer(line: string): unknown {
     return null
   }
   if (method === 'start') return start(name, args)
+  if (method === 'combineSnapshots') {
+    const [first, second] = args.map(snapshotFromJson)
+    if (!first || !second) throw new Error('it takes two snapshots')
+    return snapshotToJson(Replica.combineSnapshots(first, second))
+  }
   const replica = replicas.get(name)
   if (!replica) throw new Error(`there is no replica ${name}`)
   return call(replica, method, args)

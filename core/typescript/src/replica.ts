@@ -193,6 +193,23 @@ export class Replica {
     for (const operation of snapshot.operations) this.merge(operation)
   }
 
+  /** One snapshot of the same trip that covers everything that either of them covers. */
+  static combineSnapshots(first: Snapshot, second: Snapshot): Snapshot {
+    const combined = new Replica('0', '0', first)
+    // What the first one covers and does not hold no longer matters.
+    const added = second.operations.filter(({ id }) => !combined.has(id))
+    for (const operation of added) {
+      combined.merge(operation)
+      combined.applied.push(operation)
+    }
+    const { latestTimestamp } = second
+    if (compareTimestamps(latestTimestamp, combined.latest) > 0) combined.latest = latestTimestamp
+    for (const [replicaId, seq] of Object.entries(second.versionVector)) {
+      combined.vector.set(replicaId, Math.max(seq, combined.lastSeq(replicaId)))
+    }
+    return combined.snapshot()
+  }
+
   /** Change a field here and return the operation to send to the other replicas. */
   setTripField(field: TripField, value: string, { nowMs }: ChangeTime): Operation {
     return this.change({ type: 'set_trip_field', field, value }, nowMs)

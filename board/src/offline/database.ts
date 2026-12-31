@@ -1,8 +1,9 @@
-import { type DBSchema, type IDBPDatabase, type IDBPTransaction, openDB } from 'idb'
+import { type DBSchema, deleteDB, type IDBPDatabase, type IDBPTransaction, openDB } from 'idb'
 import type { Role, Trip, User } from '@/api'
 import type { DescribedChange } from '@/not-accepted/describeChanges'
 
 const NAME = 'waypoint'
+const BENCHMARK_NAME = 'waypoint-benchmark'
 const VERSION = 5
 const STORES = [
   'replica',
@@ -47,12 +48,15 @@ export interface SavedClock {
 interface Schema extends DBSchema {
   /** The one replica here, under CURRENT. It belongs to whoever signed in last. */
   replica: { key: string; value: SavedReplica }
-  /** With the snapshot, the full copy of each trip. Pending operations are included. */
+  /**
+   * With the snapshot, the full copy of each trip. Pending operations are included. The last one
+   * made in this browser is always here, also if the snapshot covers it.
+   */
   operations: { key: OperationKey; value: unknown }
   pending: { key: OperationKey; value: unknown }
   /** What the user may do on each trip, as the server last said. */
   roles: { key: TripKey; value: Role }
-  /** Where the copy of a trip starts from, if the server sent a snapshot. Since version 3. */
+  /** Where the copy of a trip starts from, once it is long. Since version 3. */
   snapshots: { key: TripKey; value: unknown }
   /** Whoever signed in last, under CURRENT, to open the app without a network. Since version 4. */
   user: { key: string; value: User }
@@ -65,6 +69,16 @@ interface Schema extends DBSchema {
 export type Transaction = IDBPTransaction<Schema, (typeof STORES)[number][], 'readwrite'>
 
 let opening: Promise<IDBPDatabase<Schema>> | undefined
+let isBenchmark = false
+
+/** Use an empty database of its own on this page from now on, and leave the user's alone. */
+export async function switchToEmptyBenchmarkDatabase(): Promise<void> {
+  const before = opening
+  isBenchmark = true
+  opening = undefined
+  ;(await before)?.close()
+  await deleteDB(BENCHMARK_NAME)
+}
 
 /**
  * Do something with the database, whole or not at all.
@@ -95,7 +109,7 @@ export async function transact<Result>(
 }
 
 async function openDatabase(): Promise<IDBPDatabase<Schema>> {
-  opening ??= openDB<Schema>(NAME, VERSION, {
+  opening ??= openDB<Schema>(isBenchmark ? BENCHMARK_NAME : NAME, VERSION, {
     upgrade(database) {
       for (const store of STORES) {
         if (!database.objectStoreNames.contains(store)) database.createObjectStore(store)

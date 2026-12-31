@@ -323,3 +323,20 @@ def test_operations_that_refer_to_the_wrong_kind_have_no_effect_after_loading() 
 
     assert loaded.trip() == original.trip()
     assert loaded.version_vector() == original.version_vector()
+
+
+def test_two_snapshots_combine_when_neither_covers_the_other() -> None:
+    a, b = Replica("a", ALICE), Replica("b", BOB)
+    stop = a.add_stop(day=None, after=None, now_ms=1)
+    b.receive([stop])
+    a.set_stop_field(stop.id, "name", "Ramen", now_ms=2)
+    b.set_stop_field(stop.id, "name", "Sushi", now_ms=3)
+    b.add_stop(day=None, after=stop.id, now_ms=4)
+
+    combined = Replica.combine_snapshots(copy(a.snapshot()), copy(b.snapshot()))
+
+    assert combined.version_vector == {"a": 2, "b": 2}
+    a.receive(b.missing_from({"a": 1}))
+    assert Replica("c", BOB, copy(combined)).trip() == a.trip()
+    # Without the name that lost.
+    assert set(combined.operations) == set(a.snapshot().operations)

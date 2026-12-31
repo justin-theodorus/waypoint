@@ -1,6 +1,15 @@
 import { replicaOf, SyncLink } from './sync-link.ts'
 import { expect, test } from './test.ts'
-import { addStop, connection, createTrip, newEmail, openBrowser, signIn, stopsOn } from './trips.ts'
+import {
+  addStop,
+  connection,
+  createTrip,
+  newEmail,
+  openBrowser,
+  openLoneTab,
+  signIn,
+  stopsOn,
+} from './trips.ts'
 
 test('a trip with a long history opens from a snapshot', async ({ browser, server }) => {
   const adaEmail = newEmail()
@@ -63,15 +72,6 @@ test('changes made offline survive catching up from a snapshot', async ({ browse
   await expect(stopsOn(other, 2)).toHaveText(['Sent', 'Pending', 'After the reload'])
 })
 
-// Text, because these tests are not compiled for a browser. As in a version without shared tabs.
-const KEEP_TO_ITSELF = `
-  delete Navigator.prototype.locks
-  window.BroadcastChannel = class extends EventTarget {
-    postMessage() {}
-    close() {}
-  }
-`
-
 test('a tab with an old copy carries on from the snapshot of another tab', async ({
   browser,
   server,
@@ -80,18 +80,7 @@ test('a tab with an old copy carries on from the snapshot of another tab', async
   const ada = await openBrowser(browser, server, adaEmail)
   const tripId = await createTrip(ada)
   const link = await SyncLink.of(ada.context())
-  const old = await ada.context().newPage()
-  await old.addInitScript(KEEP_TO_ITSELF)
-  let isDown = false
-  await old.routeWebSocket('**/api/sync', async (socket) => {
-    if (isDown) await socket.close()
-    else socket.connectToServer()
-  })
-  await old.goto(`/trips/${tripId}`)
-  await expect(connection(old)).toHaveText('Online')
-  isDown = true
-  await old.evaluate('window.dispatchEvent(new Event("offline"))')
-  await expect(connection(old)).toHaveText('Offline')
+  const { lone: old, goOnline } = await openLoneTab(ada, tripId)
 
   await server.addLongHistory(tripId, adaEmail, 'Belém Tower')
   await ada.goto(`/trips/${tripId}`)
@@ -105,7 +94,7 @@ test('a tab with an old copy carries on from the snapshot of another tab', async
 
   await expect(stopsOn(old, 1)).toHaveCount(3)
   await expect(old.getByRole('alert').filter({ hasText: 'could not be saved' })).toHaveCount(0)
-  isDown = false
+  goOnline()
   await expect(connection(old)).toHaveText('Online')
   for (const page of [ada, old]) {
     await expect(stopsOn(page, 1).filter({ hasText: 'Old tab' })).toHaveCount(1)
