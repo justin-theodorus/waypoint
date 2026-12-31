@@ -1,0 +1,157 @@
+{
+  "description": "Dates count from the start date over leap days and new years. There is no date without a start date, or past the last one a calendar can write.",
+  "steps": [
+    {
+      "receive": [
+        {
+          "format_version": 1,
+          "id": { "replica_id": "a", "seq": 1 },
+          "timestamp": { "wall_ms": 1000, "counter": 0 },
+          "author": "a11ce0",
+          "change": { "type": "add_day", "place": { "parent": null, "side": "right" } }
+        },
+        {
+          "format_version": 1,
+          "id": { "replica_id": "a", "seq": 2 },
+          "timestamp": { "wall_ms": 1000, "counter": 1 },
+          "author": "a11ce0",
+          "change": {
+            "type": "add_day",
+            "place": { "parent": { "replica_id": "a", "seq": 1 }, "side": "right" }
+          }
+        },
+        {
+          "format_version": 1,
+          "id": { "replica_id": "a", "seq": 3 },
+          "timestamp": { "wall_ms": 1000, "counter": 2 },
+          "author": "a11ce0",
+          "change": {
+            "type": "add_day",
+            "place": { "parent": { "replica_id": "a", "seq": 2 }, "side": "right" }
+          }
+        }
+      ],
+      "trip": {
+        "name": null,
+        "start_date": null,
+        "destination": null,
+        "days": [
+          { "id": { "replica_id": "a", "seq": 1 }, "date": null },
+          { "id": { "replica_id": "a", "seq": 2 }, "date": null },
+          { "id": { "replica_id": "a", "seq": 3 }, "date": null }
+        ]
+      },
+      "version_vector": { "a": 3 }
+    },
+    {
+      "receive": [
+        {
+          "format_version": 1,
+          "id": { "replica_id": "a", "seq": 4 },
+          "timestamp": { "wall_ms": 1000, "counter": 3 },
+          "author": "a11ce0",
+          "change": { "type": "set_trip_field", "field": "start_date", "value": "2028-02-28" }
+        }
+      ],
+      "trip": {
+        "name": null,
+        "start_date": "2028-02-28",
+        "destination": null,
+        "days": [
+          { "id": { "replica_id": "a", "seq": 1 }, "date": "2028-02-28" },
+          { "id": { "replica_id": "a", "seq": 2 }, "date": "2028-02-29" },
+          { "id": { "replica_id": "a", "seq": 3 }, "date": "2028-03-01" }
+        ]
+      },
+      "version_vector": { "a": 4 }
+    },
+    {
+      "receive": [
+        {
+          "format_version": 1,
+          "id": { "replica_id": "a", "seq": 5 },
+          "timestamp": { "wall_ms": 1000, "counter": 4 },
+          "author": "a11ce0",
+          "change": { "type": "set_trip_field", "field": "start_date", "value": "2100-02-28" }
+        }
+      ],
+      "trip": {
+        "name": null,
+        "start_date": "2100-02-28",
+        "destination": null,
+        "days": [
+          { "id": { "replica_id": "a", "seq": 1 }, "date": "2100-02-28" },
+          { "id": { "replica_id": "a", "seq": 2 }, "date": "2100-03-01" },
+          { "id": { "replica_id": "a", "seq": 3 }, "date": "2100-03-02" }
+        ]
+      },
+      "version_vector": { "a": 5 }
+    },
+    {
+      "receive": [
+        {
+          "format_version": 1,
+          "id": { "replica_id": "a", "seq": 6 },
+          "timestamp": { "wall_ms": 1000, "counter": 5 },
+          "author": "a11ce0",
+          "change": { "type": "set_trip_field", "field": "start_date", "value": "2026-12-31" }
+        }
+      ],
+      "trip": {
+        "name": null,
+        "start_date": "2026-12-31",
+        "destination": null,
+        "days": [
+          { "id": { "replica_id": "a", "seq": 1 }, "date": "2026-12-31" },
+          { "id": { "replica_id": "a", "seq": 2 }, "date": "2027-01-01" },
+          { "id": { "replica_id": "a", "seq": 3 }, "date": "2027-01-02" }
+        ]
+      },
+      "version_vector": { "a": 6 }
+    },
+    {
+      "receive": [
+        {
+          "format_version": 1,
+          "id": { "replica_id": "a", "seq": 7 },
+          "timestamp": { "wall_ms": 1000, "counter": 6 },
+          "author": "a11ce0",
+          "change": { "type": "set_trip_field", "field": "start_date", "value": "0001-12-31" }
+        }
+      ],
+      "trip": {
+        "name": null,
+        "start_date": "0001-12-31",
+        "destination": null,
+        "days": [
+          { "id": { "replica_id": "a", "seq": 1 }, "date": "0001-12-31" },
+          { "id": { "replica_id": "a", "seq": 2 }, "date": "0002-01-01" },
+          { "id": { "replica_id": "a", "seq": 3 }, "date": "0002-01-02" }
+        ]
+      },
+      "version_vector": { "a": 7 }
+    },
+    {
+      "receive": [
+        {
+          "format_version": 1,
+          "id": { "replica_id": "a", "seq": 8 },
+          "timestamp": { "wall_ms": 1000, "counter": 7 },
+          "author": "a11ce0",
+          "change": { "type": "set_trip_field", "field": "start_date", "value": "9999-12-30" }
+        }
+      ],
+      "trip": {
+        "name": null,
+        "start_date": "9999-12-30",
+        "destination": null,
+        "days": [
+          { "id": { "replica_id": "a", "seq": 1 }, "date": "9999-12-30" },
+          { "id": { "replica_id": "a", "seq": 2 }, "date": "9999-12-31" },
+          { "id": { "replica_id": "a", "seq": 3 }, "date": null }
+        ]
+      },
+      "version_vector": { "a": 8 }
+    }
+  ]
+}

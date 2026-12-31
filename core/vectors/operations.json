@@ -1,0 +1,65 @@
+{
+  "description": "The exact text of operations, as both languages must write it.",
+  "operations": [
+    {
+      "description": "a trip name",
+      "text": "{\"format_version\":1,\"id\":{\"replica_id\":\"a1\",\"seq\":3},\"timestamp\":{\"wall_ms\":1767225600000,\"counter\":2},\"author\":\"c0ffee\",\"change\":{\"type\":\"set_trip_field\",\"field\":\"name\",\"value\":\"Japan 2026\"}}"
+    },
+    {
+      "description": "a destination outside ASCII",
+      "text": "{\"format_version\":1,\"id\":{\"replica_id\":\"a1\",\"seq\":3},\"timestamp\":{\"wall_ms\":1767225600000,\"counter\":2},\"author\":\"c0ffee\",\"change\":{\"type\":\"set_trip_field\",\"field\":\"destination\",\"value\":\"Kyōto 京都 🗾 e\u0301\"}}"
+    },
+    {
+      "description": "text that JSON escapes",
+      "text": "{\"format_version\":1,\"id\":{\"replica_id\":\"a1\",\"seq\":3},\"timestamp\":{\"wall_ms\":1767225600000,\"counter\":2},\"author\":\"c0ffee\",\"change\":{\"type\":\"set_trip_field\",\"field\":\"name\",\"value\":\"quote \\\" slash / backslash \\\\ tab \\t line \\n return \\r back \\b feed \\f bell \\u0007 unit \\u001f\"}}"
+    },
+    {
+      "description": "text that JSON may leave as it is",
+      "text": "{\"format_version\":1,\"id\":{\"replica_id\":\"a1\",\"seq\":3},\"timestamp\":{\"wall_ms\":1767225600000,\"counter\":2},\"author\":\"c0ffee\",\"change\":{\"type\":\"set_trip_field\",\"field\":\"name\",\"value\":\"delete \u007f no-break \u00a0 line separator \u2028 joiner \u200d private \ue000 last \uffff <&>\"}}"
+    },
+    {
+      "description": "empty text",
+      "text": "{\"format_version\":1,\"id\":{\"replica_id\":\"a1\",\"seq\":3},\"timestamp\":{\"wall_ms\":1767225600000,\"counter\":2},\"author\":\"c0ffee\",\"change\":{\"type\":\"set_trip_field\",\"field\":\"name\",\"value\":\"\"}}"
+    },
+    {
+      "description": "a start date",
+      "text": "{\"format_version\":1,\"id\":{\"replica_id\":\"a1\",\"seq\":3},\"timestamp\":{\"wall_ms\":1767225600000,\"counter\":2},\"author\":\"c0ffee\",\"change\":{\"type\":\"set_trip_field\",\"field\":\"start_date\",\"value\":\"2028-02-29\"}}"
+    },
+    {
+      "description": "the first start date",
+      "text": "{\"format_version\":1,\"id\":{\"replica_id\":\"a1\",\"seq\":3},\"timestamp\":{\"wall_ms\":1767225600000,\"counter\":2},\"author\":\"c0ffee\",\"change\":{\"type\":\"set_trip_field\",\"field\":\"start_date\",\"value\":\"0001-01-01\"}}"
+    },
+    {
+      "description": "the last start date",
+      "text": "{\"format_version\":1,\"id\":{\"replica_id\":\"a1\",\"seq\":3},\"timestamp\":{\"wall_ms\":1767225600000,\"counter\":2},\"author\":\"c0ffee\",\"change\":{\"type\":\"set_trip_field\",\"field\":\"start_date\",\"value\":\"9999-12-31\"}}"
+    },
+    {
+      "description": "the smallest integers",
+      "text": "{\"format_version\":1,\"id\":{\"replica_id\":\"0\",\"seq\":1},\"timestamp\":{\"wall_ms\":0,\"counter\":0},\"author\":\"0\",\"change\":{\"type\":\"set_trip_field\",\"field\":\"name\",\"value\":\"x\"}}"
+    },
+    {
+      "description": "the largest integers",
+      "text": "{\"format_version\":1,\"id\":{\"replica_id\":\"0123456789abcdef\",\"seq\":9007199254740991},\"timestamp\":{\"wall_ms\":9007199254740991,\"counter\":9007199254740991},\"author\":\"0123456789abcdef\",\"change\":{\"type\":\"set_trip_field\",\"field\":\"name\",\"value\":\"x\"}}"
+    },
+    {
+      "description": "a day added at the start",
+      "text": "{\"format_version\":1,\"id\":{\"replica_id\":\"a1\",\"seq\":3},\"timestamp\":{\"wall_ms\":1767225600000,\"counter\":2},\"author\":\"c0ffee\",\"change\":{\"type\":\"add_day\",\"place\":{\"parent\":null,\"side\":\"right\"}}}"
+    },
+    {
+      "description": "a day added to the right of a place",
+      "text": "{\"format_version\":1,\"id\":{\"replica_id\":\"a1\",\"seq\":3},\"timestamp\":{\"wall_ms\":1767225600000,\"counter\":2},\"author\":\"c0ffee\",\"change\":{\"type\":\"add_day\",\"place\":{\"parent\":{\"replica_id\":\"a1\",\"seq\":2},\"side\":\"right\"}}}"
+    },
+    {
+      "description": "a moved day",
+      "text": "{\"format_version\":1,\"id\":{\"replica_id\":\"a1\",\"seq\":3},\"timestamp\":{\"wall_ms\":1767225600000,\"counter\":2},\"author\":\"c0ffee\",\"change\":{\"type\":\"move_day\",\"day\":{\"replica_id\":\"b2\",\"seq\":7},\"place\":{\"parent\":{\"replica_id\":\"a1\",\"seq\":2},\"side\":\"left\"}}}"
+    },
+    {
+      "description": "a deleted day",
+      "text": "{\"format_version\":1,\"id\":{\"replica_id\":\"a1\",\"seq\":3},\"timestamp\":{\"wall_ms\":1767225600000,\"counter\":2},\"author\":\"c0ffee\",\"change\":{\"type\":\"delete_day\",\"day\":{\"replica_id\":\"b2\",\"seq\":7}}}"
+    },
+    {
+      "description": "a restored day",
+      "text": "{\"format_version\":1,\"id\":{\"replica_id\":\"a1\",\"seq\":3},\"timestamp\":{\"wall_ms\":1767225600000,\"counter\":2},\"author\":\"c0ffee\",\"change\":{\"type\":\"restore_day\",\"day\":{\"replica_id\":\"b2\",\"seq\":7}}}"
+    }
+  ]
+}

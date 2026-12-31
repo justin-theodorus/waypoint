@@ -1,0 +1,134 @@
+{
+  "description": "An operation counts once, whether it is repeated while held, in the same delivery or later.",
+  "steps": [
+    {
+      "receive": [
+        {
+          "format_version": 1,
+          "id": { "replica_id": "a", "seq": 3 },
+          "timestamp": { "wall_ms": 1000, "counter": 2 },
+          "author": "a11ce0",
+          "change": {
+            "type": "move_day",
+            "day": { "replica_id": "a", "seq": 1 },
+            "place": { "parent": { "replica_id": "a", "seq": 2 }, "side": "right" }
+          }
+        },
+        {
+          "format_version": 1,
+          "id": { "replica_id": "a", "seq": 3 },
+          "timestamp": { "wall_ms": 1000, "counter": 2 },
+          "author": "a11ce0",
+          "change": {
+            "type": "move_day",
+            "day": { "replica_id": "a", "seq": 1 },
+            "place": { "parent": { "replica_id": "a", "seq": 2 }, "side": "right" }
+          }
+        },
+        {
+          "format_version": 1,
+          "id": { "replica_id": "a", "seq": 2 },
+          "timestamp": { "wall_ms": 1000, "counter": 1 },
+          "author": "a11ce0",
+          "change": {
+            "type": "add_day",
+            "place": { "parent": { "replica_id": "a", "seq": 1 }, "side": "right" }
+          }
+        }
+      ],
+      "trip": { "name": null, "start_date": null, "destination": null, "days": [] },
+      "version_vector": {}
+    },
+    {
+      "receive": [
+        {
+          "format_version": 1,
+          "id": { "replica_id": "a", "seq": 1 },
+          "timestamp": { "wall_ms": 1000, "counter": 0 },
+          "author": "a11ce0",
+          "change": { "type": "add_day", "place": { "parent": null, "side": "right" } }
+        },
+        {
+          "format_version": 1,
+          "id": { "replica_id": "a", "seq": 1 },
+          "timestamp": { "wall_ms": 1000, "counter": 0 },
+          "author": "a11ce0",
+          "change": { "type": "add_day", "place": { "parent": null, "side": "right" } }
+        },
+        {
+          "format_version": 1,
+          "id": { "replica_id": "a", "seq": 2 },
+          "timestamp": { "wall_ms": 1000, "counter": 1 },
+          "author": "a11ce0",
+          "change": {
+            "type": "add_day",
+            "place": { "parent": { "replica_id": "a", "seq": 1 }, "side": "right" }
+          }
+        },
+        {
+          "format_version": 1,
+          "id": { "replica_id": "a", "seq": 3 },
+          "timestamp": { "wall_ms": 1000, "counter": 2 },
+          "author": "a11ce0",
+          "change": {
+            "type": "move_day",
+            "day": { "replica_id": "a", "seq": 1 },
+            "place": { "parent": { "replica_id": "a", "seq": 2 }, "side": "right" }
+          }
+        }
+      ],
+      "trip": {
+        "name": null,
+        "start_date": null,
+        "destination": null,
+        "days": [
+          { "id": { "replica_id": "a", "seq": 2 }, "date": null },
+          { "id": { "replica_id": "a", "seq": 1 }, "date": null }
+        ]
+      },
+      "version_vector": { "a": 3 }
+    },
+    {
+      "receive": [
+        {
+          "format_version": 1,
+          "id": { "replica_id": "a", "seq": 1 },
+          "timestamp": { "wall_ms": 1000, "counter": 0 },
+          "author": "a11ce0",
+          "change": { "type": "add_day", "place": { "parent": null, "side": "right" } }
+        },
+        {
+          "format_version": 1,
+          "id": { "replica_id": "a", "seq": 2 },
+          "timestamp": { "wall_ms": 1000, "counter": 1 },
+          "author": "a11ce0",
+          "change": {
+            "type": "add_day",
+            "place": { "parent": { "replica_id": "a", "seq": 1 }, "side": "right" }
+          }
+        },
+        {
+          "format_version": 1,
+          "id": { "replica_id": "a", "seq": 3 },
+          "timestamp": { "wall_ms": 1000, "counter": 2 },
+          "author": "a11ce0",
+          "change": {
+            "type": "move_day",
+            "day": { "replica_id": "a", "seq": 1 },
+            "place": { "parent": { "replica_id": "a", "seq": 2 }, "side": "right" }
+          }
+        }
+      ],
+      "trip": {
+        "name": null,
+        "start_date": null,
+        "destination": null,
+        "days": [
+          { "id": { "replica_id": "a", "seq": 2 }, "date": null },
+          { "id": { "replica_id": "a", "seq": 1 }, "date": null }
+        ]
+      },
+      "version_vector": { "a": 3 }
+    }
+  ]
+}

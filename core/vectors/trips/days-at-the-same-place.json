@@ -1,0 +1,105 @@
+{
+  "description": "Days that hang from the same side of the same place are ordered by replica ID, compared as text, and then by sequence number, compared as a number.",
+  "steps": [
+    {
+      "receive": [
+        {
+          "format_version": 1,
+          "id": { "replica_id": "a", "seq": 1 },
+          "timestamp": { "wall_ms": 1000, "counter": 1 },
+          "author": "a11ce0",
+          "change": { "type": "add_day", "place": { "parent": null, "side": "right" } }
+        },
+        {
+          "format_version": 1,
+          "id": { "replica_id": "a", "seq": 2 },
+          "timestamp": { "wall_ms": 1000, "counter": 2 },
+          "author": "a11ce0",
+          "change": { "type": "add_day", "place": { "parent": null, "side": "right" } }
+        },
+        {
+          "format_version": 1,
+          "id": { "replica_id": "a", "seq": 3 },
+          "timestamp": { "wall_ms": 1000, "counter": 3 },
+          "author": "a11ce0",
+          "change": { "type": "add_day", "place": { "parent": null, "side": "right" } }
+        },
+        {
+          "format_version": 1,
+          "id": { "replica_id": "a", "seq": 4 },
+          "timestamp": { "wall_ms": 1000, "counter": 4 },
+          "author": "a11ce0",
+          "change": { "type": "add_day", "place": { "parent": null, "side": "right" } }
+        },
+        {
+          "format_version": 1,
+          "id": { "replica_id": "a", "seq": 5 },
+          "timestamp": { "wall_ms": 1000, "counter": 5 },
+          "author": "a11ce0",
+          "change": { "type": "add_day", "place": { "parent": null, "side": "right" } }
+        },
+        {
+          "format_version": 1,
+          "id": { "replica_id": "a", "seq": 6 },
+          "timestamp": { "wall_ms": 1000, "counter": 6 },
+          "author": "a11ce0",
+          "change": { "type": "add_day", "place": { "parent": null, "side": "right" } }
+        },
+        {
+          "format_version": 1,
+          "id": { "replica_id": "a", "seq": 7 },
+          "timestamp": { "wall_ms": 1000, "counter": 7 },
+          "author": "a11ce0",
+          "change": { "type": "add_day", "place": { "parent": null, "side": "right" } }
+        },
+        {
+          "format_version": 1,
+          "id": { "replica_id": "a", "seq": 8 },
+          "timestamp": { "wall_ms": 1000, "counter": 8 },
+          "author": "a11ce0",
+          "change": { "type": "add_day", "place": { "parent": null, "side": "right" } }
+        },
+        {
+          "format_version": 1,
+          "id": { "replica_id": "a", "seq": 9 },
+          "timestamp": { "wall_ms": 1000, "counter": 9 },
+          "author": "a11ce0",
+          "change": { "type": "add_day", "place": { "parent": null, "side": "right" } }
+        },
+        {
+          "format_version": 1,
+          "id": { "replica_id": "a", "seq": 10 },
+          "timestamp": { "wall_ms": 1000, "counter": 10 },
+          "author": "a11ce0",
+          "change": { "type": "add_day", "place": { "parent": null, "side": "right" } }
+        },
+        {
+          "format_version": 1,
+          "id": { "replica_id": "9", "seq": 1 },
+          "timestamp": { "wall_ms": 1000, "counter": 0 },
+          "author": "a11ce0",
+          "change": { "type": "add_day", "place": { "parent": null, "side": "right" } }
+        }
+      ],
+      "trip": {
+        "name": null,
+        "start_date": null,
+        "destination": null,
+        "days": [
+          { "id": { "replica_id": "9", "seq": 1 }, "date": null },
+          { "id": { "replica_id": "a", "seq": 1 }, "date": null },
+          { "id": { "replica_id": "a", "seq": 2 }, "date": null },
+          { "id": { "replica_id": "a", "seq": 3 }, "date": null },
+          { "id": { "replica_id": "a", "seq": 4 }, "date": null },
+          { "id": { "replica_id": "a", "seq": 5 }, "date": null },
+          { "id": { "replica_id": "a", "seq": 6 }, "date": null },
+          { "id": { "replica_id": "a", "seq": 7 }, "date": null },
+          { "id": { "replica_id": "a", "seq": 8 }, "date": null },
+          { "id": { "replica_id": "a", "seq": 9 }, "date": null },
+          { "id": { "replica_id": "a", "seq": 10 }, "date": null }
+        ]
+      },
+      "version_vector": { "a": 10, "9": 1 }
+    }
+  ]
+}
