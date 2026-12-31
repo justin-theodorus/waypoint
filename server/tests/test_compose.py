@@ -1,4 +1,4 @@
-"""The Compose stack with several servers behind one address."""
+"""The Compose stack with several servers behind one address, and what watches them."""
 
 import contextlib
 import os
@@ -8,6 +8,7 @@ from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
 
+import httpx
 import pytest
 
 from .conftest import Address, SignedInUser, create_signed_in_users
@@ -19,6 +20,7 @@ MAX_CONNECTIONS = 40
 ACCEPTED = '"WebSocket /api/sync" [accepted]'
 LINKED = "Messages from other servers get through"
 LINK_TIMEOUT_SECONDS = 15
+DASHBOARD_TIMEOUT_SECONDS = 40
 
 
 @dataclass(frozen=True)
@@ -47,11 +49,12 @@ def stack() -> Iterator[Stack]:
     env = {
         **os.environ,
         "COMPOSE_PROJECT_NAME": f"waypoint-stack-{os.getpid()}",
-        "COMPOSE_PROFILES": "servers",
+        "COMPOSE_PROFILES": "servers,monitoring",
         # Docker picks free ones.
         "WAYPOINT_PORT": "0",
         "WAYPOINT_POSTGRES_PORT": "0",
         "WAYPOINT_REDIS_PORT": "0",
+        "WAYPOINT_GRAFANA_PORT": "0",
         "WAYPOINT_SERVERS": str(SERVERS),
         "WAYPOINT_COMPARE_INTERVAL_SECONDS": "1",
         "WAYPOINT_REDIS_URL": "unused",
@@ -63,7 +66,7 @@ def stack() -> Iterator[Stack]:
         yield Stack(url=f"http://{address}", env=env)
     finally:
         # pytest shows this when a test fails.
-        print(_compose(env, "logs", "--no-color", "server", "proxy", check=False))
+        print(_compose(env, "logs", "--no-color", "server", "proxy", "prometheus", check=False))
         _compose(env, "down", "--volumes", "--rmi", "local", "--timeout", "1", check=False)
 
 
@@ -102,6 +105,33 @@ def test_editing_goes_on_while_redis_is_stopped(stack: Stack) -> None:
         _check_edit_reaches(others, author)
 
 
+def test_the_dashboard_shows_every_metric_of_every_server(stack: Stack) -> None:
+    grafana = httpx.Client(base_url=f"http://{stack.compose('port', 'grafana', '3000').strip()}")
+    dashboard = grafana.get("/api/dashboards/uid/waypoint").json()["dashboard"]
+    queries = [target["expr"] for panel in dashboard["panels"] for target in panel["targets"]]
+    ada = stack.create_user()
+    trip_id = create_trip(stack, ada)
+
+    with _join_on_every_server(stack, ada, trip_id) as [author, *others]:
+        deadline = time.monotonic() + DASHBOARD_TIMEOUT_SECONDS
+        while missing := [each for each in queries if not _has_values(grafana, each)]:
+            assert time.monotonic() < deadline, f"there is nothing to show for {missing}"
+            # Again each time, because an increase shows only from the second reading on.
+            _check_edit_reaches(others, author)
+            with join_trip(stack, ada, trip_id, is_reconnect=True):
+                pass
+            time.sleep(1)
+
+        for name in ("waypoint_rooms", "waypoint_connections"):
+            assert len(_query(grafana, name)) == SERVERS
+
+
+def test_metrics_are_not_reachable_through_the_address(stack: Stack) -> None:
+    assert httpx.get(f"{stack.url}/metrics").status_code == 404
+    ports = stack.compose("ps", "--format", "{{.Ports}}", "server")
+    assert "->" not in ports, "the servers themselves are published"
+
+
 def test_members_of_a_killed_server_reconnect_to_another(stack: Stack) -> None:
     ada = stack.create_user()
     trip_id = create_trip(stack, ada)
@@ -122,6 +152,21 @@ def test_members_of_a_killed_server_reconnect_to_another(stack: Stack) -> None:
                 shown = [day.id for day in again.replica.trip().days]
                 assert {day.id for day in days} <= set(shown)
                 _check_edit_reaches([], again)
+
+
+def _has_values(grafana: httpx.Client, query: str) -> bool:
+    values = _query(grafana, query)
+    return bool(values) and all(value > 0 for value in values)
+
+
+def _query(grafana: httpx.Client, query: str) -> list[float]:
+    """The values of a dashboard's query now, asked the way that the dashboard does."""
+    response = grafana.get(
+        "/api/datasources/proxy/uid/prometheus/api/v1/query",
+        params={"query": query.replace("$__rate_interval", "1m")},
+    )
+    assert response.status_code == 200, response.text
+    return [float(series["value"][1]) for series in response.json()["data"]["result"]]
 
 
 def _check_edit_reaches(others: list[Connection], author: Connection) -> None:

@@ -57,6 +57,7 @@ export function helloMessage(
   tripId: string,
   userId: string,
   versionVector: Record<string, number>,
+  isReconnect: boolean,
 ): string {
   return JSON.stringify({
     type: 'hello',
@@ -64,6 +65,7 @@ export function helloMessage(
     user_id: userId,
     version_vector: versionVector,
     format_version: FORMAT_VERSION,
+    is_reconnect: isReconnect,
   })
 }
 

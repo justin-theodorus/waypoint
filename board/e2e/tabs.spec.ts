@@ -282,6 +282,26 @@ test('the tab that is shown takes over from one that is hidden', async ({ browse
   expect(link.openCount()).toBe(1)
 })
 
+test('taking over is not a reconnect, also long after a lost connection', async ({
+  browser,
+  server,
+}) => {
+  const { first, second, tabs, link } = await openTabs(browser, server)
+  await show(second, 'hidden')
+  await link.cut()
+  for (const page of tabs) await expect(connection(page)).toHaveText('Offline')
+
+  await show(first, 'hidden')
+  await show(second, 'visible')
+  link.restore()
+  await expect.poll(link.catchUpCount).toBe(2)
+  await show(second, 'hidden')
+  await show(first, 'visible')
+  await expect.poll(link.catchUpCount).toBe(3)
+
+  expect(link.reconnects()).toEqual([false, false, false])
+})
+
 test('a tab takes over from one that the phone has suspended', async ({ browser, server }) => {
   const { first, second, tabs, link } = await openTabs(browser, server)
   await show(second, 'hidden')

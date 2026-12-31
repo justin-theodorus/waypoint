@@ -63,6 +63,8 @@ export class TripSync {
   private socket: WebSocket | null = null
   // In a tab without the connection, whether the tab that has it says so.
   private isCaughtUp = false
+  /** The one that this tab had. The server counts how many come back (ADR 0019). */
+  private hasLostConnection = false
   // Those that came before the catch-up, without which they are not a complete trip.
   private early: readonly Operation[] = []
   private unsavedChanges = 0
@@ -92,6 +94,7 @@ export class TripSync {
       },
       onDeposed: () => {
         this.closeSocket()
+        this.hasLostConnection = false
         this.expectConnection()
       },
       onMessage: (message) =>
@@ -201,7 +204,13 @@ export class TripSync {
     socket.addEventListener('open', () => {
       if (this.socket !== socket) return
       this.update({ connection: 'syncing' })
-      socket.send(helloMessage(this.tripId, this.userId, local.versionVector()))
+      const hello = helloMessage(
+        this.tripId,
+        this.userId,
+        local.versionVector(),
+        this.hasLostConnection,
+      )
+      socket.send(hello)
     })
     socket.addEventListener('message', (event) => {
       void this.enqueue(async () => {
@@ -229,6 +238,7 @@ export class TripSync {
   }
 
   private reconnect(): void {
+    if (this.isCaughtUp) this.hasLostConnection = true
     this.closeSocket()
     this.update({ connection: 'offline' })
     this.reconnecting = setTimeout(() => this.openSocket(), RECONNECT_DELAY_MS)
@@ -272,6 +282,7 @@ export class TripSync {
         // The connection may have been lost meanwhile. The next one gets a catch-up of its own.
         if (this.socket !== socket) break
         this.isCaughtUp = true
+        this.hasLostConnection = false
         this.send(local.pending)
         await Promise.all([
           this.setRole(message.role, local),

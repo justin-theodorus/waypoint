@@ -12,6 +12,7 @@ from psycopg_pool import AsyncConnectionPool
 from redis.asyncio import Redis
 from redis.exceptions import RedisError
 
+from waypoint_server.metrics import serve_metrics
 from waypoint_server.rooms import Rooms
 from waypoint_server.server_link import ServerLink
 from waypoint_server.sessions import user_requirement
@@ -43,7 +44,13 @@ def create_app() -> FastAPI:
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
-        async with postgres, redis, rooms.running(), snapshots.running():
+        async with (
+            postgres,
+            redis,
+            rooms.running(),
+            snapshots.running(),
+            serve_metrics(settings.metrics_address, postgres),
+        ):
             yield
 
     # Only our own board uses the API, so its description is not served.

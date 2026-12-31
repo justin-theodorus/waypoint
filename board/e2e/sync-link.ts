@@ -10,6 +10,7 @@ interface Message {
   snapshot?: object
   ops?: OperationJson[]
   op_ids?: OperationJson['id'][]
+  is_reconnect?: boolean
 }
 
 /** The connections to the sync server from every page of one browser, to cut and to listen to. */
@@ -51,6 +52,11 @@ export class SyncLink {
   /** The IDs of the operations that the board sent, as text. */
   sent = () => this.operations('board').map(({ id }) => asText(id))
   catchUpCount = () => this.messages.filter(({ message }) => message.type === 'catchup').length
+  /** What the board said each time it connected, whether it had been connected before. */
+  reconnects = () =>
+    this.messages
+      .filter(({ message }) => message.type === 'hello')
+      .map(({ message }) => message.is_reconnect)
   snapshotCount = () => this.messages.filter(({ message }) => message.snapshot).length
   /** When the operations that the board sent were made. */
   sentTimes = () => this.operations('board').map(({ timestamp }) => timestamp.wall_ms)

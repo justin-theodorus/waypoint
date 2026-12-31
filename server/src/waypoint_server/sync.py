@@ -3,8 +3,9 @@
 import asyncio
 import json
 import logging
+import time
 from contextlib import suppress
-from dataclasses import asdict
+from dataclasses import asdict, dataclass
 from typing import Annotated, Any
 from urllib.parse import urlsplit
 
@@ -31,6 +32,7 @@ from waypoint_server.history import (
     read_operation,
 )
 from waypoint_server.members import Role, lock_role
+from waypoint_server.metrics import CONNECTIONS, RECONNECTS
 from waypoint_server.rooms import (
     MAX_OPERATIONS_PER_MESSAGE,
     ClosingError,
@@ -44,6 +46,15 @@ from waypoint_server.snapshots import CatchUp, SnapshotBuilder, read_catch_up
 from waypoint_server.users import User
 
 logger = logging.getLogger(__name__)
+
+
+@dataclass(frozen=True)
+class Hello:
+    trip_id: str
+    # The user that the replica belongs to, if it says so.
+    user_id: str | None
+    version_vector: dict[str, int]
+    is_reconnect: bool
 
 
 def sync_routes(
@@ -62,23 +73,25 @@ def sync_routes(
         # Accepted before the other checks, because a browser cannot read why it was refused.
         await websocket.accept()
         connection = Connection(websocket)
-        async with asyncio.TaskGroup() as tasks:
-            tasks.create_task(connection.write())
-            try:
-                user = await _authenticate(postgres, waypoint_session)
-                await _serve(connection, user)
-            except WebSocketDisconnect:
-                pass
-            except ClosingError as error:
-                connection.send_error(error)
-            except psycopg.Error as error:
-                logger.error("Postgres failed during sync: %r", error)
-            finally:
-                connection.finish()
+        with CONNECTIONS.track_inprogress():
+            async with asyncio.TaskGroup() as tasks:
+                tasks.create_task(connection.write())
+                try:
+                    user = await _authenticate(postgres, waypoint_session)
+                    await _serve(connection, user)
+                except WebSocketDisconnect:
+                    pass
+                except ClosingError as error:
+                    connection.send_error(error)
+                except psycopg.Error as error:
+                    logger.error("Postgres failed during sync: %r", error)
+                finally:
+                    connection.finish()
 
     async def _serve(connection: Connection, user: User) -> None:
-        trip_id, user_id, version_vector = _read_hello(await connection.receive())
-        if user_id not in (None, user.id):
+        hello = _read_hello(await connection.receive())
+        trip_id = hello.trip_id
+        if hello.user_id not in (None, user.id):
             # Its operations are by the other user, so all of them would be rejected.
             raise ClosingError("signed_out", "Someone else has signed in.")
         try:
@@ -91,17 +104,20 @@ def sync_routes(
                     # Before reading the operations, so that none falls between the two. One may
                     # come twice.
                     rooms.enter(trip_id, connection, user)
-                catch_up = await read_catch_up(database, trip_id, version_vector)
+                if hello.is_reconnect:
+                    RECONNECTS.inc()
+                catch_up = await read_catch_up(database, trip_id, hello.version_vector)
                 connection.role = role
                 connection.told_vector = catch_up.version_vector
                 connection.send_text(_write_catch_up(catch_up, role))
             snapshots.note_opened(trip_id, catch_up)
             while True:
                 message = await connection.receive()
+                received_at = time.time()
                 if message["type"] == "vector":
                     await _fill_gaps(connection, trip_id, user, _read_vector(message))
                 else:
-                    await _accept(connection, trip_id, user, _read_ops(message))
+                    await _accept(connection, trip_id, user, _read_ops(message), received_at)
         finally:
             rooms.leave(trip_id, connection)
 
@@ -119,7 +135,11 @@ def sync_routes(
                 connection.send({"type": "ops", "ops": missing})
 
     async def _accept(
-        connection: Connection, trip_id: str, user: User, values: list[object]
+        connection: Connection,
+        trip_id: str,
+        user: User,
+        values: list[object],
+        received_at: float,
     ) -> None:
         operations, refusal = _read_operations(values, user)
         try:
@@ -132,7 +152,7 @@ def sync_routes(
             raise
         if appended.new:
             new = [operation_to_json(each) for each in appended.new]
-            rooms.relay(trip_id, connection, {"type": "ops", "ops": new})
+            rooms.relay(trip_id, connection, {"type": "ops", "ops": new}, received_at)
         _answer(connection, values, operations, appended, appended.refusal or refusal)
         snapshots.note_stored(trip_id, appended.trip_operation_count)
 
@@ -196,18 +216,19 @@ async def _authenticate(postgres: AsyncConnectionPool, session: str | None) -> U
     raise ClosingError("signed_out", "Sign in first.")
 
 
-def _read_hello(message: dict[str, Any]) -> tuple[str, str | None, dict[str, int]]:
-    """The trip, the user that the replica belongs to if it says so, and its version vector."""
+def _read_hello(message: dict[str, Any]) -> Hello:
     trip_id, user_id = message.get("trip_id"), message.get("user_id")
+    is_reconnect = message.get("is_reconnect", False)
     if (
         message["type"] != "hello"
         or not isinstance(trip_id, str)
         or not is_hex_id(trip_id)
         or not isinstance(user_id, str | None)
         or type(message.get("format_version")) is not int
+        or not isinstance(is_reconnect, bool)
     ):
         raise malformed("The first message must be a valid hello.")
-    return trip_id, user_id, _read_vector(message)
+    return Hello(trip_id, user_id, _read_vector(message), is_reconnect)
 
 
 def _read_vector(message: dict[str, Any]) -> dict[str, int]:

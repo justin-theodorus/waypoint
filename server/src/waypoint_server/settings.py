@@ -21,6 +21,12 @@ class SmtpSettings:
 
 
 @dataclass(frozen=True)
+class Address:
+    host: str
+    port: int
+
+
+@dataclass(frozen=True)
 class Settings:
     database_url: str = field(repr=False)
     redis_url: str = field(repr=False)
@@ -30,6 +36,8 @@ class Settings:
     session_lifetime_seconds: int
     secure_cookies: bool
     compare_interval_seconds: int
+    # None serves no metrics.
+    metrics_address: Address | None
 
 
 def load_settings() -> Settings:
@@ -46,6 +54,7 @@ def load_settings() -> Settings:
         compare_interval_seconds=_seconds(
             "WAYPOINT_COMPARE_INTERVAL_SECONDS", COMPARE_INTERVAL_SECONDS
         ),
+        metrics_address=_address("WAYPOINT_METRICS_ADDRESS"),
     )
 
 
@@ -73,6 +82,20 @@ def _seconds(name: str, default: int) -> int:
     if not value.isdecimal() or int(value) == 0:
         raise RuntimeError(f"{name} must be a whole number of seconds above zero")
     return int(value)
+
+
+def _address(name: str) -> Address | None:
+    value = os.environ.get(name)
+    if not value:
+        return None
+    parts = urlsplit(f"//{value}")
+    try:
+        host, port = parts.hostname, parts.port
+    except ValueError:
+        host, port = None, None
+    if host is None or port is None:
+        raise RuntimeError(f"{name} must look like 127.0.0.1:9464")
+    return Address(host, port)
 
 
 def _required(name: str) -> str:
