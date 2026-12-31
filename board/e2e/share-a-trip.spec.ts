@@ -1,6 +1,16 @@
 import type { Page } from '@playwright/test'
 import { expect, test } from './test.ts'
-import { addStop, createTrip, day, newEmail, openBrowser } from './trips.ts'
+import {
+  addStop,
+  createTrip,
+  day,
+  editor,
+  handle,
+  newEmail,
+  openBrowser,
+  openStop,
+  save,
+} from './trips.ts'
 
 async function createLink(owner: Page, role: 'Editor' | 'Viewer'): Promise<string> {
   await owner.getByLabel('Role', { exact: true }).selectOption(role)
@@ -30,7 +40,15 @@ test('someone signs in from an invite link and follows the trip as a viewer', as
   await expect(grace.getByRole('heading', { name: 'Lisbon with friends' })).toBeVisible()
   expect(grace.url()).toBe(ada.url())
   await addStop(ada, 1, 'Belém Tower')
-  await expect(day(grace, 1).getByRole('listitem')).toHaveText(['Belém Tower'])
+  await openStop(ada, 'Belém Tower')
+  await editor(ada).getByLabel('Notes').fill('One\nTwo\nThree\nFour')
+  await editor(ada).getByLabel('Link').fill('example.com/tickets')
+  await save(ada)
+  await expect(day(grace, 1).getByRole('listitem')).toContainText('Belém Tower')
+  await expect(day(grace, 1).getByRole('link', { name: 'example.com' })).toBeVisible()
+  // Viewers cannot open the stop, so its card does not shorten the notes.
+  const notes = day(grace, 1).getByText('Four')
+  expect(await notes.evaluate((element) => element.scrollHeight - element.clientHeight)).toBe(0)
   await expect(grace.getByText('You can follow this trip, but not change it.')).toBeVisible()
   await expect(grace.getByRole('textbox')).toHaveCount(0)
   await expect(grace.getByRole('button')).toHaveCount(0)
@@ -52,9 +70,13 @@ test('a new role shows at once on an open board', async ({ browser, server }) =>
   await addStop(grace, 1, 'Time Out Market')
   await expect(day(ada, 1).getByRole('listitem')).toHaveText(['Time Out Market'])
   await expect(grace.getByRole('button', { name: 'Share' })).toHaveCount(0)
+  await openStop(grace, 'Time Out Market')
 
   await ada.getByLabel(`Role of ${graceEmail}`).selectOption('Viewer')
+  await expect(editor(grace)).toHaveCount(0)
+  await expect(handle(grace, 'Time Out Market')).toHaveCount(0)
   await expect(grace.getByLabel('New stop on day 1')).toHaveCount(0)
+  await expect(day(grace, 1).getByRole('listitem')).toHaveText(['Time Out Market'])
 })
 
 test('a removed member loses the trip and cannot return with the link', async ({
