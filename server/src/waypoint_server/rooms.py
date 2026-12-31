@@ -17,6 +17,7 @@ from waypoint_server.server_link import ServerLink
 from waypoint_server.users import User
 
 MAX_OPERATIONS_PER_MESSAGE = 100
+COMPARE_TIMEOUT_SECONDS = 30
 MAX_MESSAGE_LENGTH = MAX_OPERATIONS_PER_MESSAGE * MAX_OPERATION_BYTES
 # The same for both, so that nobody can find out which trips exist.
 NO_ACCESS = "This trip does not exist, or you are not a member of it."
@@ -212,8 +213,9 @@ class Rooms:
         while True:
             await asyncio.sleep(self._compare_interval_seconds)
             try:
-                await self._compare()
-            except psycopg.Error as error:
+                async with asyncio.timeout(COMPARE_TIMEOUT_SECONDS):
+                    await self._compare()
+            except (psycopg.Error, TimeoutError) as error:
                 # The next round finds the same.
                 logger.error("Postgres failed while comparing: %r", error)
 
@@ -231,7 +233,13 @@ class Rooms:
         async with self._postgres.connection() as database:
             roles = await find_roles(database, trip_ids)
             vectors = await read_version_vectors(database, trip_ids)
+        changed = []
         for trip_id, connection, user in caught_up:
-            if roles.get((trip_id, user.id)) != connection.role:
-                await self._recheck(trip_id, connection, user)
+            if roles.get((trip_id, user.id)) == connection.role:
+                connection.tell_stored(vectors.get(trip_id, {}))
+            else:
+                changed.append((trip_id, connection, user))
+        # Afterwards, because these may have to wait.
+        for trip_id, connection, user in changed:
+            await self._recheck(trip_id, connection, user)
             connection.tell_stored(vectors.get(trip_id, {}))

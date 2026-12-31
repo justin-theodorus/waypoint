@@ -16,4 +16,6 @@ A server never waits for Redis before it acknowledges. If Redis is slow, a limit
 
 Every server reads every message, which limits how far adding servers helps. The load test shows where that limit is.
 
+A server that cannot reach Postgres skips the comparison and keeps its connections, because closing them all at every short outage would bring everyone back at once. If it also missed the notice of a removal, that person keeps receiving operations until Postgres answers again.
+
 A message names the trip and what to do in its room: relay a text, close the room, or check someone's access again. A server ignores what it cannot read, so servers of two versions can run side by side during an update.
