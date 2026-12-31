@@ -50,6 +50,25 @@ test('changes made without a network merge when it is back', async ({ browser, s
   await expect(ada.getByRole('alert')).toHaveCount(0)
 })
 
+test('the board says when it comes back, but not when it is opened again', async ({
+  browser,
+  server,
+}) => {
+  const ada = await openBrowser(browser, server, newEmail())
+  const link = await SyncLink.of(ada.context())
+  await ada.goto(`/trips/${await createTrip(ada)}`)
+  await expect(connection(ada)).toHaveText('Online')
+
+  await link.cut()
+  await expect(connection(ada)).toHaveText('Offline')
+  link.restore()
+  await expect(connection(ada)).toHaveText('Online')
+  await ada.reload()
+  await expect(connection(ada)).toHaveText('Online')
+
+  expect(link.reconnects()).toEqual([false, true, false])
+})
+
 test('pending changes survive a reload and are sent later', async ({ browser, server }) => {
   const ada = await openBrowser(browser, server, newEmail())
   const tripId = await createTrip(ada)
@@ -245,6 +264,8 @@ test('a browser that lost its storage carries on as a new replica', async ({ bro
   await addStop(ada, 1, 'Saved')
 
   await expect.poll(link.acknowledged).toHaveLength(2)
+  // The board closed the connection itself.
+  expect(link.reconnects()).toEqual([false])
   await expect(stopsOn(ada, 1)).toHaveText(['Kept by the server', 'Saved'])
   expect(replicaOf(link.sent()[0])).not.toBe(oldReplica)
   await expect(ada.getByRole('alert')).toHaveCount(0)
