@@ -1,4 +1,5 @@
 import {
+  FORMAT_VERSION,
   type Operation,
   operationFromJson,
   type OperationId,
@@ -9,7 +10,7 @@ import {
 export type ServerMessage =
   | { type: 'catchup' | 'ops'; ops: Operation[] }
   | { type: 'ack'; opIds: OperationId[] }
-  | { type: 'error'; code: string }
+  | { type: 'error'; code: string; message: string }
 
 /** Read a message from the server, or throw if this version of the app cannot. */
 export function readServerMessage(data: unknown): ServerMessage {
@@ -22,22 +23,18 @@ export function readServerMessage(data: unknown): ServerMessage {
     case 'ack':
       return { type: 'ack', opIds: readList(message.op_ids).map(readId) }
     case 'error':
-      return { type: 'error', code: String(message.code) }
+      return { type: 'error', code: String(message.code), message: String(message.message) }
     default:
       throw new Error('the message has an unknown type')
   }
 }
 
-export function helloMessage(
-  tripId: string,
-  versionVector: Record<string, number>,
-  formatVersion: number,
-): string {
+export function helloMessage(tripId: string, versionVector: Record<string, number>): string {
   return JSON.stringify({
     type: 'hello',
     trip_id: tripId,
     version_vector: versionVector,
-    format_version: formatVersion,
+    format_version: FORMAT_VERSION,
   })
 }
 

@@ -33,7 +33,7 @@ function OpenTrip({ tripId, user, onSignedOut }: Props & { tripId: string }) {
   function addStop(day: OperationId, after: OperationId | null, name: string) {
     sync.change((replica, nowMs) => {
       const stop = replica.addStop({ day, after, nowMs })
-      return [stop, replica.setStopField(stop.id, 'name', name, { nowMs })]
+      replica.setStopField(stop.id, 'name', name, { nowMs })
     })
   }
 

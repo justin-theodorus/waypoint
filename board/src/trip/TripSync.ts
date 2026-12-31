@@ -1,4 +1,4 @@
-import { FORMAT_VERSION, idKey, type Operation, Replica, type Trip } from '@waypoint/core'
+import { idKey, type Operation, Replica, type Trip } from '@waypoint/core'
 import { helloMessage, opsMessage, readServerMessage, type ServerMessage } from '@/trip/messages'
 
 const RECONNECT_DELAY_MS = 1_000
@@ -52,18 +52,24 @@ export class TripSync {
   }
 
   /** Make a change here, and send its operations together. */
-  change(make: (replica: Replica, nowMs: number) => Operation[]): void {
-    const operations = make(this.replica, Date.now())
-    this.pending = [...this.pending, ...operations]
-    this.update({ trip: this.replica.trip() })
-    if (this.state.status === 'live') this.send(operations)
+  change(make: (replica: Replica, nowMs: number) => void): void {
+    const before = this.replica.versionVector()
+    try {
+      make(this.replica, Date.now())
+    } finally {
+      // Also after a failure halfway, because the server refuses anything that follows a gap.
+      const operations = this.replica.missingFrom(before)
+      this.pending = [...this.pending, ...operations]
+      this.update({ trip: this.replica.trip() })
+      if (this.state.status === 'live') this.send(operations)
+    }
   }
 
   private open(): void {
     const socket = new WebSocket(`${location.origin.replace(/^http/, 'ws')}/api/sync`)
     this.socket = socket
     socket.addEventListener('open', () => {
-      socket.send(helloMessage(this.tripId, this.replica.versionVector(), FORMAT_VERSION))
+      socket.send(helloMessage(this.tripId, this.replica.versionVector()))
     })
     socket.addEventListener('message', (event) => {
       if (this.socket === socket) this.read(event.data)
@@ -119,14 +125,14 @@ export class TripSync {
         break
       }
       case 'error':
-        this.handleError(message.code)
+        this.handleError(message)
         break
       default:
         message satisfies never
     }
   }
 
-  private handleError(code: string): void {
+  private handleError({ code, message }: { code: string; message: string }): void {
     switch (code) {
       case 'signed_out':
         this.stop('signed-out')
@@ -139,6 +145,7 @@ export class TripSync {
         this.startAgain()
         break
       default:
+        console.error('The server ended the connection', code, message)
         this.stop('unreadable')
     }
   }
