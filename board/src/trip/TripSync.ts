@@ -358,6 +358,8 @@ export class TripSync {
         local.forgetPending(message.versionVector)
         break
       case 'connection': {
+        // What is pending here may have been acknowledged just before this tab could hear it.
+        if (message.connection === 'online' && local.pending.length > 0) await this.refresh(local)
         if (this.tabs.isElected) break
         this.isCaughtUp = message.connection === 'online'
         this.update({
