@@ -89,7 +89,6 @@ CHANGES: list[tuple[Change, str]] = [
 ]
 
 STOP_JSON = {"replica_id": "c3", "seq": 1}
-SET_NAME = {"type": "set_stop_field", "stop": STOP_JSON, "field": "name", "value": "Ramen"}
 SET_LOCATION = {"type": "set_stop_location", "stop": STOP_JSON, "location": None}
 
 
@@ -126,78 +125,17 @@ def test_refuses_a_missing_key(missing: str) -> None:
         operation_from_json(value)
 
 
+# core/vectors has the rest. JavaScript cannot tell these from integers.
 @pytest.mark.parametrize(
     "replacement",
     [
-        {"extra": 1},
-        {"format_version": 0},
-        {"format_version": FORMAT_VERSION + 1},
-        {"format_version": True},
-        {"id": "a1"},
-        {"id": {"replica_id": "A1", "seq": 1}},
-        {"id": {"replica_id": 1, "seq": 1}},
-        {"id": {"replica_id": "a1", "seq": 0}},
+        {"format_version": 1.0},
         {"id": {"replica_id": "a1", "seq": 1.0}},
-        {"timestamp": {"wall_ms": 1.5, "counter": 0}},
-        {"timestamp": {"wall_ms": -1, "counter": 0}},
-        {"timestamp": {"wall_ms": 0, "counter": 2**53}},
-        {"author": "someone@example.com"},
-        {"author": ""},
-        {"change": {"type": "unknown", "field": "name", "value": "Japan"}},
-        {"change": {"type": "set_trip_field", "field": "owner", "value": "Japan"}},
-        {"change": {"type": "set_trip_field", "field": ["name"], "value": "Japan"}},
-        {"change": {"type": "set_trip_field", "field": "name", "value": 7}},
-        {"change": {"type": "set_trip_field", "field": "name", "value": None}},
-        {"change": {"field": "name", "value": "Japan"}},
-        {"change": {"type": ["add_day"], "place": {"parent": None, "side": "right"}}},
-        {"change": {"type": "add_day"}},
-        {"change": {"type": "add_day", "place": None}},
-        {"change": {"type": "add_day", "place": {"parent": None}}},
-        {"change": {"type": "add_day", "place": {"parent": None, "side": "middle"}}},
-        {"change": {"type": "add_day", "place": {"parent": None, "side": ["right"]}}},
-        # Nothing comes before the start of the list.
-        {"change": {"type": "add_day", "place": {"parent": None, "side": "left"}}},
-        {"change": {"type": "add_day", "place": {"parent": "b2", "side": "right"}}},
-        {"change": {"type": "delete_day", "day": None}},
-        {"change": {"type": "delete_day", "day": {"replica_id": "B2", "seq": 7}}},
-        {"change": {"type": "restore_day", "day": {"replica_id": "b2", "seq": 0}}},
-        {"change": {"type": "delete_day", "day": {"replica_id": "b2", "seq": 7}, "extra": 1}},
-        # An operation cannot refer to itself or to a later one of its own replica.
-        {"change": {"type": "delete_day", "day": {"replica_id": "a1", "seq": 3}}},
-        {
-            "change": {
-                "type": "add_day",
-                "place": {"parent": {"replica_id": "a1", "seq": 4}, "side": "right"},
-            }
-        },
-        {"change": {"type": "add_stop", "place": {"parent": None, "side": "right"}}},
-        {"change": {"type": "add_stop", "day": "b2", "place": {"parent": None, "side": "right"}}},
-        {"change": {"type": "add_stop", "day": None, "place": None}},
-        {"change": {"type": "move_stop", "day": None, "place": {"parent": None, "side": "right"}}},
-        {"change": {"type": "delete_stop", "stop": None}},
-        {"change": {"type": "restore_stop", "stop": {"replica_id": "a1", "seq": 3}}},
-        {"change": {**SET_NAME, "stop": None}},
-        {"change": {**SET_NAME, "field": "location"}},
-        {"change": {**SET_NAME, "field": ["name"]}},
-        {"change": {**SET_NAME, "value": 7}},
-        {"change": {**SET_NAME, "value": "a\0b"}},
-        {"change": {**SET_NAME, "extra": 1}},
-        {"change": {**SET_LOCATION, "location": "Kyoto"}},
-        {"change": {**SET_LOCATION, "location": {"latitude_e6": 0}}},
-        {"change": {**SET_LOCATION, "location": {"latitude_e6": 0.5, "longitude_e6": 0}}},
-        {"change": {**SET_LOCATION, "location": {"latitude_e6": 90_000_001, "longitude_e6": 0}}},
-        {"change": {**SET_LOCATION, "location": {"latitude_e6": 0, "longitude_e6": -180_000_001}}},
-        {"change": {"type": "set_vote", "stop": STOP_JSON}},
-        {"change": {"type": "set_vote", "stop": None, "value": True}},
-        {"change": {"type": "set_vote", "stop": STOP_JSON, "value": 1}},
-        {"change": {"type": "set_vote", "stop": STOP_JSON, "value": "yes"}},
-        # Half of a surrogate pair cannot be written as UTF-8.
-        {"change": {"type": "set_trip_field", "field": "name", "value": "\ud83d"}},
-        # Postgres cannot store NUL in text.
-        {"change": {"type": "set_trip_field", "field": "name", "value": "a\0b"}},
+        {"timestamp": {"wall_ms": 0, "counter": 1e3}},
+        {"change": {**SET_LOCATION, "location": {"latitude_e6": 0.0, "longitude_e6": 0}}},
     ],
 )
-def test_refuses_a_malformed_value(replacement: dict[str, object]) -> None:
+def test_refuses_an_integer_written_as_a_float(replacement: dict[str, object]) -> None:
     with pytest.raises(InvalidOperationError):
         operation_from_json({**valid_json(), **replacement})
 
@@ -219,14 +157,6 @@ def test_accepts_a_calendar_date(value: str) -> None:
 
 
 @pytest.mark.parametrize(
-    "value", ["", "2026-02-30", "20260403", "2026-W14-5", "2026-4-3", "2026-04-03T00:00:00"]
-)
-def test_refuses_any_other_start_date(value: str) -> None:
-    with pytest.raises(InvalidOperationError):
-        SetTripField("start_date", value)
-
-
-@pytest.mark.parametrize(
     ("field", "value"),
     [
         ("name", ""),
@@ -239,29 +169,6 @@ def test_refuses_any_other_start_date(value: str) -> None:
 )
 def test_accepts_a_stop_field(field: StopField, value: str) -> None:
     assert SetStopField(STOP, field, value).value == value
-
-
-@pytest.mark.parametrize(
-    ("field", "value"),
-    [
-        ("time", ""),
-        ("time", "24:00"),
-        ("time", "9:30"),
-        ("time", "09:60"),
-        ("time", "09:30:00"),
-        ("time", "09:30\n"),
-        # Digits in another script.
-        ("time", "٠٩:٣٠"),
-        ("link", ""),
-        ("link", "example.com"),
-        # The board turns links into something people click.
-        ("link", "javascript:alert(1)"),
-        ("link", " https://example.com"),
-    ],
-)
-def test_refuses_a_time_or_link_written_another_way(field: StopField, value: str) -> None:
-    with pytest.raises(InvalidOperationError):
-        SetStopField(STOP, field, value)
 
 
 @pytest.mark.parametrize("sign", [1, -1])
