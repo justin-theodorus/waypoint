@@ -41,6 +41,10 @@ export class LocalTrip {
     return new LocalTrip(tripId, userId, loaded)
   }
 
+  get replicaId(): string {
+    return this.loaded.replicaId
+  }
+
   /** The operations that the server has not acknowledged, each after those it depends on. */
   get pending(): readonly Operation[] {
     return this.loaded.pending
@@ -56,7 +60,12 @@ export class LocalTrip {
     return this.loaded.replica.versionVector()
   }
 
-  /** Make a change and save it, or throw and save nothing of it. */
+  /**
+   * Make a change and save it, or throw and save nothing of it.
+   *
+   * If the replica was retired meanwhile, a new one makes the change. It starts from what is saved,
+   * which may lack operations that only this tab has received, so catch up again.
+   */
   async change(make: (replica: Replica, nowMs: number) => void): Promise<void> {
     this.loaded = await transact('strict', async (transaction) => {
       const { replicaId, replica, pending } = await this.readOtherTabs(transaction)
@@ -106,6 +115,17 @@ export class LocalTrip {
     this.loaded = { ...this.loaded, pending }
   }
 
+  /** Never use this replica's ID again, but keep what it left pending on this trip. */
+  async retire(): Promise<void> {
+    // Otherwise an earlier replica made those, and is retired already.
+    if (!this.pending.some(({ id }) => id.replicaId === this.replicaId)) return
+    this.loaded = await transact('strict', async (transaction) => {
+      if (await this.isCurrent(transaction))
+        await transaction.objectStore('replica').delete(CURRENT)
+      return load(transaction, this.tripId, this.userId)
+    })
+  }
+
   /** Drop the saved copy with its pending operations, and never use this replica's ID again. */
   async startAgain(): Promise<void> {
     this.loaded = await transact('strict', async (transaction) => {
@@ -124,7 +144,7 @@ export class LocalTrip {
 
   /** What is here and in other tabs, so that the next sequence number is not used yet. */
   private async readOtherTabs(transaction: Transaction): Promise<Loaded> {
-    if (!(await this.isCurrent(transaction))) throw new Error('the replica was retired')
+    if (!(await this.isCurrent(transaction))) return load(transaction, this.tripId, this.userId)
     const { replicaId, replica } = this.loaded
     const lastSeq = () => replica.versionVector()[replicaId] ?? 0
     const unseen = this.keysOf(replicaId, lastSeq() + 1, Number.MAX_SAFE_INTEGER)

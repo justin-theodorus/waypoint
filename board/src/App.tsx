@@ -4,7 +4,7 @@ import { ApiError, getMe, type User } from '@/api'
 import { LoadError } from '@/LoadError'
 import { SignIn } from '@/sign-in/SignIn'
 import { TripPage } from '@/trip/TripPage'
-import { usePendingTrips } from '@/trip/usePendingTrips'
+import { useSendPending } from '@/trip/useSendPending'
 import { Trips } from '@/trips/Trips'
 
 const TRIP_PATH = '/trips/:tripId'
@@ -40,7 +40,7 @@ export function App() {
 }
 
 function SignedIn({ user, onSignedOut }: { user: User; onSignedOut: () => void }) {
-  usePendingTrips(user.id, useMatch(TRIP_PATH)?.params.tripId)
+  useSendPending(user.id, useMatch(TRIP_PATH)?.params.tripId)
   return (
     <Routes>
       <Route path="/" element={<Trips user={user} onSignedOut={onSignedOut} />} />

@@ -64,7 +64,7 @@ function TripHeader({ trip }: { trip: Trip }) {
 }
 
 const FAILED_CHANGES = {
-  refused: 'Your last change was not accepted, so it is not on the trip.',
+  refused: 'Changes you made here were not accepted, so they are not on the trip.',
   unsaved: 'Your last change could not be saved in this browser, so it is not on the trip.',
 }
 

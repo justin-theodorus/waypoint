@@ -31,7 +31,7 @@ export interface TripState {
 }
 
 interface Options {
-  /** Without a page to show it, a refused change stays pending until the trip is opened. */
+  /** Without a page to say so, what the server refuses stays pending until the trip is opened. */
   readonly isInBackground?: boolean
 }
 
@@ -97,6 +97,7 @@ export class TripSync {
     this.enqueue(async () => {
       this.unsavedChanges -= 1
       if (!this.local) return
+      const { replicaId } = this.local
       const known = new Set(this.local.pending.map(({ id }) => idKey(id)))
       try {
         await this.local.change(make)
@@ -109,6 +110,11 @@ export class TripSync {
         return
       }
       this.update({ trip: this.local.trip(), failedChange: null })
+      if (this.local.replicaId !== replicaId) {
+        this.closeSocket()
+        this.openSocket()
+        return
+      }
       // Also those of other tabs, because the server refuses anything that follows a gap.
       const unsent = this.local.pending.filter(({ id }) => !known.has(idKey(id)))
       if (this.isCaughtUp) this.send(unsent)
@@ -195,8 +201,11 @@ export class TripSync {
   private async handle(message: ServerMessage, local: LocalTrip): Promise<void> {
     switch (message.type) {
       case 'catchup': {
+        const { socket } = this
         // An acknowledgement may have been lost with the last connection.
         await local.acknowledge(message.versionVector)
+        // The connection may have been lost meanwhile. The next one gets a catch-up of its own.
+        if (this.socket !== socket) break
         this.isCaughtUp = true
         this.send(local.pending)
         await this.receive([...message.ops, ...this.early], local)
@@ -253,7 +262,9 @@ export class TripSync {
       case 'rejected':
       case 'refused':
         if (this.isInBackground) {
+          console.warn('Pending operations were not accepted', this.tripId, message)
           this.disconnect()
+          await local.retire()
           break
         }
         // Drop what the server did not accept (ADR 0004).

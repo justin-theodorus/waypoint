@@ -272,3 +272,54 @@ test('tabs that are both offline never use the same sequence number', async ({
   }
   expect(new Set(link.sent()).size).toBe(6)
 })
+
+test('an open trip carries on after its replica was retired', async ({ browser, server }) => {
+  const ada = await openBrowser(browser, server, newEmail())
+  const tripId = await createTrip(ada)
+  const context = ada.context()
+  const adaCookies = await context.cookies()
+  const link = await SyncLink.of(context)
+  await ada.goto(`/trips/${tripId}`)
+  await addStop(ada, 1, 'Alfama')
+  await expect(connection(ada)).toHaveText('Online')
+  const retired = replicaOf(link.sent()[0])
+
+  await signIn(context, server, await server.createUser(newEmail()))
+  const grace = await context.newPage()
+  const otherTripId = await createTrip(grace)
+  await grace.goto(`/trips/${otherTripId}`)
+  await expect(connection(grace)).toHaveText('Online')
+  await context.addCookies(adaCookies)
+  link.clear()
+  await addStop(ada, 1, 'Belém')
+
+  await expect(stopsOn(ada, 1)).toHaveText(['Alfama', 'Belém'])
+  await expect(connection(ada)).toHaveText('Online')
+  expect(link.acknowledged()).toHaveLength(2)
+  expect(replicaOf(link.sent()[0])).not.toBe(retired)
+})
+
+test('a change refused while its trip is closed is reported when it is opened', async ({
+  browser,
+  server,
+}) => {
+  const ada = await openBrowser(browser, server, newEmail())
+  const viewerEmail = newEmail()
+  const viewer = await openBrowser(browser, server, viewerEmail)
+  const tripId = await createTrip(ada, 'Lisbon')
+  await server.addMember(tripId, viewerEmail, 'viewer')
+  const link = await SyncLink.of(viewer.context())
+  await viewer.goto(`/trips/${tripId}`)
+  await expect(connection(viewer)).toHaveText('Online')
+  await link.cut()
+  await addStop(viewer, 1, 'Not allowed')
+  await expect(stopsOn(viewer, 1)).toHaveText(['Not allowed'])
+
+  await viewer.getByRole('link', { name: 'Your trips' }).click()
+  link.restore()
+  await expect.poll(link.sent).toHaveLength(2)
+  await viewer.getByRole('link', { name: 'Lisbon' }).click()
+
+  await expect(viewer.getByRole('alert').filter({ hasText: 'not accepted' })).toBeVisible()
+  await expect(stopsOn(viewer, 1)).toHaveCount(0)
+})

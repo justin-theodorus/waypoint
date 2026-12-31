@@ -17,7 +17,7 @@ export class SyncLink {
   losesAcks = false
   private isCut = false
   private open: WebSocketRoute[] = []
-  private readonly messages: { from: 'server' | 'board'; message: Message }[] = []
+  private messages: { from: 'server' | 'board'; message: Message }[] = []
 
   static async of(context: BrowserContext): Promise<SyncLink> {
     const link = new SyncLink()
@@ -38,7 +38,7 @@ export class SyncLink {
 
   /** Forget what was sent so far. */
   clear(): void {
-    this.messages.length = 0
+    this.messages = []
   }
 
   /** The IDs of the operations that arrived, as text. */

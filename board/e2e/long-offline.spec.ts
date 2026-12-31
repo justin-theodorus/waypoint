@@ -8,6 +8,8 @@ const HOUR_MS = 60 * MINUTE_MS
 const HOURS = 6
 const MINUTES_BETWEEN_STOPS = 5
 const DAYS = [1, 2, 3]
+const INTERRUPTED_SYNC_AT = 60
+const MINUTES_BETWEEN_RELOADS = 90
 
 const readBoard = (page: Page) =>
   Promise.all(DAYS.map((number) => stopsOn(page, number).allTextContents()))
@@ -46,7 +48,7 @@ test('two members who edit offline for hours end with the same trip', async ({
         added.push(stop)
         await expect(page.getByText(stop, { exact: true })).toBeVisible()
 
-        if (minute === 60) {
+        if (minute === INTERRUPTED_SYNC_AT) {
           // A moment of network, too short to hear that anything was stored.
           link.losesAcks = true
           link.restore()
@@ -54,7 +56,7 @@ test('two members who edit offline for hours end with the same trip', async ({
           await link.cut()
           link.losesAcks = false
         }
-        if (minute % 90 === 0) await page.reload()
+        if (minute % MINUTES_BETWEEN_RELOADS === 0) await page.reload()
       }),
     )
   }

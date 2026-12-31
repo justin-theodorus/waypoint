@@ -9,7 +9,6 @@ from uuid import uuid4
 import psycopg
 import pytest
 from waypoint_core import (
-    FORMAT_VERSION,
     AddDay,
     DeleteDay,
     Operation,
@@ -116,13 +115,7 @@ def test_a_replica_is_turned_away_when_someone_else_has_signed_in(
     [ada, grace] = create_users(2)
     trip_id = create_trip(server, ada)
     add_member(trip_id, grace)
-    hello = {
-        "type": "hello",
-        "trip_id": trip_id,
-        "user_id": ada.id,
-        "version_vector": {},
-        "format_version": FORMAT_VERSION,
-    }
+    hello = {**HELLO, "trip_id": trip_id, "user_id": ada.id}
 
     with open_socket(server, ada.session) as socket:
         socket.send(json.dumps(hello))
