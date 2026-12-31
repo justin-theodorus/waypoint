@@ -32,7 +32,8 @@ test('two members see each other add stops', async ({ browser, server }) => {
 })
 
 test('a change shows on its own board before the server answers', async ({ browser, server }) => {
-  const ada = await openBrowser(browser, server, newEmail())
+  const email = newEmail()
+  const ada = await openBrowser(browser, server, email)
   const tripId = await createTrip(ada)
   const held: string[] = []
   await ada.routeWebSocket('**/api/sync', (socket) => {
@@ -43,16 +44,16 @@ test('a change shows on its own board before the server answers', async ({ brows
       else upstream.send(message)
     })
   })
-  const otherTab = await ada.context().newPage()
-  await otherTab.goto(`/trips/${tripId}`)
+  const elsewhere = await openBrowser(browser, server, email)
+  await elsewhere.goto(`/trips/${tripId}`)
   await ada.goto(`/trips/${tripId}`)
 
   await addStop(ada, 2, 'Alfama')
 
   await expect(day(ada, 2).getByRole('listitem')).toHaveText(['Alfama'])
   expect(held).toHaveLength(1)
-  await expect(day(otherTab, 2)).toBeVisible()
-  await expect(day(otherTab, 2).getByRole('listitem')).toHaveCount(0)
+  await expect(day(elsewhere, 2)).toBeVisible()
+  await expect(day(elsewhere, 2).getByRole('listitem')).toHaveCount(0)
 })
 
 test('changes made while the connection is lost arrive afterwards', async ({ browser, server }) => {

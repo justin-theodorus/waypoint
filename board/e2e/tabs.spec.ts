@@ -107,6 +107,24 @@ test('a change in one tab shows in the others while offline', async ({ browser, 
   expect(link.sent()).toHaveLength(4)
 })
 
+test('a snapshot that one tab receives reaches the others', async ({ browser, server }) => {
+  const { first, second, tabs, link, tripId, email } = await openTabs(browser, server)
+  await link.cut()
+  await addStop(second, 2, 'Pending')
+  await expect(stopsOn(first, 2)).toHaveText(['Pending'])
+  await server.addLongHistory(tripId, email, 'Belém Tower')
+  link.restore()
+
+  for (const page of tabs) {
+    await expect(stopsOn(page, 1)).toHaveText(['Belém Tower'])
+    await expect(stopsOn(page, 2)).toHaveText(['Pending'])
+    await expect(connection(page)).toHaveText('Online')
+  }
+  expect(link.snapshotCount()).toBe(1)
+  await addStop(second, 1, 'Alfama')
+  for (const page of tabs) await expect(stopsOn(page, 1)).toHaveCount(2)
+})
+
 test('tabs that change the trip at once never use the same sequence number', async ({
   browser,
   server,

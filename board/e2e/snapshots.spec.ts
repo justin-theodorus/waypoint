@@ -63,6 +63,15 @@ test('changes made offline survive catching up from a snapshot', async ({ browse
   await expect(stopsOn(other, 2)).toHaveText(['Sent', 'Pending', 'After the reload'])
 })
 
+// Text, because these tests are not compiled for a browser. As in a version without shared tabs.
+const KEEP_TO_ITSELF = `
+  delete Navigator.prototype.locks
+  window.BroadcastChannel = class extends EventTarget {
+    postMessage() {}
+    close() {}
+  }
+`
+
 test('a tab with an old copy carries on from the snapshot of another tab', async ({
   browser,
   server,
@@ -72,6 +81,7 @@ test('a tab with an old copy carries on from the snapshot of another tab', async
   const tripId = await createTrip(ada)
   const link = await SyncLink.of(ada.context())
   const old = await ada.context().newPage()
+  await old.addInitScript(KEEP_TO_ITSELF)
   let isDown = false
   await old.routeWebSocket('**/api/sync', async (socket) => {
     if (isDown) await socket.close()
