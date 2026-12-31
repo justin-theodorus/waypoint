@@ -12,6 +12,7 @@ import psycopg
 from fastapi import WebSocket, WebSocketDisconnect
 from opentelemetry.trace import INVALID_SPAN, Span
 from psycopg_pool import AsyncConnectionPool
+from starlette.websockets import WebSocketDisconnected
 from waypoint_core import FORMAT_VERSION
 
 from waypoint_server.history import MAX_OPERATION_BYTES, newest_format, read_version_vectors
@@ -158,6 +159,9 @@ class Connection:
             text = await self._websocket.receive_text()
         except KeyError as error:
             raise malformed("Messages must be text.") from error
+        except WebSocketDisconnected as error:
+            # Sending found out first that the replica is gone.
+            raise WebSocketDisconnect from error
         try:
             message = json.loads(text)
         except (ValueError, RecursionError) as error:
