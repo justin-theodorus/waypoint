@@ -21,6 +21,8 @@ export type TabMessage =
   | { type: 'acknowledged'; versionVector: VersionVector }
   /** How the tab with the connection is doing, and the role that it heard. */
   | { type: 'connection'; connection: ConnectionStatus; role: Role | null }
+  /** The user has no access to the trip, and the saved copy is gone. */
+  | { type: 'no-access' }
   /** The saved copy belongs to this replica now. */
   | { type: 'replaced'; replicaId: string; isRefused: boolean }
 

@@ -11,9 +11,11 @@ interface Props {
   trip: Trip
   sync: TripSync
   canEdit: boolean
+  /** Null if the user may not delete the trip. */
+  onDelete: (() => Promise<void>) | null
 }
 
-export function TripHeader({ trip, sync, canEdit }: Props) {
+export function TripHeader({ trip, sync, canEdit, onDelete }: Props) {
   const dates = trip.startDate && formatDates(trip.startDate, trip.days.length)
   return (
     <div className="flex min-w-0 items-start gap-1">
@@ -23,12 +25,12 @@ export function TripHeader({ trip, sync, canEdit }: Props) {
           {[trip.destination, dates].filter(Boolean).join(', ')}
         </p>
       </div>
-      {canEdit && <EditTrip trip={trip} sync={sync} />}
+      {canEdit && <EditTrip trip={trip} sync={sync} onDelete={onDelete} />}
     </div>
   )
 }
 
-function EditTrip({ trip, sync }: Omit<Props, 'canEdit'>) {
+function EditTrip({ trip, sync, onDelete }: Omit<Props, 'canEdit'>) {
   const button = useRef<HTMLButtonElement>(null)
   const [isOpen, setIsOpen] = useState(false)
   return (
@@ -47,6 +49,7 @@ function EditTrip({ trip, sync }: Omit<Props, 'canEdit'>) {
         <TripEditor
           trip={trip}
           onSave={tripChanges(sync).setFields}
+          onDelete={onDelete}
           onClose={() => setIsOpen(false)}
           onCloseAutoFocus={() => button.current?.focus()}
         />

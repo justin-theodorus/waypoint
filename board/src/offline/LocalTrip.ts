@@ -1,4 +1,5 @@
 import {
+  idKey,
   type Operation,
   operationFromJson,
   operationToJson,
@@ -9,7 +10,10 @@ import {
   type Trip,
 } from '@waypoint/core'
 import type { Role } from '@/api'
+import { describeChanges } from '@/not-accepted/describeChanges'
+import { noteNotAccepted, tellNotAccepted } from '@/not-accepted/notAccepted'
 import { type OperationKey, transact, type Transaction } from '@/offline/database'
+import { dropTrip, tellTripGone } from '@/offline/savedUser'
 
 const REPLICA_ID_BYTES = 16
 const CURRENT = 'current'
@@ -158,26 +162,32 @@ export class LocalTrip {
     this.loaded.replica.receive(ops)
   }
 
-  /** Take in what the server sent and save it. It is here at once, also if saving it fails. */
-  async receive(received: Received): Promise<void> {
+  /**
+   * Take in what the server sent and save it. It is here at once, also if saving it fails.
+   *
+   * Returns false if the replica was retired meanwhile, so that nothing was saved. Refresh then.
+   */
+  async receive(received: Received): Promise<boolean> {
     this.takeIn(received)
     const { snapshot, ops } = received
-    await transact('relaxed', async (transaction) => {
+    return transact('relaxed', async (transaction) => {
       // Another tab may have emptied the saved copy, and these alone are not the whole trip.
-      if (!(await this.isCurrent(transaction))) return
+      if (!(await this.isCurrent(transaction))) return false
       if (snapshot) await this.saveSnapshot(transaction, snapshot)
       const store = transaction.objectStore('operations')
       await Promise.all(
         ops.map((operation) => store.put(operationToJson(operation), this.keyOf(operation))),
       )
+      return true
     })
   }
 
   /** Keep the role for when the trip is opened without a connection. */
   async saveRole(role: Role): Promise<void> {
-    await transact('relaxed', (transaction) =>
-      transaction.objectStore('roles').put(role, [this.userId, this.tripId]),
-    )
+    await transact('relaxed', async (transaction) => {
+      if (!(await this.isCurrent(transaction))) return
+      await transaction.objectStore('roles').put(role, [this.userId, this.tripId])
+    })
   }
 
   /** Note what the server has stored, as the last sequence number of each replica. */
@@ -200,32 +210,77 @@ export class LocalTrip {
     this.loaded = { ...this.loaded, pending }
   }
 
-  /** Never use this replica's ID again, but keep what it left pending on this trip. */
-  async retire(): Promise<void> {
-    // Otherwise an earlier replica made those, and is retired already.
-    if (!this.pending.some(({ id }) => id.replicaId === this.replicaId)) return
-    this.loaded = await transact('strict', async (transaction) => {
-      if (await this.isCurrent(transaction))
-        await transaction.objectStore('replica').delete(CURRENT)
-      return load(transaction, this.tripId, this.userId)
-    })
-  }
-
-  /** Drop the saved copy with its pending operations, and never use this replica's ID again. */
-  async startAgain(): Promise<void> {
+  /**
+   * Drop what is pending, because the server did not accept it, and carry on as a new replica.
+   *
+   * What was accepted stays, unless the replica was faulty. Then the rest may be wrong too.
+   */
+  async startAgain({ isFaulty }: { isFaulty: boolean }): Promise<void> {
     this.loaded = await transact('strict', async (transaction) => {
       // Otherwise another tab has done so already, and may have made new changes since.
       if (await this.isCurrent(transaction)) {
-        const trip = keysUnder([this.userId, this.tripId])
-        await Promise.all([
-          transaction.objectStore('replica').delete(CURRENT),
-          transaction.objectStore('snapshots').delete([this.userId, this.tripId]),
-          transaction.objectStore('operations').delete(trip),
-          transaction.objectStore('pending').delete(trip),
-        ])
+        const pending = await this.retire(transaction)
+        if (isFaulty) await this.empty(transaction)
+        else await this.dropPending(transaction, pending)
       }
       return load(transaction, this.tripId, this.userId)
     })
+    tellNotAccepted()
+  }
+
+  /** Delete everything that is saved of the trip. Do not use this copy afterwards. */
+  async delete(): Promise<void> {
+    await transact('strict', async (transaction) => {
+      await this.retire(transaction)
+      await this.empty(transaction)
+      await transaction.objectStore('roles').delete([this.userId, this.tripId])
+      await dropTrip(transaction, this.userId, this.tripId)
+    })
+    tellNotAccepted()
+    tellTripGone(this.userId, this.tripId)
+  }
+
+  /** Retire the replica, and note what was pending for the user to read. Returns that. */
+  private async retire(transaction: Transaction): Promise<readonly Operation[]> {
+    // Also what other tabs saved and have not told yet.
+    const all = await this.readAll(transaction)
+    if (all.pending.length > 0) {
+      const accepted = withoutPending(all, this.userId)
+      await noteNotAccepted(transaction, this.userId, {
+        tripId: this.tripId,
+        tripName: accepted.trip().name ?? all.replica.trip().name,
+        changes: describeChanges(all.pending, { accepted, all: all.replica }),
+      })
+    }
+    // Other tabs may still have the trip, and must not save it again.
+    if (Object.keys(all.replica.versionVector()).length > 0) {
+      await transaction.objectStore('replica').delete(CURRENT)
+    }
+    return all.pending
+  }
+
+  private async dropPending(
+    transaction: Transaction,
+    pending: readonly Operation[],
+  ): Promise<void> {
+    await Promise.all(
+      pending.flatMap((operation) => {
+        const key = this.keyOf(operation)
+        return [
+          transaction.objectStore('operations').delete(key),
+          transaction.objectStore('pending').delete(key),
+        ]
+      }),
+    )
+  }
+
+  private async empty(transaction: Transaction): Promise<void> {
+    const trip = keysUnder([this.userId, this.tripId])
+    await Promise.all([
+      transaction.objectStore('snapshots').delete([this.userId, this.tripId]),
+      transaction.objectStore('operations').delete(trip),
+      transaction.objectStore('pending').delete(trip),
+    ])
   }
 
   /** What is here and in other tabs, so that the next sequence number is not used yet. */
@@ -277,6 +332,14 @@ export class LocalTrip {
   }
 }
 
+/** The user's trips that have a copy here. The role is saved with every catch-up. */
+export async function findSavedTrips(userId: string): Promise<string[]> {
+  return transact('relaxed', async (transaction) => {
+    const keys = await transaction.objectStore('roles').getAllKeys(keysUnder([userId]))
+    return keys.map(([, tripId]) => tripId)
+  })
+}
+
 /** Start using this browser as this user, and find their trips that have pending operations. */
 export async function startAsUser(userId: string): Promise<string[]> {
   return transact('strict', async (transaction) => {
@@ -304,6 +367,18 @@ function startFrom(snapshot: Snapshot, loaded: Loaded, userId: string): Loaded {
   // Also those that were held until now.
   started.receive(pending)
   return { replicaId, replica: started, snapshot, pending }
+}
+
+/** The trip as the group has it, as far as this browser knows. */
+function withoutPending({ replicaId, replica, snapshot, pending }: Loaded, userId: string) {
+  const accepted = new Replica(replicaId, userId, snapshot ?? undefined)
+  const pendingIds = new Set(pending.map(({ id }) => idKey(id)))
+  accepted.receive(
+    replica
+      .missingFrom(snapshot?.versionVector ?? {})
+      .filter(({ id }) => !pendingIds.has(idKey(id))),
+  )
+  return accepted
 }
 
 const isStored = ({ id }: Operation, stored: VersionVector) => id.seq <= (stored[id.replicaId] ?? 0)

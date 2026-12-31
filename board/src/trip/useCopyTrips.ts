@@ -44,7 +44,11 @@ async function saveEach(
   }
 }
 
-function catchUpOnce(tripId: string, userId: string, signal: AbortSignal): Promise<void> {
+/**
+ * Bring the copy of a trip that no page shows in step with the server, or delete it if the server
+ * says that the user has no access any more.
+ */
+export function catchUpOnce(tripId: string, userId: string, signal: AbortSignal): Promise<void> {
   const sync = new TripSync(tripId, userId, { isInBackground: true })
   return new Promise((resolve) => {
     const finish = () => {

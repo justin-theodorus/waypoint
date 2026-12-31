@@ -1,9 +1,10 @@
 import { ArrowLeft, UserPlus } from 'lucide-react'
 import { useEffect, useState } from 'react'
-import { Link, useParams } from 'react-router'
-import type { Role, User } from '@/api'
+import { Link, useNavigate, useParams } from 'react-router'
+import { ApiError, deleteTrip, type Role, type User } from '@/api'
 import { Alert, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
+import { NotAcceptedChanges } from '@/not-accepted/NotAcceptedChanges'
 import { StorageWarning } from '@/offline/StorageWarning'
 import { Sharing } from '@/sharing/Sharing'
 import { Board } from '@/trip/Board'
@@ -37,10 +38,21 @@ function OpenTrip({
   const { status, connection, trip, role } = state
   const isUsable = status === 'open' || status === 'signed-out'
   const [isSharing, setIsSharing] = useState(false)
+  const navigate = useNavigate()
 
   useEffect(() => {
     if (status === 'signed-out') onSignedOut()
   }, [status, onSignedOut])
+
+  async function deleteForEveryone() {
+    try {
+      await deleteTrip(tripId)
+      await navigate('/')
+    } catch (error) {
+      if (error instanceof ApiError && error.isSignedOut) onSignedOut()
+      else throw error
+    }
+  }
 
   return (
     <div data-wide className="flex flex-col gap-4">
@@ -53,12 +65,18 @@ function OpenTrip({
         </Button>
         {isUsable && <ConnectionIndicator status={connection} />}
       </div>
+      <NotAcceptedChanges userId={user.id} tripId={tripId} />
       <Notice state={state} />
       {(hasUnsent(state) || hasUnsentElsewhere) && <StorageWarning />}
       {trip && isUsable && (
         <>
           <div className="flex items-start justify-between gap-4">
-            <TripHeader trip={trip} sync={sync} canEdit={canEdit(role)} />
+            <TripHeader
+              trip={trip}
+              sync={sync}
+              canEdit={canEdit(role)}
+              onDelete={role === 'owner' ? deleteForEveryone : null}
+            />
             {role === 'owner' && (
               <Button
                 variant="outline"
@@ -87,19 +105,15 @@ function OpenTrip({
 
 const canEdit = (role: Role | null) => role === 'owner' || role === 'editor'
 
-const FAILED_CHANGES = {
-  refused: 'Changes you made here were not accepted, so they are not on the trip.',
-  unsaved: 'Your last change could not be saved in this browser, so it is not on the trip.',
-}
-
 function Notice({ state }: { state: TripState }) {
-  const { failedChange } = state
   const message = explain(state)
   return (
     <>
-      {failedChange && (
+      {state.isLastChangeUnsaved && (
         <Alert variant="destructive">
-          <AlertTitle>{FAILED_CHANGES[failedChange]}</AlertTitle>
+          <AlertTitle>
+            Your last change could not be saved in this browser, so it is not on the trip.
+          </AlertTitle>
         </Alert>
       )}
       {message && (

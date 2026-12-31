@@ -59,6 +59,9 @@ export const getTrips = () => request<Trip[]>('/api/trips')
 
 export const createTrip = (trip: NewTrip) => request<Trip>('/api/trips', trip)
 
+export const deleteTrip = (tripId: string) =>
+  request<void>(`/api/trips/${tripId}`, undefined, 'DELETE')
+
 export const getMembers = (tripId: string) => request<Member[]>(`/api/trips/${tripId}/members`)
 
 export const changeRole = (tripId: string, memberId: string, role: InvitedRole) =>

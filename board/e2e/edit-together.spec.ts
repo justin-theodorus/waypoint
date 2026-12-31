@@ -101,7 +101,8 @@ test('a change that is not accepted disappears, and the board says so', async ({
   await addStop(grace, 1, 'Not allowed')
 
   await expect(grace.getByRole('alert').filter({ hasText: 'not accepted' })).toBeVisible()
-  await expect(grace.getByText('Not allowed')).toHaveCount(0)
+  await expect(day(grace, 1).getByText('Not allowed')).toHaveCount(0)
+  await expect(grace.getByText('Added Not allowed to Day 1')).toBeVisible()
   await expect(grace.getByLabel('New stop on day 1')).toHaveCount(0)
   await addStop(ada, 1, 'Allowed')
   await expect(day(grace, 1).getByRole('listitem')).toHaveText(['Allowed'])

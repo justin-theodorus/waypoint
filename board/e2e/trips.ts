@@ -35,6 +35,17 @@ export async function createTrip(
   return id
 }
 
+/** Where the owner changes or removes a member. */
+export async function memberUrl(owner: Page, tripId: string, email: string): Promise<string> {
+  const members = `/api/trips/${tripId}/members`
+  const listed = (await (await owner.request.get(members)).json()) as {
+    id: string
+    email: string
+  }[]
+  const member = listed.find((each) => each.email === email)
+  return `${members}/${member?.id}`
+}
+
 /** Give a member another role, as the owner. */
 export async function changeRole(
   owner: Page,
@@ -42,13 +53,8 @@ export async function changeRole(
   email: string,
   role: 'editor' | 'viewer',
 ) {
-  const members = `/api/trips/${tripId}/members`
-  const listed = (await (await owner.request.get(members)).json()) as {
-    id: string
-    email: string
-  }[]
-  const member = listed.find((each) => each.email === email)
-  const response = await owner.request.patch(`${members}/${member?.id}`, { data: { role } })
+  const url = await memberUrl(owner, tripId, email)
+  const response = await owner.request.patch(url, { data: { role } })
   expect(response.ok()).toBe(true)
 }
 

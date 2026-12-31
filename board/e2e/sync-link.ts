@@ -21,6 +21,8 @@ export class SyncLink {
   losesRoles = false
   /** Whether the next operations from the server get lost, as between two servers. */
   losesNextOperations = false
+  /** Whether the connection is cut once the server has said that something is wrong. */
+  cutsAfterErrors = false
   private isCut = false
   private open: WebSocketRoute[] = []
   private messages: { from: 'server' | 'board'; message: Message }[] = []
@@ -51,6 +53,7 @@ export class SyncLink {
   received = () => this.operations('server').map(({ id }) => asText(id))
   /** The IDs of the operations that the board sent, as text. */
   sent = () => this.operations('board').map(({ id }) => asText(id))
+  helloCount = () => this.messages.filter(({ message }) => message.type === 'hello').length
   catchUpCount = () => this.messages.filter(({ message }) => message.type === 'catchup').length
   /** What the board said each time it connected, whether it had been connected before. */
   reconnects = () =>
@@ -97,6 +100,7 @@ export class SyncLink {
         this.losesNextOperations = false
         return
       }
+      if (message.type === 'error' && this.cutsAfterErrors) this.isCut = true
       socket.send(data)
     })
   }

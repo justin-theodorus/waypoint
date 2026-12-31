@@ -8,7 +8,7 @@ from pydantic import BaseModel
 from waypoint_server.users import User
 
 type Role = Literal["owner", "editor", "viewer"]
-# A trip gets its one owner when it is created, and keeps them.
+# A trip gets its one owner when it is created, and keeps them until it is deleted.
 type InvitedRole = Literal["editor", "viewer"]
 
 EDITING_ROLES: tuple[Role, ...] = ("owner", "editor")
@@ -87,6 +87,14 @@ async def remove_member(connection: AsyncConnection, trip_id: str, user_id: str)
     return cursor.rowcount > 0
 
 
+async def remove_everyone(connection: AsyncConnection, trip_id: str) -> list[str]:
+    """Remove the members and the owner, and return their IDs. Lock out the owner before this."""
+    cursor = await connection.execute(
+        "DELETE FROM members WHERE trip_id = %s RETURNING user_id", [trip_id]
+    )
+    return [user_id for (user_id,) in await cursor.fetchall()]
+
+
 async def lock_role(connection: AsyncConnection, trip_id: str, user: User) -> Role | None:
     """The user's role, or None if they are not a member. It stays so until the transaction ends."""
     cursor = await connection.execute(
@@ -95,6 +103,13 @@ async def lock_role(connection: AsyncConnection, trip_id: str, user: User) -> Ro
     )
     row = await cursor.fetchone()
     return None if row is None else row[0]
+
+
+async def lock_out(connection: AsyncConnection, trip_id: str, user: User) -> None:
+    """Wait for what the user is doing on the trip, and hold up the rest until this ends."""
+    await connection.execute(
+        "SELECT FROM members WHERE trip_id = %s AND user_id = %s FOR UPDATE", [trip_id, user.id]
+    )
 
 
 async def lock_editing_right(connection: AsyncConnection, trip_id: str, user: User) -> bool:

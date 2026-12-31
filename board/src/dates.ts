@@ -18,11 +18,15 @@ export function formatDates(startDate: string, dayCount: number): string {
   return DATE_FORMAT.formatRange(first, first + Math.max(dayCount - 1, 0) * DAY_MS)
 }
 
+export function formatDate(date: string): string {
+  return DATE_FORMAT.format(Date.parse(date))
+}
+
 export function formatDay(date: string): string {
   return DAY_FORMAT.format(Date.parse(date))
 }
 
 /** A date and time, in the time zone of whoever reads it. */
-export function formatMoment(moment: string): string {
-  return MOMENT_FORMAT.format(Date.parse(moment))
+export function formatMoment(moment: string | number): string {
+  return MOMENT_FORMAT.format(new Date(moment))
 }

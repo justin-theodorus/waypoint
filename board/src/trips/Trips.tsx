@@ -3,6 +3,7 @@ import type { NewTrip, User } from '@/api'
 import { Alert, AlertAction, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { LoadError } from '@/LoadError'
+import { NotAcceptedChanges } from '@/not-accepted/NotAcceptedChanges'
 import { StorageWarning } from '@/offline/StorageWarning'
 import { NewTripForm } from '@/trips/NewTripForm'
 import { TripList } from '@/trips/TripList'
@@ -35,6 +36,7 @@ export function Trips({ user, list, hasUnsent }: Props) {
         </div>
         {!isCreating && <Button onClick={() => setIsCreating(true)}>New trip</Button>}
       </div>
+      <NotAcceptedChanges userId={user.id} />
       {problem && (
         <Alert>
           <AlertTitle>These are your trips as this browser last saw them.</AlertTitle>

@@ -45,7 +45,7 @@ A user with a role on a particular trip.
 _Avoid_: Participant, collaborator
 
 **Role**:
-What a member may do on a trip: owner, editor or viewer. A trip has exactly one owner.
+What a member may do on a trip: owner, editor or viewer. A trip has exactly one owner, until they delete it.
 _Avoid_: Permission level, organizer
 
 **Invite**:

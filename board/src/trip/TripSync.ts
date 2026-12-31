@@ -39,14 +39,14 @@ export interface TripState {
   readonly trip: Trip | null
   /** What the user may do on the trip, as the server last said. Null until it has. */
   readonly role: Role | null
-  /** Why the last change made here is not on the trip, if it is not. */
-  readonly failedChange: 'refused' | 'unsaved' | null
+  /** Whether the last change made here could not be saved, and so is not on the trip. */
+  readonly isLastChangeUnsaved: boolean
   /** Whether some operations are only in this browser. */
   readonly hasPending: boolean
 }
 
 interface Options {
-  /** Without a page to say so, what the server refuses stays pending until the trip is opened. */
+  /** Whether no page shows the trip. */
   readonly isInBackground?: boolean
 }
 
@@ -80,7 +80,7 @@ export class TripSync {
     connection: navigator.onLine ? 'syncing' : 'offline',
     trip: null,
     role: null,
-    failedChange: null,
+    isLastChangeUnsaved: false,
     hasPending: false,
   }
   private readonly listeners = new Set<() => void>()
@@ -147,14 +147,14 @@ export class TripSync {
       } catch (error) {
         console.error('A change could not be saved', error)
         await this.openCopy()
-        this.update({ failedChange: 'unsaved' })
+        this.update({ isLastChangeUnsaved: true })
         this.reopenSocket()
         // The other tabs may still use a copy that was lost.
         this.sayHello(this.local)
         return
       }
       isSaved = true
-      this.update({ trip: local.trip(), failedChange: null })
+      this.update({ trip: local.trip(), isLastChangeUnsaved: false })
       // Also those of other tabs, because the server refuses anything that follows a gap.
       const unsent = without(local.pending, pending)
       this.tell({ type: 'made', replicaId: local.replicaId, ops: unsent })
@@ -370,7 +370,10 @@ export class TripSync {
       }
       case 'replaced':
         if (message.replicaId !== local.replicaId) await this.refresh(local)
-        if (message.isRefused) this.update({ trip: local.trip(), failedChange: 'refused' })
+        if (message.isRefused) this.update({ trip: local.trip() })
+        break
+      case 'no-access':
+        this.endAccess()
         break
       default:
         message satisfies never
@@ -427,7 +430,11 @@ export class TripSync {
     const saving = local.receive(received)
     this.update({ trip: local.trip() })
     try {
-      await saving
+      if (!(await saving)) {
+        // Another trip or another tab retired it. The new one catches up, and is saved again.
+        await this.refresh(local)
+        return
+      }
     } catch (error) {
       // They are shown, and will be missing from the copy until the next catch-up.
       console.error('Operations from the server could not be saved', error)
@@ -461,27 +468,31 @@ export class TripSync {
         this.update({ status: 'signed-out', connection: 'offline' })
         break
       case 'no_access':
-        this.stop('no-access')
+        await local.delete()
+        this.tell({ type: 'no-access' })
+        this.endAccess()
         break
       case 'rejected':
       case 'refused':
-        if (this.isInBackground) {
-          console.warn('Pending operations were not accepted', this.tripId, message)
-          this.disconnect()
-          await local.retire()
-          break
-        }
+        console.warn('Pending operations were not accepted', this.tripId, message)
         // Drop what the server did not accept (ADR 0004).
         this.closeSocket()
-        await local.startAgain()
+        await local.startAgain({ isFaulty: code === 'refused' })
         this.tell({ type: 'replaced', replicaId: local.replicaId, isRefused: true })
-        this.update({ connection: 'syncing', trip: local.trip(), failedChange: 'refused' })
+        this.update({ connection: 'syncing', trip: local.trip() })
         this.openSocket()
         break
       default:
         console.error('The server ended the connection', code, message)
         this.stop('unreadable')
     }
+  }
+
+  /** The saved copy is deleted, so what this tab still has must not be used either. */
+  private endAccess(): void {
+    this.stop('no-access')
+    this.local = null
+    this.update({ trip: null, role: null })
   }
 
   private sendIfCaughtUp(operations: readonly Operation[]): void {

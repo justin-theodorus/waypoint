@@ -453,3 +453,99 @@ def test_the_owner_sees_who_the_members_are(server: Server, create_users: Create
         {"id": ada.id, "email": ada.email, "role": "owner"},
         {"id": grace.id, "email": grace.email, "role": "viewer"},
     ]
+
+
+def delete_trip(server: Server, user: SignedInUser, trip_id: str) -> httpx.Response:
+    return server.client(user).delete(f"/api/trips/{trip_id}")
+
+
+def test_a_deleted_trip_is_gone_for_everyone(
+    server: Server, create_users: CreateUsers, postgres_url: str
+) -> None:
+    [ada, grace, joan] = create_users(3)
+    trip_id, kept_id = create_trip(server, ada), create_trip(server, ada)
+    token = create_invite(server, ada, trip_id)["token"]
+    accept(server, grace, token)
+
+    with (
+        join_trip(server, ada, trip_id) as owner,
+        join_trip(server, grace, trip_id) as editor,
+        join_trip(server, ada, kept_id) as elsewhere,
+    ):
+        day = editor.add_day()
+        editor.send_operations(day)
+        assert editor.receive() == ack_of(day)
+        assert owner.receive() == relay_of(day)
+
+        assert delete_trip(server, ada, trip_id).status_code == 204
+
+        for connection in (owner, editor):
+            assert connection.receive()["code"] == "no_access"
+            assert connection.is_closed_by_server()
+        kept_day = elsewhere.add_day()
+        elsewhere.send_operations(kept_day)
+        assert elsewhere.receive() == ack_of(kept_day)
+
+    for user in (ada, grace):
+        with open_socket(server, user.session) as socket:
+            answer = Connection(socket, Replica(uuid4().hex, user.id)).join(trip_id)
+            assert answer["code"] == "no_access"
+        assert trip_id not in [trip["id"] for trip in server.client(user).get("/api/trips").json()]
+    assert accept(server, joan, token).status_code == 404
+    assert delete_trip(server, ada, trip_id).status_code == 404
+    with psycopg.connect(postgres_url) as postgres:
+        stored = postgres.execute(
+            "SELECT FROM operations WHERE trip_id = %s AND replica_id = %s",
+            [trip_id, day.id.replica_id],
+        )
+        assert stored.fetchone() is not None
+
+
+def test_only_the_owner_can_delete_a_trip(server: Server, create_users: CreateUsers) -> None:
+    [ada, grace, vera, eve] = create_users(4)
+    trip_id = create_trip(server, ada)
+    add_by_invite(server, ada, trip_id, grace)
+    add_by_invite(server, ada, trip_id, vera, "viewer")
+
+    assert delete_trip(server, grace, trip_id).status_code == 403
+    assert delete_trip(server, vera, trip_id).status_code == 403
+    assert delete_trip(server, eve, trip_id).status_code == 404
+    assert server.client().delete(f"/api/trips/{trip_id}").status_code == 401
+    assert len(roles(server, ada, trip_id)) == 3
+
+
+def test_nobody_is_left_on_a_trip_when_they_join_while_it_is_deleted(
+    server: Server, create_users: CreateUsers, postgres_url: str
+) -> None:
+    [ada, grace] = create_users(2)
+    trip_id = create_trip(server, ada)
+    create_invite(server, ada, trip_id)
+
+    with psycopg.connect(postgres_url) as postgres, ThreadPoolExecutor() as pool:
+        # As a server that has let someone in and not committed that yet.
+        postgres.execute("SELECT FROM invites WHERE trip_id = %s FOR SHARE", [trip_id])
+        postgres.execute(
+            "INSERT INTO members (trip_id, user_id, role) VALUES (%s, %s, 'editor')",
+            [trip_id, grace.id],
+        )
+        answer = pool.submit(delete_trip, server, ada, trip_id)
+        _wait_until_blocked_by(postgres)
+        postgres.commit()
+
+        assert answer.result().status_code == 204
+    assert server.client(grace).get("/api/trips").json() == []
+
+
+def test_a_trip_can_be_deleted_twice_at_once(
+    server: Server, create_users: CreateUsers, postgres_url: str
+) -> None:
+    [ada] = create_users(1)
+    trip_id = create_trip(server, ada)
+
+    with psycopg.connect(postgres_url) as postgres, ThreadPoolExecutor() as pool:
+        postgres.execute("SELECT FROM members WHERE trip_id = %s FOR UPDATE", [trip_id])
+        answers = [pool.submit(delete_trip, server, ada, trip_id) for _ in range(2)]
+        _wait_until_blocked_by(postgres)
+        postgres.commit()
+
+        assert sorted(answer.result().status_code for answer in answers) == [204, 404]
