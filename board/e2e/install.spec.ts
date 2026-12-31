@@ -59,8 +59,7 @@ test('the app opens without a network after the browser was closed', async ({
     await page.goto(`/trips/${lisbonId}`)
     await expect(connection(page)).toHaveText('Online')
     await page.evaluate(WAIT_FOR_SERVICE_WORKER)
-    // This profile is on the disk, which other checks keep busy at the same time.
-    await expect.poll(() => savedTripCount(page), { timeout: 15_000 }).toBe(2)
+    await expect.poll(() => savedTripCount(page)).toBe(2)
     await context.close()
     await board.stop()
 

@@ -15,6 +15,7 @@ import {
   openBrowser,
   openSharedTrip,
   releaseStorage,
+  savedTripCount,
   signIn,
   stopsOn,
 } from './trips.ts'
@@ -199,6 +200,22 @@ test('a short connection to a trip that is not open never counts as a reconnect'
 
   await expect.poll(link.catchUpCount).toBe(2)
   expect(link.reconnects()).toEqual([false, false])
+})
+
+test('trips are saved although the first request for the list got lost', async ({
+  browser,
+  server,
+}) => {
+  const ada = await openBrowser(browser, server, newEmail())
+  await createTrip(ada, 'Porto')
+  const lisbonId = await createTrip(ada, 'Lisbon')
+  // As when a phone changes from one network to another.
+  await ada.route('**/api/trips', (route) => route.abort('connectionaborted'), { times: 1 })
+
+  await ada.goto(`/trips/${lisbonId}`)
+  await expect(connection(ada)).toHaveText('Online')
+
+  await expect.poll(() => savedTripCount(ada)).toBe(2)
 })
 
 test('another user gets a new replica, and nobody uses the old one again', async ({

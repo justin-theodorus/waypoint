@@ -2,6 +2,8 @@ import { useEffect, useState } from 'react'
 import { ApiError, createTrip, getMe, getTrips, type NewTrip, type Trip } from '@/api'
 import { readTrips, saveTrips } from '@/offline/savedUser'
 
+const RETRY_DELAY_MS = 2_000
+
 interface Options {
   readonly userId: string
   /** The list is read again when this changes, because it may be a trip they have just joined. */
@@ -26,15 +28,21 @@ export function useTrips({ userId, openTripId, signIns, onSignedOut }: Options) 
 
   useEffect(() => {
     let isOver = false
+    let retrying: ReturnType<typeof setTimeout> | undefined
     void load()
     return () => {
       isOver = true
+      clearTimeout(retrying)
     }
 
     async function load() {
       const saved = await readSaved(userId)
       if (isOver) return
       if (saved) setTrips((now) => now ?? saved)
+      await ask()
+    }
+
+    async function ask() {
       try {
         const [listed, me] = await Promise.all([getTrips(), getMe()])
         if (isOver) return
@@ -51,6 +59,7 @@ export function useTrips({ userId, openTripId, signIns, onSignedOut }: Options) 
         if (isOver) return
         setProblem(error.message)
         if (error.isSignedOut) onSignedOut()
+        else retrying = setTimeout(() => void ask(), RETRY_DELAY_MS)
       }
     }
   }, [userId, openTripId, signIns, refreshes, onSignedOut])
