@@ -1,10 +1,9 @@
+import { Link } from 'react-router'
 import type { Trip } from '@/api'
 import { Card, CardAction, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import { formatDates } from '@/dates'
 
 const ROLE_NAMES = { owner: 'Owner', editor: 'Editor', viewer: 'Viewer' } as const
-const DAY_MS = 24 * 60 * 60 * 1000
-// Trip dates belong to no time zone, so they are read and shown in the same one.
-const DATE_FORMAT = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeZone: 'UTC' })
 
 export function TripList({ trips }: { trips: readonly Trip[] }) {
   if (trips.length === 0) {
@@ -16,9 +15,13 @@ export function TripList({ trips }: { trips: readonly Trip[] }) {
         <li key={trip.id}>
           <Card>
             <CardHeader>
-              <CardTitle className="break-words">{trip.name}</CardTitle>
+              <CardTitle className="break-words">
+                <Link to={`/trips/${trip.id}`} className="underline-offset-4 hover:underline">
+                  {trip.name}
+                </Link>
+              </CardTitle>
               <CardDescription className="break-words">
-                {trip.destination}, {formatDates(trip)}
+                {trip.destination}, {formatDates(trip.start_date, trip.day_count)}
               </CardDescription>
               <CardAction className="text-muted-foreground">{ROLE_NAMES[trip.role]}</CardAction>
             </CardHeader>
@@ -27,9 +30,4 @@ export function TripList({ trips }: { trips: readonly Trip[] }) {
       ))}
     </ul>
   )
-}
-
-function formatDates({ start_date, day_count }: Trip): string {
-  const first = Date.parse(start_date)
-  return DATE_FORMAT.formatRange(first, first + (day_count - 1) * DAY_MS)
 }

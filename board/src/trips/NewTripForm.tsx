@@ -3,11 +3,11 @@ import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Field, FieldError, FieldGroup, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
+import { MAX_TITLE_LENGTH } from '@/limits'
 import { useSubmit } from '@/useSubmit'
 
-// The server enforces these too.
+// The server enforces this too.
 const MAX_DAYS = 60
-const MAX_TITLE_LENGTH = 100
 
 interface Props {
   onCreate: (trip: NewTrip) => Promise<void>
