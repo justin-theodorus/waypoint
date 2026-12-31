@@ -261,6 +261,19 @@ def test_an_operation_is_held_until_the_ones_it_refers_to_arrive() -> None:
         assert reader.version_vector() == {"a": 2, "b": 1}
 
 
+def test_a_local_change_releases_an_operation_that_waits_for_it() -> None:
+    replica, reader = Replica("a", ALICE), Replica("c", BOB)
+    # Only a faulty replica refers to a day before it exists.
+    early = Operation(OperationId("b", 1), Timestamp(1, 0), BOB, DeleteDay(OperationId("a", 1)))
+    replica.receive([early])
+
+    added = replica.add_day(after=None, now_ms=1)
+    reader.receive([added, early])
+
+    assert replica.trip() == reader.trip()
+    assert replica.version_vector() == reader.version_vector() == {"a": 1, "b": 1}
+
+
 def test_an_operation_that_refers_to_the_wrong_kind_has_no_effect() -> None:
     a, _, [day] = make_replicas(1)
     name = a.set_trip_field("name", "Japan", now_ms=1)

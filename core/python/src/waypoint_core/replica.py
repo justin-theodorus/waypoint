@@ -145,7 +145,7 @@ class Replica:
             author=self._author,
             change=change,
         )
-        self._apply(operation)
+        self.receive([operation])
         return operation
 
     def _has(self, operation_id: OperationId) -> bool:
