@@ -6,6 +6,7 @@ A new kind of change needs one more rule here. Everything else applies to it as 
 import json
 import os
 from collections.abc import Iterable
+from dataclasses import replace
 from random import Random
 
 from hypothesis import settings
@@ -13,11 +14,20 @@ from hypothesis import strategies as st
 from hypothesis.stateful import RuleBasedStateMachine, initialize, precondition, rule
 from waypoint_core import (
     AddDay,
+    AddStop,
     DeleteDay,
+    DeleteStop,
+    Location,
+    MoveStop,
     Operation,
     OperationId,
     Replica,
     RestoreDay,
+    RestoreStop,
+    SetStopField,
+    SetStopLocation,
+    Stop,
+    StopField,
     TripField,
     operation_from_json,
     operation_to_json,
@@ -32,21 +42,52 @@ times = st.integers(min_value=0, max_value=3)
 # Everything a text field accepts: no NUL and no lone surrogates.
 texts = st.text(st.characters(exclude_characters="\0", exclude_categories=["Cs"]), max_size=3)
 text_fields: st.SearchStrategy[TripField] = st.sampled_from(["name", "destination"])
+stop_changes: st.SearchStrategy[tuple[StopField, str | None]] = st.one_of(
+    st.tuples(st.sampled_from(["name", "notes"]), st.none() | texts),
+    st.tuples(st.just("time"), st.none() | st.times().map(lambda time: f"{time:%H:%M}")),
+    st.tuples(st.just("link"), st.none() | texts.map(lambda text: f"https://{text}")),
+)
+locations = st.none() | st.builds(
+    Location,
+    st.integers(min_value=-90_000_000, max_value=90_000_000),
+    st.integers(min_value=-180_000_000, max_value=180_000_000),
+)
+
+# The stops of each day, and of Ideas under None.
+type Layout = dict[OperationId | None, list[Stop]]
 
 
-def with_day_after(
-    days: list[OperationId], day: OperationId, after: OperationId | None
-) -> list[OperationId]:
-    index = 0 if after is None else days.index(after) + 1
-    return [*days[:index], day, *days[index:]]
+def with_added_after[Item](items: list[Item], added: Item, after: Item | None) -> list[Item]:
+    index = 0 if after is None else items.index(after) + 1
+    return [*items[:index], added, *items[index:]]
+
+
+def without(layout: Layout, stop: OperationId) -> Layout:
+    return {day: [each for each in stops if each.id != stop] for day, stops in layout.items()}
+
+
+def assert_only_day_differs(present: Layout, deleted: Layout, day: OperationId) -> None:
+    """Deleting the day moves its stops to Ideas in their order, and disturbs nothing else."""
+    assert len(deleted[None]) == len(present[None]) + len(present[day])
+    for stops in (present[None], present[day]):
+        assert [stop for stop in deleted[None] if stop in stops] == stops
+    assert deleted == {
+        other: deleted[None] if other is None else stops
+        for other, stops in present.items()
+        if other != day
+    }
+
+
+def in_order(operations: list[Operation]) -> list[Operation]:
+    """The order in which last-writer-wins values are written, so that the last one wins."""
+    return sorted(operations, key=lambda operation: (operation.timestamp, operation.id))
 
 
 def undeleted_days(operations: list[Operation]) -> set[OperationId]:
     """Worked out from the operations alone, so that a lost or doubled day cannot go unnoticed."""
-    ordered = sorted(operations, key=lambda operation: (operation.timestamp, operation.id))
     last_changes = {
         operation.change.day: operation.change
-        for operation in ordered
+        for operation in in_order(operations)
         if isinstance(operation.change, DeleteDay | RestoreDay)
     }
     return {
@@ -55,6 +96,50 @@ def undeleted_days(operations: list[Operation]) -> set[OperationId]:
         if isinstance(operation.change, AddDay)
         and not isinstance(last_changes.get(operation.id), DeleteDay)
     }
+
+
+def expected_stops(operations: list[Operation]) -> dict[OperationId | None, set[Stop]]:
+    """The stops of each day and of Ideas, worked out from the operations alone."""
+    # An added stop has no details yet, whatever its timestamp.
+    stops = {
+        operation.id: Stop(operation.id, None, None, None, None, None)
+        for operation in operations
+        if isinstance(operation.change, AddStop)
+    }
+    day_of: dict[OperationId, OperationId | None] = {}
+    deleted: set[OperationId] = set()
+    for operation in in_order(operations):
+        match operation.change:
+            case AddStop(day, _):
+                day_of[operation.id] = day
+            case MoveStop(stop, day, _):
+                day_of[stop] = day
+            case SetStopField(stop, field, value):
+                stops[stop] = with_field(stops[stop], field, value)
+            case SetStopLocation(stop, location):
+                stops[stop] = replace(stops[stop], location=location)
+            case DeleteStop(stop):
+                deleted.add(stop)
+            case RestoreStop(stop):
+                deleted.discard(stop)
+    days = undeleted_days(operations)
+    expected: dict[OperationId | None, set[Stop]] = {day: set() for day in (None, *days)}
+    for stop in stops.keys() - deleted:
+        day = day_of[stop]
+        expected[day if day in days else None].add(stops[stop])
+    return expected
+
+
+def with_field(stop: Stop, field: StopField, value: str | None) -> Stop:
+    match field:
+        case "name":
+            return replace(stop, name=value)
+        case "time":
+            return replace(stop, time=value)
+        case "notes":
+            return replace(stop, notes=value)
+        case "link":
+            return replace(stop, link=value)
 
 
 class ConvergenceMachine(RuleBasedStateMachine):
@@ -82,7 +167,7 @@ class ConvergenceMachine(RuleBasedStateMachine):
         after = data.draw(st.sampled_from([None, *shown]))
         added = self.replicas[replica_id].add_day(after=after, now_ms=now_ms)
         self.operations.append(added)
-        assert self.shown_days(replica_id) == with_day_after(shown, added.id, after)
+        assert self.shown_days(replica_id) == with_added_after(shown, added.id, after)
 
     @precondition(lambda self: self.replicas_showing_days())
     @rule(now_ms=times, data=st.data())
@@ -92,8 +177,10 @@ class ConvergenceMachine(RuleBasedStateMachine):
         day = data.draw(st.sampled_from(shown))
         others = [other for other in shown if other != day]
         after = data.draw(st.sampled_from([None, *others]))
+        before = self.layout(replica_id)
         self.operations.append(self.replicas[replica_id].move_day(day, after=after, now_ms=now_ms))
-        assert self.shown_days(replica_id) == with_day_after(others, day, after)
+        assert self.layout(replica_id) == before
+        assert self.shown_days(replica_id) == with_added_after(others, day, after)
 
     @precondition(lambda self: self.replicas_showing_days())
     @rule(now_ms=times, data=st.data())
@@ -101,18 +188,88 @@ class ConvergenceMachine(RuleBasedStateMachine):
         replica_id = data.draw(st.sampled_from(self.replicas_showing_days()))
         shown = self.shown_days(replica_id)
         day = data.draw(st.sampled_from(shown))
+        before = self.layout(replica_id)
         self.operations.append(self.replicas[replica_id].delete_day(day, now_ms=now_ms))
         assert self.shown_days(replica_id) == [other for other in shown if other != day]
+        assert_only_day_differs(before, self.layout(replica_id), day)
 
     @precondition(lambda self: self.restorable_days())
     @rule(now_ms=times, data=st.data())
     def restore_day(self, now_ms: int, data: st.DataObject) -> None:
         replica_id, day = data.draw(st.sampled_from(self.restorable_days()))
         shown = self.shown_days(replica_id)
+        before = self.layout(replica_id)
         self.operations.append(self.replicas[replica_id].restore_day(day, now_ms=now_ms))
         restored = self.shown_days(replica_id)
         assert day in restored
         assert [other for other in restored if other != day] == shown
+        assert_only_day_differs(self.layout(replica_id), before, day)
+
+    @rule(replica_id=replica_ids, now_ms=times, data=st.data())
+    def add_stop(self, replica_id: str, now_ms: int, data: st.DataObject) -> None:
+        before = self.layout(replica_id)
+        day = data.draw(st.sampled_from(list(before)))
+        after = data.draw(st.sampled_from([None, *before[day]]))
+        added = self.replicas[replica_id].add_stop(
+            day=day, after=None if after is None else after.id, now_ms=now_ms
+        )
+        self.operations.append(added)
+        stop = Stop(added.id, None, None, None, None, None)
+        expected = {**before, day: with_added_after(before[day], stop, after)}
+        assert self.layout(replica_id) == expected
+
+    @precondition(lambda self: self.shown_stops())
+    @rule(now_ms=times, data=st.data())
+    def move_stop(self, now_ms: int, data: st.DataObject) -> None:
+        replica_id, stop = data.draw(st.sampled_from(self.shown_stops()))
+        others = without(self.layout(replica_id), stop.id)
+        day = data.draw(st.sampled_from(list(others)))
+        after = data.draw(st.sampled_from([None, *others[day]]))
+        moved = self.replicas[replica_id].move_stop(
+            stop.id, day=day, after=None if after is None else after.id, now_ms=now_ms
+        )
+        self.operations.append(moved)
+        expected = {**others, day: with_added_after(others[day], stop, after)}
+        assert self.layout(replica_id) == expected
+
+    @precondition(lambda self: self.shown_stops())
+    @rule(change=stop_changes, now_ms=times, data=st.data())
+    def set_stop_field(
+        self, change: tuple[StopField, str | None], now_ms: int, data: st.DataObject
+    ) -> None:
+        replica_id, stop = data.draw(st.sampled_from(self.shown_stops()))
+        field, value = change
+        replica = self.replicas[replica_id]
+        self.operations.append(replica.set_stop_field(stop.id, field, value, now_ms=now_ms))
+        assert (replica_id, with_field(stop, field, value)) in self.shown_stops()
+
+    @precondition(lambda self: self.shown_stops())
+    @rule(location=locations, now_ms=times, data=st.data())
+    def set_stop_location(
+        self, location: Location | None, now_ms: int, data: st.DataObject
+    ) -> None:
+        replica_id, stop = data.draw(st.sampled_from(self.shown_stops()))
+        replica = self.replicas[replica_id]
+        self.operations.append(replica.set_stop_location(stop.id, location, now_ms=now_ms))
+        assert (replica_id, replace(stop, location=location)) in self.shown_stops()
+
+    @precondition(lambda self: self.shown_stops())
+    @rule(now_ms=times, data=st.data())
+    def delete_stop(self, now_ms: int, data: st.DataObject) -> None:
+        replica_id, stop = data.draw(st.sampled_from(self.shown_stops()))
+        others = without(self.layout(replica_id), stop.id)
+        self.operations.append(self.replicas[replica_id].delete_stop(stop.id, now_ms=now_ms))
+        assert self.layout(replica_id) == others
+
+    @precondition(lambda self: self.restorable_stops())
+    @rule(now_ms=times, data=st.data())
+    def restore_stop(self, now_ms: int, data: st.DataObject) -> None:
+        replica_id, stop = data.draw(st.sampled_from(self.restorable_stops()))
+        before = self.layout(replica_id)
+        self.operations.append(self.replicas[replica_id].restore_stop(stop, now_ms=now_ms))
+        restored = self.layout(replica_id)
+        assert [each.id for stops in restored.values() for each in stops].count(stop) == 1
+        assert without(restored, stop) == before
 
     @precondition(lambda self: self.operations)
     @rule(replica_id=replica_ids, data=st.data())
@@ -146,6 +303,27 @@ class ConvergenceMachine(RuleBasedStateMachine):
             and operation.id not in self.shown_days(replica_id)
         ]
 
+    def layout(self, replica_id: str) -> Layout:
+        trip = self.replicas[replica_id].trip()
+        return {None: list(trip.ideas), **{day.id: list(day.stops) for day in trip.days}}
+
+    def shown_stops(self) -> list[tuple[str, Stop]]:
+        return [
+            (replica_id, stop)
+            for replica_id in self.replicas
+            for stops in self.layout(replica_id).values()
+            for stop in stops
+        ]
+
+    def restorable_stops(self) -> list[tuple[str, OperationId]]:
+        shown = {(replica_id, stop.id) for replica_id, stop in self.shown_stops()}
+        return [
+            (replica_id, operation.id)
+            for replica_id, replica in self.replicas.items()
+            for operation in replica.missing_from({})
+            if isinstance(operation.change, AddStop) and (replica_id, operation.id) not in shown
+        ]
+
     def deliver(self, replica_id: str, operations: Iterable[Operation]) -> None:
         text = json.dumps([operation_to_json(operation) for operation in operations])
         self.replicas[replica_id].receive(operation_from_json(value) for value in json.loads(text))
@@ -162,6 +340,10 @@ class ConvergenceMachine(RuleBasedStateMachine):
         reader = self.replicas["d"]
         assert len(reader.missing_from({})) == len(self.operations)
         assert sorted(self.shown_days("d")) == sorted(undeleted_days(self.operations))
+        shown = self.layout("d")
+        expected = expected_stops(self.operations)
+        assert {day: set(stops) for day, stops in shown.items()} == expected
+        assert all(len(stops) == len(expected[day]) for day, stops in shown.items())
         for replica in self.replicas.values():
             assert replica.trip() == reader.trip()
             assert replica.version_vector() == reader.version_vector()
