@@ -81,7 +81,7 @@ class Member:
         self.made: list[Operation] = []
         # How many of those the server said it has stored, counting from the first.
         self.acknowledged_count = 0
-        # How often a connection ended that had caught up.
+        # How often a connection ended that had caught up, other than by going offline.
         self.lost_connections = 0
 
     @property
@@ -167,7 +167,7 @@ class Member:
                 self._link = None
                 if link.is_caught_up:
                     self._has_lost_connection = True
-                    self.lost_connections += 1
+                    self.lost_connections += self.is_online
 
     def _hello(self) -> str:
         return json.dumps(
@@ -239,9 +239,9 @@ class Member:
             while batch := self.made[
                 link.sent_count : link.sent_count + MAX_OPERATIONS_PER_MESSAGE
             ]:
-                link.sent_count += len(batch)
                 message = {"type": "ops", "ops": [operation_to_json(each) for each in batch]}
                 await link.socket.send(json.dumps(message))
+                link.sent_count += len(batch)
 
 
 class _Backoff:

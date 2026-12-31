@@ -15,7 +15,9 @@ It is at an early stage: you can sign in, create a trip, invite others with a li
 | `core/vectors` | Test vectors that both cores must pass |
 | `server` | Sync server, FastAPI (`waypoint_server`), and in `server/loadtest` its load test |
 | `board` | Trip board, React and Vite (`@waypoint/board`) |
-| `deploy` | Container image of the server, the proxy in front of several, and the setup of Prometheus, Tempo and Grafana |
+| `server/simulation` | Simulated members, on the Python core and the real protocol |
+| `server/chaos` | Chaos tests |
+| `deploy` | Container image of the server, the proxy in front of several, and the setup of Prometheus, Tempo, Grafana and Toxiproxy |
 | `scripts` | Setup, checks and the load test, the same for people and CI |
 
 ## Install
@@ -195,6 +197,34 @@ WAYPOINT_DATABASE_URL=postgresql://... uv run python -m server.loadtest --url ht
 ```
 
 Set `WAYPOINT_CONNECTIONS_PER_SECOND` high there, because all members connect at once, and `WAYPOINT_TRACE_RATIO` to `0`.
+
+### Break the servers
+
+```sh
+uv run python -m server.chaos
+```
+
+This starts a stack of its own on free ports, breaks it while simulated members edit a trip, and removes it again, also after a failure or Ctrl+C. Some of the members lose their network meanwhile, go on editing and come back. To run only some of the scenarios, name them:
+
+| Scenario | What is broken |
+| --- | --- |
+| `kill-server` | The server with the most members is killed and started again |
+| `restart-postgres`, `restart-redis` | Postgres or Redis is killed and started again |
+| `latency` | Every connection is slow: from members to the servers, and from the servers to Postgres and Redis |
+| `drops` | What is sent gets lost while the connection stays open: to members, from members, from Postgres, and between servers |
+| `disconnects` | Connections are cut again and again, on each of the same three routes in turn |
+
+[Toxiproxy](https://github.com/Shopify/toxiproxy) does the last three. After each scenario everyone comes back online. Then every acknowledged operation must be in Postgres as it was made, and every replica and a new one must read the trip that the operations in Postgres make. A run also fails if a fault did not strike, for example because nobody lost a connection. The command exits non-zero if anything failed.
+
+Each run writes a report to `reports/chaos`, as Markdown and JSON, with what was broken, how many operations were made and the result. The logs of all containers are next to it.
+
+By default each fault lasts 10 seconds and comes in 3 rounds, with 8 members on 2 servers. For a longer run:
+
+```sh
+uv run python -m server.chaos --rounds 20 --fault-seconds 30 --members 20 --servers 3
+```
+
+`--edits-per-second` is for each member, and `--seed` repeats the random choices of an earlier run, but not its timing. CI runs every scenario once with short faults, in a job of its own. [ADR 0027](docs/adr/0027-chaos-runs-compare-operations-not-counts.md) has the reasons.
 
 ### Server settings
 

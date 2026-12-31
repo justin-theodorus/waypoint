@@ -61,7 +61,7 @@ def test_what_a_member_does_offline_reaches_the_others_when_it_returns(
 
             away.go_online()
             await _until(lambda: _agree([away, home]))
-            assert away.lost_connections == 1
+            assert away.lost_connections == 0
 
         assert list(away.acknowledged) == made
         assert away.replica.trip() == home.replica.trip()
