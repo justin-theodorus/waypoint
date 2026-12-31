@@ -131,6 +131,10 @@ export function StopEditor({
               <Input
                 {...field('link')}
                 ref={linkInput}
+                onChange={(event) => {
+                  setIsLinkWrong(false)
+                  field('link').onChange(event)
+                }}
                 inputMode="url"
                 autoCapitalize="none"
                 placeholder="example.com"

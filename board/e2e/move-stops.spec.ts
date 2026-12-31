@@ -20,13 +20,58 @@ async function centre(target: Locator) {
   return { x: box.x + box.width / 2, y: box.y + box.height / 2, bottom: box.y + box.height }
 }
 
-async function dragWithMouse(page: Page, name: string, to: { x: number; y: number }) {
-  const from = await centre(handle(page, name))
-  await page.mouse.move(from.x, from.y)
-  await page.mouse.down()
-  await page.mouse.move((from.x + to.x) / 2, (from.y + to.y) / 2, { steps: 5 })
-  await page.mouse.move(to.x, to.y, { steps: 5 })
-  await page.mouse.up()
+interface Point {
+  x: number
+  y: number
+}
+
+/** A mouse or a finger. */
+interface Pointer {
+  down(at: Point): Promise<void>
+  move(to: Point): Promise<void>
+  up(): Promise<void>
+}
+
+const mouseOf = ({ mouse }: Page): Pointer => ({
+  down: async ({ x, y }) => {
+    await mouse.move(x, y)
+    await mouse.down()
+  },
+  move: ({ x, y }) => mouse.move(x, y, { steps: 5 }),
+  up: () => mouse.up(),
+})
+
+async function fingerOn(page: Page): Promise<Pointer> {
+  const session = await page.context().newCDPSession(page)
+  const send = async (type: 'touchStart' | 'touchMove' | 'touchEnd', touchPoints: Point[]) => {
+    await session.send('Input.dispatchTouchEvent', { type, touchPoints })
+  }
+  return {
+    down: (at) => send('touchStart', [at]),
+    move: (to) => send('touchMove', [to]),
+    up: () => send('touchEnd', []),
+  }
+}
+
+async function pickUp(page: Page, pointer: Pointer, name: string) {
+  // For some milliseconds after a drop, the library does not start another drag.
+  await expect(async () => {
+    const { x, y } = await centre(handle(page, name))
+    await pointer.down({ x, y })
+    await pointer.move({ x: x + 10, y })
+    try {
+      await expect(announcement(page)).toHaveText(/^(Picked up|Day)/, { timeout: 500 })
+    } catch (error) {
+      await pointer.up()
+      throw error
+    }
+  }).toPass()
+}
+
+async function drag(page: Page, pointer: Pointer, name: string, to: Point) {
+  await pickUp(page, pointer, name)
+  await pointer.move(to)
+  await pointer.up()
 }
 
 /** Keep what this page changes from the server until the returned function is called. */
@@ -57,15 +102,15 @@ test('a stop is dragged with the mouse within a day and to another day', async (
   await expect(stopsOn(grace, 2)).toHaveText(['Sintra'])
 
   const third = await centre(stopsOn(ada, 1).nth(2))
-  await dragWithMouse(ada, 'First', { x: third.x, y: third.bottom })
+  await drag(ada, mouseOf(ada), 'First', { x: third.x, y: third.bottom })
   for (const page of [ada, grace]) {
     await expect(stopsOn(page, 1)).toHaveText(['Second', 'Third', 'First'])
   }
 
   const sintra = await centre(stopsOn(ada, 2).first())
-  await dragWithMouse(ada, 'Third', { x: sintra.x, y: sintra.y - 10 })
+  await drag(ada, mouseOf(ada), 'Third', { x: sintra.x, y: sintra.y - 10 })
   const emptyDay = await centre(day(ada, 3))
-  await dragWithMouse(ada, 'First', emptyDay)
+  await drag(ada, mouseOf(ada), 'First', emptyDay)
   for (const page of [ada, grace]) {
     await expect(stopsOn(page, 1)).toHaveText(['Second'])
     await expect(stopsOn(page, 2)).toHaveText(['Third', 'Sintra'])
@@ -78,58 +123,49 @@ test('a drag shows where the stop lands, and Escape puts it back', async ({ brow
   await addStop(ada, 1, 'First')
   await addStop(ada, 1, 'Second')
   await expect(stopsOn(grace, 1)).toHaveText(['First', 'Second'])
-  const from = await centre(handle(ada, 'First'))
-  const emptyDay = await centre(day(ada, 2))
+  const mouse = mouseOf(ada)
 
-  await ada.mouse.move(from.x, from.y)
-  await ada.mouse.down()
-  await ada.mouse.move(emptyDay.x, emptyDay.y, { steps: 5 })
+  await pickUp(ada, mouse, 'First')
+  await mouse.move(await centre(day(ada, 2)))
   await expect(day(ada, 2).getByTestId('landing')).toBeVisible()
   // Changes by others keep arriving during a drag.
   await addStop(grace, 1, 'Meanwhile')
   await expect(stopsOn(ada, 1)).toHaveText(['First', 'Second', 'Meanwhile'])
   await ada.keyboard.press('Escape')
-  await ada.mouse.up()
+  await mouse.up()
 
   await expect(ada.getByTestId('landing')).toHaveCount(0)
   await expect(announcement(ada)).toContainText('First is back on day 1, position 1 of 3')
   await expect(stopsOn(ada, 1)).toHaveText(['First', 'Second', 'Meanwhile'])
 })
 
-test('a stop is dragged by touch', async ({ browser, server }) => {
-  const email = newEmail()
-  const ada = await openBrowser(browser, server, email, {
+test('a stop is dragged by touch, also to a day that is off the screen', async ({
+  browser,
+  server,
+}) => {
+  const ada = await openBrowser(browser, server, newEmail(), {
     hasTouch: true,
     isMobile: true,
-    viewport: { width: 390, height: 844 },
+    viewport: { width: 700, height: 900 },
   })
   await ada.goto(`/trips/${await createTrip(ada)}`)
   for (const name of ['First', 'Second']) await addStop(ada, 1, name)
-  const touch = await ada.context().newCDPSession(ada)
-  const send = (
-    type: 'touchStart' | 'touchMove' | 'touchEnd',
-    points: { x: number; y: number }[],
-  ) => touch.send('Input.dispatchTouchEvent', { type, touchPoints: points })
-  async function dragByTouch(name: string, to: { x: number; y: number }) {
-    const from = await centre(handle(ada, name))
-    await send('touchStart', [from])
-    for (const step of [0.25, 0.5, 0.75, 1]) {
-      const x = from.x + (to.x - from.x) * step
-      const y = from.y + (to.y - from.y) * step
-      await send('touchMove', [{ x, y }])
-    }
-    await expect(ada.getByTestId('landing')).toBeVisible()
-    await send('touchEnd', [])
-  }
+  const finger = await fingerOn(ada)
 
   const second = await centre(stopsOn(ada, 1).nth(1))
-  await dragByTouch('First', { x: second.x, y: second.bottom })
+  await drag(ada, finger, 'First', { x: second.x, y: second.bottom })
   await expect(stopsOn(ada, 1)).toHaveText(['Second', 'First'])
 
-  // Only the edge of the next day is on the screen.
-  await dragByTouch('Second', { x: 360, y: second.y })
+  await drag(ada, finger, 'Second', await centre(day(ada, 2)))
   await expect(stopsOn(ada, 1)).toHaveText(['First'])
   await expect(stopsOn(ada, 2)).toHaveText(['Second'])
+
+  // At the edge of the screen, the days scroll under the finger.
+  await pickUp(ada, finger, 'First')
+  await finger.move({ x: 690, y: second.y })
+  await expect(day(ada, 3).getByTestId('landing')).toBeVisible()
+  await finger.up()
+  await expect(stopsOn(ada, 3)).toHaveText(['First'])
 })
 
 test('a stop is moved from the keyboard, with announcements', async ({ browser, server }) => {
@@ -183,7 +219,7 @@ test('two people move the same stop at once and end with one copy', async ({ bro
     await expect(stopsOn(page, 1)).toHaveText(['Belém Tower', 'Sintra'])
   }
 
-  await dragWithMouse(ada, 'Belém Tower', await centre(day(ada, 2)))
+  await drag(ada, mouseOf(ada), 'Belém Tower', await centre(day(ada, 2)))
   await handle(grace, 'Belém Tower').focus()
   for (const key of ['Space', 'ArrowRight', 'ArrowRight', 'Space']) await grace.keyboard.press(key)
   await expect(stopsOn(ada, 2)).toHaveText(['Belém Tower'])
@@ -219,18 +255,17 @@ test('a move goes on when someone else changes the days, unless they delete the 
   await ada.keyboard.press('Space')
   await expect(stopsOn(grace, 2)).toHaveText(['First'])
 
-  const from = await centre(handle(ada, 'Second'))
+  const mouse = mouseOf(ada)
   const target = await centre(day(ada, 3))
-  await ada.mouse.move(from.x, from.y)
-  await ada.mouse.down()
-  await ada.mouse.move(target.x, target.y, { steps: 5 })
+  await pickUp(ada, mouse, 'Second')
+  await mouse.move(target)
   await deleteStop(grace, 'Second')
   await expect(announcement(ada)).toHaveText('Someone deleted Second, so it was not moved.')
-  await ada.mouse.up()
+  await mouse.up()
 
   await expect(stopsOn(ada, 1)).toHaveCount(0)
   await expect(stopsOn(ada, 3)).toHaveCount(0)
-  await dragWithMouse(ada, 'First', target)
+  await drag(ada, mouse, 'First', target)
   await expect(stopsOn(grace, 3)).toHaveText(['First'])
   expect(errors).toEqual([])
 })
