@@ -21,7 +21,7 @@ def new_token() -> str:
 
 
 def hash_token(token: str) -> bytes:
-    """What the database keeps, so that reading it does not let anyone sign in."""
+    """What the database keeps, so that reading it lets nobody sign in or join a trip."""
     return hashlib.sha256(token.encode()).digest()
 
 

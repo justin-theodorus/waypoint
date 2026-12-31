@@ -2,8 +2,7 @@ import { Link } from 'react-router'
 import type { Trip } from '@/api'
 import { Card, CardAction, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { formatDates } from '@/dates'
-
-const ROLE_NAMES = { owner: 'Owner', editor: 'Editor', viewer: 'Viewer' } as const
+import { ROLE_NAMES } from '@/roles'
 
 export function TripList({ trips }: { trips: readonly Trip[] }) {
   if (trips.length === 0) {

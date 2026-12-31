@@ -5,6 +5,7 @@ import {
   Replica,
   type Trip,
 } from '@waypoint/core'
+import type { Role } from '@/api'
 import { type OperationKey, transact, type Transaction } from '@/offline/database'
 
 const REPLICA_ID_BYTES = 16
@@ -28,17 +29,23 @@ interface Loaded {
 export class LocalTrip {
   private readonly tripId: string
   private readonly userId: string
+  /** The user's role when this was opened, or null if the server has not said it yet. */
+  readonly savedRole: Role | null
   private loaded: Loaded
 
-  private constructor(tripId: string, userId: string, loaded: Loaded) {
+  private constructor(tripId: string, userId: string, savedRole: Role | null, loaded: Loaded) {
     this.tripId = tripId
     this.userId = userId
+    this.savedRole = savedRole
     this.loaded = loaded
   }
 
   static async open(tripId: string, userId: string): Promise<LocalTrip> {
-    const loaded = await transact('strict', (transaction) => load(transaction, tripId, userId))
-    return new LocalTrip(tripId, userId, loaded)
+    return transact('strict', async (transaction) => {
+      const role = await transaction.objectStore('roles').get([userId, tripId])
+      const loaded = await load(transaction, tripId, userId)
+      return new LocalTrip(tripId, userId, role ?? null, loaded)
+    })
   }
 
   get replicaId(): string {
@@ -98,6 +105,13 @@ export class LocalTrip {
         operations.map((operation) => store.put(operationToJson(operation), this.keyOf(operation))),
       )
     })
+  }
+
+  /** Keep the role for when the trip is opened without a connection. */
+  async saveRole(role: Role): Promise<void> {
+    await transact('relaxed', (transaction) =>
+      transaction.objectStore('roles').put(role, [this.userId, this.tripId]),
+    )
   }
 
   /** Note what the server has stored, as the last sequence number of each replica. */

@@ -10,6 +10,7 @@ import type { Stop, Trip } from '@waypoint/core'
 import { idKey } from '@waypoint/core'
 import { type ReactNode, useEffect, useRef } from 'react'
 import { allStops, type Spot } from '@/trip/places'
+import { DayRow } from '@/trip/DayRow'
 import { DraggedStop } from '@/trip/StopCard'
 import type { StopMove } from '@/trip/useStopMove'
 
@@ -76,12 +77,7 @@ export function StopDragArea({ trip, stopMove, children }: Props) {
         drop(under || undefined)
       }}
     >
-      <div
-        ref={days}
-        className="-mx-4 flex items-start gap-4 overflow-x-auto scroll-px-4 px-4 pt-px pb-20"
-      >
-        {children}
-      </div>
+      <DayRow ref={days}>{children}</DayRow>
       <DragOverlay dropAnimation={null}>
         {move?.by === 'pointer' && <DraggedStop stop={move.stop} />}
       </DragOverlay>

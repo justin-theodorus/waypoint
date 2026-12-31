@@ -1,53 +1,30 @@
 import type { Day, Stop } from '@waypoint/core'
 import { idKey } from '@waypoint/core'
-import { Plus } from 'lucide-react'
-import {
-  Fragment,
-  type ReactNode,
-  type SyntheticEvent,
-  useEffect,
-  useId,
-  useRef,
-  useState,
-} from 'react'
-import { Button } from '@/components/ui/button'
+import { Fragment, type ReactNode, useEffect, useId, useRef } from 'react'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
-import { Input } from '@/components/ui/input'
 import { formatDay } from '@/dates'
-import { MAX_TITLE_LENGTH } from '@/limits'
 
 interface Props {
   day: Day
   number: number
-  /** Whether the trip can have more stops. */
-  canAddStop: boolean
   /** Where a moving stop would land: before this stop, or after all of them if null. */
-  landingBefore: Stop | null | undefined
+  landingBefore?: Stop | null | undefined
   /** Whether to scroll to where it would land. A pointer is there already. */
-  isLandingFollowed: boolean
-  onAddStop: (name: string) => void
+  isLandingFollowed?: boolean
+  /** What stands below the stops. */
+  footer?: ReactNode
   children: (stop: Stop) => ReactNode
 }
 
 export function DayColumn({
   day,
   number,
-  canAddStop,
   landingBefore,
-  isLandingFollowed,
-  onAddStop,
+  isLandingFollowed = false,
+  footer,
   children,
 }: Props) {
   const headingId = useId()
-  const [name, setName] = useState('')
-
-  function onSubmit(event: SyntheticEvent) {
-    event.preventDefault()
-    if (!name.trim()) return
-    onAddStop(name.trim())
-    setName('')
-  }
-
   const landing = <LandingLine isFollowed={isLandingFollowed} />
   return (
     <section aria-labelledby={headingId} data-day={idKey(day.id)} className="w-72 shrink-0">
@@ -68,25 +45,7 @@ export function DayColumn({
             ))}
             {landingBefore === null && landing}
           </ul>
-          <form onSubmit={onSubmit} className="flex gap-2">
-            <Input
-              aria-label={`New stop on day ${number}`}
-              placeholder="Add a stop"
-              value={name}
-              maxLength={MAX_TITLE_LENGTH}
-              disabled={!canAddStop}
-              onChange={(event) => setName(event.target.value)}
-            />
-            <Button
-              type="submit"
-              size="icon"
-              variant="outline"
-              disabled={!canAddStop}
-              aria-label={`Add stop to day ${number}`}
-            >
-              <Plus />
-            </Button>
-          </form>
+          {footer}
         </CardContent>
       </Card>
     </section>

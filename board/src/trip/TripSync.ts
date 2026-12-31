@@ -5,6 +5,7 @@ import {
   type Replica,
   type Trip,
 } from '@waypoint/core'
+import type { Role } from '@/api'
 import { LocalTrip } from '@/offline/LocalTrip'
 import { helloMessage, opsMessage, readServerMessage, type ServerMessage } from '@/trip/messages'
 
@@ -26,6 +27,8 @@ export interface TripState {
   readonly connection: ConnectionStatus
   /** Null until the trip has arrived for the first time. */
   readonly trip: Trip | null
+  /** What the user may do on the trip, as the server last said. Null until it has. */
+  readonly role: Role | null
   /** Why the last change made here is not on the trip, if it is not. */
   readonly failedChange: 'refused' | 'unsaved' | null
 }
@@ -58,6 +61,7 @@ export class TripSync {
     status: 'open',
     connection: navigator.onLine ? 'syncing' : 'offline',
     trip: null,
+    role: null,
     failedChange: null,
   }
   private readonly listeners = new Set<() => void>()
@@ -138,7 +142,10 @@ export class TripSync {
     this.local = null
     this.local = await LocalTrip.open(this.tripId, this.userId)
     // If the copy was lost, what is shown stays until the trip has arrived again.
-    this.update({ trip: this.local.trip() ?? this.state.trip })
+    this.update({
+      trip: this.local.trip() ?? this.state.trip,
+      role: this.state.role ?? this.local.savedRole,
+    })
   }
 
   private openSocket(): void {
@@ -214,13 +221,19 @@ export class TripSync {
         if (this.socket !== socket) break
         this.isCaughtUp = true
         this.send(local.pending)
-        await this.receive([...message.ops, ...this.early], local)
+        await Promise.all([
+          this.setRole(message.role, local),
+          this.receive([...message.ops, ...this.early], local),
+        ])
         this.early = []
         break
       }
       case 'ops':
         if (this.isCaughtUp) await this.receive(message.ops, local)
         else this.early = [...this.early, ...message.ops]
+        break
+      case 'role':
+        await this.setRole(message.role, local)
         break
       case 'ack':
         // The server stores the operations of a replica in order, so the last one covers the rest.
@@ -251,6 +264,16 @@ export class TripSync {
     } catch (error) {
       // They are shown, and will be missing from the copy until the next catch-up.
       console.error('Operations from the server could not be saved', error)
+    }
+  }
+
+  private async setRole(role: Role, local: LocalTrip): Promise<void> {
+    this.update({ role })
+    try {
+      await local.saveRole(role)
+    } catch (error) {
+      // It is applied, and comes again with the next catch-up.
+      console.error('The role could not be saved', error)
     }
   }
 

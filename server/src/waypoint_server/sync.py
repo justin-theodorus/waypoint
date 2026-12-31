@@ -33,12 +33,14 @@ from waypoint_server.history import (
     read_operation,
     read_version_vector,
 )
-from waypoint_server.members import is_member
+from waypoint_server.members import Role, lock_role
 from waypoint_server.sessions import SESSION_COOKIE, find_user_by_session
 from waypoint_server.users import User
 
 MAX_OPERATIONS_PER_MESSAGE = 100
 MAX_MESSAGE_LENGTH = MAX_OPERATIONS_PER_MESSAGE * MAX_OPERATION_BYTES
+# The same for both, so that nobody can find out which trips exist.
+NO_ACCESS = "This trip does not exist, or you are not a member of it."
 
 logger = logging.getLogger(__name__)
 
@@ -57,6 +59,10 @@ class Connection:
     def __init__(self, websocket: WebSocket) -> None:
         self._websocket = websocket
         self._outbox = asyncio.Queue[str]()
+        # What the replica was last told. Read and sent under the lock, so that the last role that
+        # it hears is the current one.
+        self.role: Role | None = None
+        self.role_lock = asyncio.Lock()
 
     def send(self, message: Mapping[str, object]) -> None:
         self.send_text(json.dumps(message))
@@ -65,6 +71,9 @@ class Connection:
         # Once the connection is closing, the replica gets this when it comes back.
         with suppress(asyncio.QueueShutDown):
             self._outbox.put_nowait(text)
+
+    def send_error(self, error: ClosingError) -> None:
+        self.send({"type": "error", "code": error.code, "message": str(error)})
 
     async def receive(self) -> dict[str, Any]:
         """The next message, which has a type. Raises WebSocketDisconnect when there is none."""
@@ -96,36 +105,62 @@ class Connection:
 
 
 class Rooms:
-    """The connections of each trip on this server."""
+    """The connections of each trip on this server, and the user behind each."""
 
-    def __init__(self) -> None:
-        self._rooms: dict[str, set[Connection]] = {}
+    def __init__(self, postgres: AsyncConnectionPool) -> None:
+        self._postgres = postgres
+        self._rooms: dict[str, dict[Connection, User]] = {}
 
-    def enter(self, trip_id: str, connection: Connection) -> None:
-        self._rooms.setdefault(trip_id, set()).add(connection)
+    def enter(self, trip_id: str, connection: Connection, user: User) -> None:
+        self._rooms.setdefault(trip_id, {})[connection] = user
 
     def leave(self, trip_id: str, connection: Connection) -> None:
-        room = self._rooms[trip_id]
-        room.remove(connection)
+        room = self._rooms.get(trip_id, {})
+        room.pop(connection, None)
         if not room:
-            del self._rooms[trip_id]
+            self._rooms.pop(trip_id, None)
 
     def close(self, trip_id: str) -> None:
         for connection in self._rooms[trip_id]:
             connection.finish()
 
     def relay(self, trip_id: str, sender: Connection, operations: Sequence[Operation]) -> None:
-        others = self._rooms[trip_id] - {sender}
+        others = self._rooms[trip_id].keys() - {sender}
         if not others or not operations:
             return
         text = json.dumps({"type": "ops", "ops": [operation_to_json(each) for each in operations]})
         for connection in others:
             connection.send_text(text)
 
+    async def recheck_access(self, trip_id: str, user_id: str) -> None:
+        """Apply a changed role or a removal to the user's open connections (ADR 0014).
 
-def sync_routes(postgres: AsyncConnectionPool) -> APIRouter:
+        Call it after the change is committed.
+        """
+        room = self._rooms.get(trip_id, {})
+        connections = [(each, user) for each, user in room.items() if user.id == user_id]
+        for connection, user in connections:
+            try:
+                await self._recheck(trip_id, connection, user)
+            except psycopg.Error as error:
+                logger.error("Postgres failed while checking access again: %r", error)
+                # Access is checked when the replica comes back.
+                connection.finish()
+
+    async def _recheck(self, trip_id: str, connection: Connection, user: User) -> None:
+        async with connection.role_lock:
+            async with self._postgres.connection() as database:
+                role = await lock_role(database, trip_id, user)
+            if role is None:
+                connection.send_error(_no_access())
+                connection.finish()
+            elif role != connection.role:
+                connection.role = role
+                connection.send({"type": "role", "role": role})
+
+
+def sync_routes(postgres: AsyncConnectionPool, rooms: Rooms) -> APIRouter:
     router = APIRouter()
-    rooms = Rooms()
 
     @router.websocket("/api/sync")
     async def sync(
@@ -146,7 +181,7 @@ def sync_routes(postgres: AsyncConnectionPool) -> APIRouter:
             except WebSocketDisconnect:
                 pass
             except ClosingError as error:
-                connection.send({"type": "error", "code": error.code, "message": str(error)})
+                connection.send_error(error)
             except psycopg.Error as error:
                 logger.error("Postgres failed during sync: %r", error)
             finally:
@@ -157,26 +192,29 @@ def sync_routes(postgres: AsyncConnectionPool) -> APIRouter:
         if user_id not in (None, user.id):
             # Its operations are by the other user, so all of them would be rejected.
             raise ClosingError("signed_out", "Someone else has signed in.")
-        async with postgres.connection() as database:
-            if not await is_member(database, trip_id, user):
-                raise ClosingError(
-                    "no_access", "This trip does not exist, or you are not a member of it."
-                )
-        # Before reading the operations, so that none falls between the two. One may come twice.
-        rooms.enter(trip_id, connection)
         try:
-            async with postgres.connection() as database:
+            async with connection.role_lock, postgres.connection() as database:
+                async with database.transaction():
+                    # Locked until the connection is in the room, where a later change finds it.
+                    role = await lock_role(database, trip_id, user)
+                    if role is None:
+                        raise _no_access()
+                    # Before reading the operations, so that none falls between the two. One may
+                    # come twice.
+                    rooms.enter(trip_id, connection, user)
                 stored = await read_version_vector(database, trip_id)
                 missing = await find_missing_operations(database, trip_id, version_vector)
-            connection.send(
-                {
-                    "type": "catchup",
-                    "ops": missing,
-                    # Which of its own operations the replica does not have to send again.
-                    "version_vector": stored,
-                    "server_time": now_ms(),
-                }
-            )
+                connection.role = role
+                connection.send(
+                    {
+                        "type": "catchup",
+                        "role": role,
+                        "ops": missing,
+                        # Which of its own operations the replica does not have to send again.
+                        "version_vector": stored,
+                        "server_time": now_ms(),
+                    }
+                )
             while True:
                 values = _read_ops(await connection.receive())
                 await _accept(connection, trip_id, user, values)
@@ -293,3 +331,7 @@ def _readable_ids(values: list[object]) -> list[dict[str, Any]]:
 
 def _malformed(message: str) -> ClosingError:
     return ClosingError("malformed", message)
+
+
+def _no_access() -> ClosingError:
+    return ClosingError("no_access", NO_ACCESS)

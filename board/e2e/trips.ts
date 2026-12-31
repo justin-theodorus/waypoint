@@ -31,6 +31,23 @@ export async function createTrip(page: Page, name = 'Lisbon with friends'): Prom
   return id
 }
 
+/** Give a member another role, as the owner. */
+export async function changeRole(
+  owner: Page,
+  tripId: string,
+  email: string,
+  role: 'editor' | 'viewer',
+) {
+  const members = `/api/trips/${tripId}/members`
+  const listed = (await (await owner.request.get(members)).json()) as {
+    id: string
+    email: string
+  }[]
+  const member = listed.find((each) => each.email === email)
+  const response = await owner.request.patch(`${members}/${member?.id}`, { data: { role } })
+  expect(response.ok()).toBe(true)
+}
+
 export const newEmail = () => `${randomUUID()}@example.com`
 
 export const day = (page: Page, number: number) =>

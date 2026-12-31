@@ -11,13 +11,30 @@ export interface NewTrip {
   day_count: number
 }
 
+export type InvitedRole = 'editor' | 'viewer'
+export type Role = 'owner' | InvitedRole
+
 export interface Trip extends NewTrip {
   id: string
-  role: 'owner' | 'editor' | 'viewer'
+  role: Role
 }
+
+export interface Member extends User {
+  role: Role
+}
+
+export interface Invite {
+  id: string
+  role: InvitedRole
+  /** A moment, such as 2027-05-01T12:00:00Z. */
+  expires_at: string
+}
+
+type Method = 'GET' | 'POST' | 'PATCH' | 'DELETE'
 
 const UNAUTHORIZED = 401
 const INVALID_INPUT = 422
+const NO_CONTENT = 204
 const UNEXPECTED = 'Something went wrong. Try again.'
 
 /** A failed request. The message can be shown to the user. */
@@ -42,9 +59,33 @@ export const getTrips = () => request<Trip[]>('/api/trips')
 
 export const createTrip = (trip: NewTrip) => request<Trip>('/api/trips', trip)
 
-async function request<T>(path: string, body?: object): Promise<T> {
-  const response = await send(path, body)
+export const getMembers = (tripId: string) => request<Member[]>(`/api/trips/${tripId}/members`)
+
+export const changeRole = (tripId: string, memberId: string, role: InvitedRole) =>
+  request<void>(`/api/trips/${tripId}/members/${memberId}`, { role }, 'PATCH')
+
+export const removeMember = (tripId: string, memberId: string) =>
+  request<void>(`/api/trips/${tripId}/members/${memberId}`, undefined, 'DELETE')
+
+export const getInvites = (tripId: string) => request<Invite[]>(`/api/trips/${tripId}/invites`)
+
+/** The token goes in the link, and cannot be read again later. */
+export const createInvite = (tripId: string, role: InvitedRole, lifetimeSeconds: number) =>
+  request<Invite & { token: string }>(`/api/trips/${tripId}/invites`, {
+    role,
+    lifetime_seconds: lifetimeSeconds,
+  })
+
+export const revokeInvite = (tripId: string, inviteId: string) =>
+  request<void>(`/api/trips/${tripId}/invites/${inviteId}`, undefined, 'DELETE')
+
+export const acceptInvite = (token: string) =>
+  request<{ trip_id: string }>('/api/invites/accept', { token })
+
+async function request<T>(path: string, body?: object, method?: Method): Promise<T> {
+  const response = await send(path, body, method)
   if (!response.ok) throw new ApiError(await explain(response), response.status)
+  if (response.status === NO_CONTENT) return undefined as T
   try {
     return (await response.json()) as T
   } catch {
@@ -52,11 +93,15 @@ async function request<T>(path: string, body?: object): Promise<T> {
   }
 }
 
-async function send(path: string, body?: object): Promise<Response> {
+async function send(
+  path: string,
+  body?: object,
+  method: Method = body ? 'POST' : 'GET',
+): Promise<Response> {
   try {
-    if (!body) return await fetch(path)
+    if (!body) return await fetch(path, { method })
     return await fetch(path, {
-      method: 'POST',
+      method,
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body),
     })

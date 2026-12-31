@@ -4,7 +4,7 @@ import contextlib
 import json
 import time
 from collections.abc import Iterator, Mapping
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from typing import Any
 from uuid import uuid4
 
@@ -41,6 +41,8 @@ class Connection:
 
     socket: ClientConnection
     replica: Replica
+    # What the server said when the replica joined.
+    role: str | None = None
 
     def send(self, message: object) -> None:
         self.socket.send(json.dumps(message))
@@ -107,7 +109,7 @@ def join_trip(
         connection = Connection(socket, replica or Replica(uuid4().hex, user.id))
         answer = connection.join(trip_id)
         assert answer["type"] == "catchup", answer
-        yield connection
+        yield replace(connection, role=answer["role"])
 
 
 def ack_of(*operations: Operation) -> dict[str, Any]:

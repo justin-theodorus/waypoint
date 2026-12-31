@@ -2,7 +2,7 @@
 
 Waypoint is a shared trip board that a group edits together, online or offline. Everyone's changes merge when they reconnect, with no conflict dialogs. Underneath is a custom CRDT with a Python reference and a TypeScript port.
 
-It is at an early stage: you can sign in, create a trip and add stops to its days, live with others. The Python and TypeScript cores also merge votes, moves, deletions, travellers, expenses and changes to days and trip details, and can save a trip as a snapshot, but the board does not offer those yet. An open trip keeps working without a connection. The browser saves the trip and your changes, and sends them when the connection is back, also after it was closed in between. Opening the app itself still needs a connection.
+It is at an early stage: you can sign in, create a trip, invite others with a link as editors or viewers, and add, edit, move and delete stops together, live. The Python and TypeScript cores also merge votes, travellers, expenses and changes to days and trip details, and can save a trip as a snapshot, but the board does not offer those yet. An open trip keeps working without a connection. The browser saves the trip and your changes, and sends them when the connection is back, also after it was closed in between. Opening the app itself still needs a connection.
 
 [CONTEXT.md](CONTEXT.md) defines the words used here, and [docs/adr](docs/adr) records the technical decisions and their reasons.
 
@@ -70,13 +70,11 @@ In another terminal, start the board with `pnpm --filter @waypoint/board dev` an
 
 To sign in, enter an email such as `ada@example.com`. The code appears in the server's log. To skip the code, create test users with `uv run waypoint-server create-user ada@example.com`, which prints the value of their `waypoint_session` cookie.
 
-To edit a trip with someone else, open it and take its ID from the end of the address. Then add them, and open the same address in another browser where they are signed in:
+To edit a trip with someone else, open it, choose Share and create an invite link. Then open the link in another browser and sign in there as someone else. To add a test user without a link, take the trip's ID from the end of its address:
 
 ```sh
-uv run waypoint-server add-member <trip ID> grace@example.com
+uv run waypoint-server add-member <trip ID> grace@example.com --role viewer
 ```
-
-With `--role viewer` they can follow the trip but not change it.
 
 `docker compose down --volumes` removes Postgres and Redis with their data. If port 5432 or 6379 is taken, set `WAYPOINT_POSTGRES_PORT` or `WAYPOINT_REDIS_PORT`.
 

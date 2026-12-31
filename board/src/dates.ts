@@ -7,6 +7,10 @@ const DAY_FORMAT = new Intl.DateTimeFormat(undefined, {
   day: 'numeric',
   timeZone: 'UTC',
 })
+const MOMENT_FORMAT = new Intl.DateTimeFormat(undefined, {
+  dateStyle: 'medium',
+  timeStyle: 'short',
+})
 
 /** The dates of a trip, from its first day to its last. */
 export function formatDates(startDate: string, dayCount: number): string {
@@ -16,4 +20,9 @@ export function formatDates(startDate: string, dayCount: number): string {
 
 export function formatDay(date: string): string {
   return DAY_FORMAT.format(Date.parse(date))
+}
+
+/** A date and time, in the time zone of whoever reads it. */
+export function formatMoment(moment: string): string {
+  return MOMENT_FORMAT.format(Date.parse(moment))
 }

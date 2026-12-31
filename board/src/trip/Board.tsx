@@ -2,6 +2,7 @@ import type { OperationId, Stop, Trip } from '@waypoint/core'
 import { idKey } from '@waypoint/core'
 import { useCallback, useId, useRef, useState } from 'react'
 import { MAX_STOPS } from '@/limits'
+import { AddStop } from '@/trip/AddStop'
 import { DayColumn } from '@/trip/DayColumn'
 import { DeletedStop } from '@/trip/DeletedStop'
 import { allStops, findStop, isSameId, isSameSpot, type Landing, otherStops } from '@/trip/places'
@@ -97,14 +98,19 @@ export function Board({ trip, sync }: Props) {
             key={idKey(day.id)}
             day={day}
             number={dayIndex + 1}
-            canAddStop={canAddStop}
             landingBefore={
               isLanding && spot.dayIndex === dayIndex
                 ? (otherStops(day, move.stop.id)[spot.index] ?? null)
                 : undefined
             }
             isLandingFollowed={move?.by === 'keyboard'}
-            onAddStop={(name) => void changes.add(day.id, name)}
+            footer={
+              <AddStop
+                dayNumber={dayIndex + 1}
+                canAddStop={canAddStop}
+                onAddStop={(name) => void changes.add(day.id, name)}
+              />
+            }
           >
             {(stop) => {
               const isMoving = move !== null && isSameId(move.stop.id, stop.id)
