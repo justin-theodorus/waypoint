@@ -1,5 +1,6 @@
 # Postgres and Redis for local development and for tests (see scripts/with-services.sh), and with
-# --profile servers also several sync servers behind one address.
+# --profile servers also several sync servers behind one address. --profile monitoring adds
+# Prometheus and Grafana, which watch those servers.
 name: waypoint
 
 services:
@@ -50,6 +51,8 @@ services:
       <<: *server-environment
       # Docker gives the proxy any private address, and only this network reaches the servers.
       FORWARDED_ALLOW_IPS: 10.0.0.0/8,172.16.0.0/12,192.168.0.0/16
+      # Neither published nor passed on by the proxy.
+      WAYPOINT_METRICS_ADDRESS: 0.0.0.0:9464
     healthcheck:
       test:
         - CMD
@@ -74,3 +77,41 @@ services:
       - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
     depends_on:
       server: { condition: service_healthy }
+
+  prometheus:
+    profiles: [monitoring]
+    image: prom/prometheus:v3.17.0
+    restart: unless-stopped
+    volumes:
+      - ./deploy/prometheus:/etc/prometheus:ro
+    healthcheck:
+      test: ['CMD', 'wget', '-q', '-O', '/dev/null', 'http://127.0.0.1:9090/-/ready']
+      interval: 5s
+      start_period: 30s
+      start_interval: 1s
+
+  grafana:
+    profiles: [monitoring]
+    image: grafana/grafana:13.4.1
+    restart: unless-stopped
+    environment:
+      # Nobody signs in, and everyone on this machine may look but not change anything.
+      GF_AUTH_ANONYMOUS_ENABLED: 'true'
+      GF_AUTH_DISABLE_LOGIN_FORM: 'true'
+      GF_AUTH_BASIC_ENABLED: 'false'
+      GF_SECURITY_DISABLE_INITIAL_ADMIN_CREATION: 'true'
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /etc/grafana/dashboards/waypoint.json
+      GF_ANALYTICS_REPORTING_ENABLED: 'false'
+      GF_ANALYTICS_CHECK_FOR_UPDATES: 'false'
+      GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES: 'false'
+      GF_PLUGINS_PREINSTALL_DISABLED: 'true'
+    ports:
+      - '127.0.0.1:${WAYPOINT_GRAFANA_PORT:-3000}:3000'
+    volumes:
+      - ./deploy/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./deploy/grafana/dashboards:/etc/grafana/dashboards:ro
+    healthcheck:
+      test: ['CMD', 'wget', '-q', '-O', '/dev/null', 'http://127.0.0.1:3000/api/health']
+      interval: 5s
+      start_period: 60s
+      start_interval: 1s
