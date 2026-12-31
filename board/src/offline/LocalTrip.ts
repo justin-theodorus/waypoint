@@ -20,8 +20,8 @@ interface Loaded {
  * One user's copy of one trip, kept in this browser with the operations that are still pending.
  *
  * Other tabs may use the same copy, so each change starts by reading what they saved. The replica
- * also belongs to the user's other trips. It is replaced by a new one when its storage is lost,
- * when someone else signs in and when one of its operations is rejected (ADR 0004).
+ * also belongs to the user's other trips. It is retired when its storage is lost, when someone else
+ * signs in and when one of its operations is rejected (ADR 0013).
  *
  * If a change or a new start fails, this no longer matches what is saved. Open the trip again.
  */
@@ -124,7 +124,7 @@ export class LocalTrip {
 
   /** What is here and in other tabs, so that the next sequence number is not used yet. */
   private async readOtherTabs(transaction: Transaction): Promise<Loaded> {
-    if (!(await this.isCurrent(transaction))) throw new Error('the replica was replaced')
+    if (!(await this.isCurrent(transaction))) throw new Error('the replica was retired')
     const { replicaId, replica } = this.loaded
     const lastSeq = () => replica.versionVector()[replicaId] ?? 0
     const unseen = this.keysOf(replicaId, lastSeq() + 1, Number.MAX_SAFE_INTEGER)
@@ -178,7 +178,7 @@ async function load(transaction: Transaction, tripId: string, userId: string): P
   return { replicaId, replica, pending: await readPending(transaction, tripId, userId) }
 }
 
-/** The pending operations by time. A replaced replica may have some, and later ones need those. */
+/** The pending operations by time. A retired replica may have some, and later ones need those. */
 async function readPending(
   transaction: Transaction,
   tripId: string,
