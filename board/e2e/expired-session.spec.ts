@@ -2,7 +2,15 @@ import type { Page } from '@playwright/test'
 import type { RunningServer } from './server.ts'
 import { SyncLink } from './sync-link.ts'
 import { expect, test } from './test.ts'
-import { addStop, connection, createTrip, newEmail, signIn, stopsOn } from './trips.ts'
+import {
+  addStop,
+  connection,
+  createTrip,
+  newEmail,
+  savedTripCount,
+  signIn,
+  stopsOn,
+} from './trips.ts'
 
 const expiry = (page: Page) =>
   page.getByRole('alert').filter({ hasText: 'Your sign-in has expired' })
@@ -51,6 +59,80 @@ test('an expired session stops syncing, but not reading and editing', async ({ p
   // The trip, and three stops with their names.
   expect((await server.storedOperations(tripId)).length).toBeGreaterThanOrEqual(6)
   expect(link.acknowledged()).toHaveLength(4)
+})
+
+test('tabs stay in step after the session has expired', async ({ page, server }) => {
+  const email = newEmail()
+  const context = page.context()
+  await signIn(context, server, await server.createUser(email))
+  const link = await SyncLink.of(context)
+  const address = `/trips/${await createTrip(page)}`
+  const other = await context.newPage()
+  for (const tab of [page, other]) {
+    await tab.goto(address)
+    await expect(connection(tab)).toHaveText('Online')
+  }
+  await context.clearCookies()
+  await link.cut()
+  link.restore()
+  await expect(connection(page)).toHaveText('Offline')
+
+  await addStop(page, 1, 'Alfama')
+  await expect(stopsOn(other, 1)).toHaveText(['Alfama'])
+  await addStop(other, 1, 'Belém')
+  await expect(stopsOn(page, 1)).toHaveText(['Alfama', 'Belém'])
+
+  await signIn(context, server, await server.createUser(email))
+  await page.reload()
+  for (const tab of [page, other]) await expect(connection(tab)).toHaveText('Online')
+})
+
+test('signing in again also saves trips that were not copied yet', async ({ page, server }) => {
+  const email = newEmail()
+  const context = page.context()
+  await signIn(context, server, await server.createUser(email))
+  const link = await SyncLink.of(context)
+  await link.cut()
+  await createTrip(page, 'Porto')
+  await page.goto('/')
+  await expect(page.getByRole('link', { name: 'Porto' })).toBeVisible()
+  await context.clearCookies()
+  link.restore()
+  await page.reload()
+  await expiry(page).getByRole('button', { name: 'Sign in' }).click()
+  expect(await savedTripCount(page)).toBe(0)
+
+  await page.getByRole('button', { name: 'Send code' }).click()
+  await typeCode(page, server, email)
+
+  await expect.poll(() => savedTripCount(page)).toBe(1)
+})
+
+test('a sign-in in one tab counts for the others, also as someone else', async ({
+  page,
+  server,
+}) => {
+  const [email, graceEmail] = [newEmail(), newEmail()]
+  const context = page.context()
+  await signIn(context, server, await server.createUser(email))
+  const tripId = await createTrip(page, 'Lisbon')
+  await page.goto(`/trips/${tripId}`)
+  await expect(connection(page)).toHaveText('Online')
+  const other = await context.newPage()
+  await other.goto('/')
+  await expect(other.getByRole('link', { name: 'Lisbon' })).toBeVisible()
+  await context.clearCookies()
+  await page.goto('/')
+  await expiry(page).getByRole('button', { name: 'Sign in' }).click()
+
+  await page.getByLabel('Email').fill(graceEmail)
+  await page.getByRole('button', { name: 'Send code' }).click()
+  await typeCode(page, server, graceEmail)
+
+  for (const tab of [page, other]) {
+    await expect(tab.getByText(`Signed in as ${graceEmail}`)).toBeVisible()
+    await expect(tab.getByText('You have no trips yet')).toBeVisible()
+  }
 })
 
 test('a code can still be typed after the phone has closed the app', async ({ page, server }) => {

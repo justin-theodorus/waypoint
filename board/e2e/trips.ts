@@ -143,3 +143,18 @@ const HOLD_STORAGE = `new Promise((resolve) => {
 /** Make every change in this browser wait before it is saved. */
 export const holdStorage = (page: Page) => page.evaluate(HOLD_STORAGE)
 export const releaseStorage = (page: Page) => page.evaluate('window.isHeld = false')
+
+const COUNT_SAVED_TRIPS = `new Promise((resolve, reject) => {
+  const opening = indexedDB.open('waypoint')
+  opening.onerror = () => reject(opening.error)
+  opening.onsuccess = () => {
+    const keys = opening.result.transaction('operations').objectStore('operations').getAllKeys()
+    keys.onsuccess = () => {
+      opening.result.close()
+      resolve(new Set(keys.result.map(([, tripId]) => tripId)).size)
+    }
+  }
+})`
+
+/** How many trips this browser has a copy of. */
+export const savedTripCount = (page: Page) => page.evaluate<number>(COUNT_SAVED_TRIPS)

@@ -8,7 +8,7 @@ import { SignIn } from '@/sign-in/SignIn'
 import { SignInAgain } from '@/sign-in/SignInAgain'
 import { useSession } from '@/sign-in/useSession'
 import { TripPage } from '@/trip/TripPage'
-import { useSaveTrips } from '@/trip/useSaveTrips'
+import { useCopyTrips } from '@/trip/useCopyTrips'
 import { useSendPending } from '@/trip/useSendPending'
 import { Trips } from '@/trips/Trips'
 import { useTrips } from '@/trips/useTrips'
@@ -50,7 +50,7 @@ function KnownUser({ user, signIns, onSignedOut }: Props) {
   const openTripId = useMatch(TRIP_PATH)?.params.tripId
   const list = useTrips({ userId: user.id, openTripId, signIns, onSignedOut })
   const hasUnsent = useSendPending(user.id, openTripId, signIns)
-  useSaveTrips(user.id, list, openTripId)
+  useCopyTrips(user.id, list, openTripId, signIns)
   useEffect(() => void requestPersistence(), [])
 
   return (
@@ -58,7 +58,14 @@ function KnownUser({ user, signIns, onSignedOut }: Props) {
       <Route path="/" element={<Trips user={user} list={list} hasUnsent={hasUnsent} />} />
       <Route
         path={TRIP_PATH}
-        element={<TripPage user={user} signIns={signIns} onSignedOut={onSignedOut} />}
+        element={
+          <TripPage
+            user={user}
+            signIns={signIns}
+            hasUnsentElsewhere={hasUnsent}
+            onSignedOut={onSignedOut}
+          />
+        }
       />
       <Route path="/join" element={<JoinTrip key={signIns} onSignedOut={onSignedOut} />} />
       <Route path="*" element={<Navigate to="/" replace />} />

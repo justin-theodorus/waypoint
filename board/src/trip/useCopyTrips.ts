@@ -1,13 +1,14 @@
 import { useEffect, useRef } from 'react'
 import { startAsUser } from '@/offline/LocalTrip'
 import { TripSync } from '@/trip/TripSync'
-import type { TripList } from '@/trips/useTrips'
+import type { UserTrips } from '@/trips/useTrips'
 
 /** Keep a copy of the user's trips in this browser, also of those that were never opened here. */
-export function useSaveTrips(
+export function useCopyTrips(
   userId: string,
-  { trips, refreshes }: TripList,
+  { trips, refreshes }: UserTrips,
   openTripId: string | undefined,
+  signIns: number,
 ): void {
   // Not every new list is a reason to start again, only one with other trips.
   const tripIds = trips?.map(({ id }) => id).join(' ')
@@ -25,7 +26,7 @@ export function useSaveTrips(
       console.error('The trips could not be saved in this browser', error),
     )
     return () => stopping.abort()
-  }, [userId, tripIds, refreshes])
+  }, [userId, tripIds, refreshes, signIns])
 }
 
 /** One after the other, so that a long list does not slow down the trip that is open. */

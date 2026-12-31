@@ -13,10 +13,10 @@ export function StorageWarning() {
   if (isSafari() && !isInstalled()) {
     return (
       <Warning title="This browser may delete the changes you have not sent yet.">
-        It does so when you do not open Waypoint for some days. Go online in this tab to send them.
-        After that, install Waypoint to work offline safely. On an iPhone or iPad, choose Add to
-        Home Screen in the Share menu. On a Mac, choose Add to Dock in the File menu. The changes in
-        this tab do not move to the installed app by themselves.
+        It does so when you do not open Waypoint for some days. Go online here to send them. After
+        that, install Waypoint to work offline safely. On an iPhone or iPad, choose Add to Home
+        Screen in the Share menu. On a Mac, choose Add to Dock in the File menu. The changes in this
+        browser do not move to the installed app by themselves.
       </Warning>
     )
   }

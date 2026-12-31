@@ -6,11 +6,11 @@ import { LoadError } from '@/LoadError'
 import { StorageWarning } from '@/offline/StorageWarning'
 import { NewTripForm } from '@/trips/NewTripForm'
 import { TripList } from '@/trips/TripList'
-import type { TripList as List } from '@/trips/useTrips'
+import type { UserTrips } from '@/trips/useTrips'
 
 interface Props {
   user: User
-  list: List
+  list: UserTrips
   /** Whether changes to some trip cannot be sent now. */
   hasUnsent: boolean
 }

@@ -452,7 +452,9 @@ export class TripSync {
   ): Promise<void> {
     switch (code) {
       case 'signed_out':
-        this.stop('signed-out')
+        // The tabs still tell each other what changes in the copy.
+        this.closeSocket()
+        this.update({ status: 'signed-out', connection: 'offline' })
         break
       case 'no_access':
         this.stop('no-access')

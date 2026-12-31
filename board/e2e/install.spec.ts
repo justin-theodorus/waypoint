@@ -2,22 +2,18 @@ import { type BrowserContext, chromium } from '@playwright/test'
 import { HostedBoard } from './hosted-board.ts'
 import { SyncLink } from './sync-link.ts'
 import { expect, test } from './test.ts'
-import { addStop, connection, createTrip, day, newEmail, signIn, stopsOn } from './trips.ts'
+import {
+  addStop,
+  connection,
+  createTrip,
+  day,
+  newEmail,
+  savedTripCount,
+  signIn,
+  stopsOn,
+} from './trips.ts'
 
-const isReadyForOffline = `navigator.serviceWorker.ready.then(() => true)`
-
-// Text, because these tests are not compiled for a browser.
-const COUNT_SAVED_TRIPS = `new Promise((resolve, reject) => {
-  const opening = indexedDB.open('waypoint')
-  opening.onerror = () => reject(opening.error)
-  opening.onsuccess = () => {
-    const keys = opening.result.transaction('operations').objectStore('operations').getAllKeys()
-    keys.onsuccess = () => {
-      opening.result.close()
-      resolve(new Set(keys.result.map(([, tripId]) => tripId)).size)
-    }
-  }
-})`
+const WAIT_FOR_SERVICE_WORKER = `navigator.serviceWorker.ready.then(() => true)`
 
 test('Chrome and Safari find what they need to install the app', async ({ server }, testInfo) => {
   // Chrome installs nothing from the kind of private window that other tests use.
@@ -62,8 +58,8 @@ test('the app opens without a network after the browser was closed', async ({
     // Not the list, because people also come with a link to one trip.
     await page.goto(`/trips/${lisbonId}`)
     await expect(connection(page)).toHaveText('Online')
-    await page.evaluate(isReadyForOffline)
-    await expect.poll(() => page.evaluate(COUNT_SAVED_TRIPS)).toBe(2)
+    await page.evaluate(WAIT_FOR_SERVICE_WORKER)
+    await expect.poll(() => savedTripCount(page)).toBe(2)
     await context.close()
     await board.stop()
 
@@ -108,7 +104,7 @@ test('a new version is picked up without losing pending changes', async ({
     const otherTab = await context.newPage()
     await otherTab.goto('/')
     await expect(otherTab.getByRole('link', { name: 'Lisbon' })).toBeVisible()
-    await otherTab.evaluate(isReadyForOffline)
+    await otherTab.evaluate(WAIT_FOR_SERVICE_WORKER)
     await link.cut()
     await addStop(page, 1, 'Alfama')
     await expect(stopsOn(page, 1)).toHaveText(['Alfama'])

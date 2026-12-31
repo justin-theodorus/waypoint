@@ -16,6 +16,8 @@ import { useTripSync } from '@/trip/useTripSync'
 interface Props {
   user: User
   signIns: number
+  /** Whether changes to some other trip cannot be sent now. */
+  hasUnsentElsewhere: boolean
   onSignedOut: () => void
 }
 
@@ -24,7 +26,13 @@ export function TripPage(props: Props) {
   return <OpenTrip key={tripId} tripId={tripId} {...props} />
 }
 
-function OpenTrip({ tripId, user, signIns, onSignedOut }: Props & { tripId: string }) {
+function OpenTrip({
+  tripId,
+  user,
+  signIns,
+  hasUnsentElsewhere,
+  onSignedOut,
+}: Props & { tripId: string }) {
   const { sync, state } = useTripSync(tripId, user.id, signIns)
   const { status, connection, trip, role } = state
   const isUsable = status === 'open' || status === 'signed-out'
@@ -46,7 +54,7 @@ function OpenTrip({ tripId, user, signIns, onSignedOut }: Props & { tripId: stri
         {isUsable && <ConnectionIndicator status={connection} />}
       </div>
       <Notice state={state} />
-      {hasUnsent(state) && <StorageWarning />}
+      {(hasUnsent(state) || hasUnsentElsewhere) && <StorageWarning />}
       {trip && isUsable && (
         <>
           <div className="flex items-start justify-between gap-4">

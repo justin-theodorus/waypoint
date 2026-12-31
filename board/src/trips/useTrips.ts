@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { ApiError, createTrip, getTrips, type NewTrip, type Trip } from '@/api'
+import { ApiError, createTrip, getMe, getTrips, type NewTrip, type Trip } from '@/api'
 import { readTrips, saveTrips } from '@/offline/savedUser'
 
 interface Options {
@@ -10,7 +10,7 @@ interface Options {
   readonly onSignedOut: () => void
 }
 
-export type TripList = ReturnType<typeof useTrips>
+export type UserTrips = ReturnType<typeof useTrips>
 
 /**
  * The user's trips, at first as this browser saved them and then as the server lists them.
@@ -36,8 +36,13 @@ export function useTrips({ userId, openTripId, signIns, onSignedOut }: Options) 
       if (isOver) return
       if (saved) setTrips((now) => now ?? saved)
       try {
-        const listed = await getTrips()
+        const [listed, me] = await Promise.all([getTrips(), getMe()])
         if (isOver) return
+        if (me.id !== userId) {
+          // Someone else has signed in, and these are their trips.
+          onSignedOut()
+          return
+        }
         setTrips(listed)
         setProblem(null)
         keep(userId, listed)

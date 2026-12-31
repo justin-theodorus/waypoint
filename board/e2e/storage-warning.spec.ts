@@ -38,9 +38,14 @@ test('a browser that refuses to keep the changes is no secret', async ({ page, s
   await page.addInitScript(BE_CHROME)
   await page.addInitScript(answerWith(false))
   const link = await changeOffline(page, server)
+  await createTrip(page, 'Porto')
 
   await expect(warning(page)).toContainText('install Waypoint from the browser menu')
   await page.getByRole('link', { name: 'Your trips' }).click()
+  await expect(warning(page)).toBeVisible()
+  // Another trip, without changes of its own.
+  await page.getByRole('link', { name: 'Porto' }).click()
+  await expect(connection(page)).toHaveText('Offline')
   await expect(warning(page)).toBeVisible()
 
   link.restore()

@@ -15,6 +15,8 @@ export type Session =
       signIns: number
     }
 
+const SIGN_INS = 'waypoint.sign-ins'
+
 type Answer = { user: User } | { isSignedOut: true } | { isSignedOut: false; message: string }
 
 /** Who uses this browser. Their trips open at once, while the server is asked. */
@@ -26,17 +28,34 @@ export function useSession() {
     void start(setSession)
   }, [session.status])
 
-  const onSignedIn = useCallback((user: User) => {
+  const resume = useCallback((user: User) => {
     remember(user)
     setSession((now) => signedInAgain(now, user))
   }, [])
 
-  /** The server said that the session is over. Another tab may have signed in since. */
+  /** The session is over, or another tab has signed in. */
   const onSignedOut = useCallback(async () => {
     const answer = await ask()
-    if ('user' in answer) onSignedIn(answer.user)
+    if ('user' in answer) resume(answer.user)
     else setSession(expired)
-  }, [onSignedIn])
+  }, [resume])
+
+  // Every tab has the same session, which may now be someone else's.
+  useEffect(() => {
+    const channel = new BroadcastChannel(SIGN_INS)
+    channel.addEventListener('message', () => void onSignedOut())
+    return () => channel.close()
+  }, [onSignedOut])
+
+  const onSignedIn = useCallback(
+    (user: User) => {
+      resume(user)
+      const channel = new BroadcastChannel(SIGN_INS)
+      channel.postMessage(null)
+      channel.close()
+    },
+    [resume],
+  )
 
   return {
     session,
