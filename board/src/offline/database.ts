@@ -1,8 +1,9 @@
-import { type DBSchema, type IDBPDatabase, type IDBPTransaction, openDB } from 'idb'
+import { type DBSchema, deleteDB, type IDBPDatabase, type IDBPTransaction, openDB } from 'idb'
 import type { Role, Trip, User } from '@/api'
 import type { DescribedChange } from '@/not-accepted/describeChanges'
 
 const NAME = 'waypoint'
+const BENCHMARK_NAME = 'waypoint-benchmark'
 const VERSION = 5
 const STORES = [
   'replica',
@@ -68,6 +69,16 @@ interface Schema extends DBSchema {
 export type Transaction = IDBPTransaction<Schema, (typeof STORES)[number][], 'readwrite'>
 
 let opening: Promise<IDBPDatabase<Schema>> | undefined
+let isBenchmark = false
+
+/** Use an empty database of its own on this page from now on, and leave the user's alone. */
+export async function emptyBenchmarkDatabase(): Promise<void> {
+  const before = opening
+  isBenchmark = true
+  opening = undefined
+  ;(await before)?.close()
+  await deleteDB(BENCHMARK_NAME)
+}
 
 /**
  * Do something with the database, whole or not at all.
@@ -98,7 +109,7 @@ export async function transact<Result>(
 }
 
 async function openDatabase(): Promise<IDBPDatabase<Schema>> {
-  opening ??= openDB<Schema>(NAME, VERSION, {
+  opening ??= openDB<Schema>(isBenchmark ? BENCHMARK_NAME : NAME, VERSION, {
     upgrade(database) {
       for (const store of STORES) {
         if (!database.objectStoreNames.contains(store)) database.createObjectStore(store)

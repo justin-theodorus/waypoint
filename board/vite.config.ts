@@ -32,13 +32,16 @@ export default defineConfig({
       },
       workbox: {
         globPatterns: ['**/*.{js,css,html,woff2,svg,png}'],
-        navigateFallbackDenylist: [/^\/api\//],
+        // Only for measuring, so nobody needs it offline.
+        globIgnores: ['benchmark.html', 'assets/benchmark-*'],
+        navigateFallbackDenylist: [/^\/api\//, /^\/benchmark\.html$/],
         // Also the page that installed it, so that a later version always waits to be asked for.
         clientsClaim: true,
       },
     }),
   ],
   resolve: { alias: { '@': fileURLToPath(new URL('src', import.meta.url)) } },
+  input: ['index.html', 'benchmark.html'],
   // The preview server uses this too.
   server: { proxy: { '/api': { target: server, ws: true } } },
 })
