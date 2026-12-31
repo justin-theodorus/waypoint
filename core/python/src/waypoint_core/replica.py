@@ -1,3 +1,4 @@
+from collections import defaultdict
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from datetime import date, timedelta
@@ -6,14 +7,22 @@ from waypoint_core.fugue import FugueList
 from waypoint_core.ids import is_hex_id
 from waypoint_core.operations import (
     AddDay,
+    AddStop,
     Change,
     DeleteDay,
+    DeleteStop,
+    Location,
     MoveDay,
+    MoveStop,
     Operation,
     OperationId,
     Place,
     RestoreDay,
+    RestoreStop,
+    SetStopField,
+    SetStopLocation,
     SetTripField,
+    StopField,
     Timestamp,
     TripField,
 )
@@ -21,24 +30,49 @@ from waypoint_core.registers import Registers
 
 
 @dataclass(frozen=True, slots=True)
+class Stop:
+    """A stop that is on the trip. A detail is None until someone sets it, and once cleared."""
+
+    id: OperationId
+    name: str | None
+    time: str | None
+    notes: str | None
+    link: str | None
+    location: Location | None
+
+
+@dataclass(frozen=True, slots=True)
 class Day:
-    """A day that is on the trip.
+    """A day that is on the trip, with its stops in order.
 
     Its date is None until the trip has a start date, and past the last one a calendar can write.
     """
 
     id: OperationId
     date: str | None
+    stops: tuple[Stop, ...]
 
 
 @dataclass(frozen=True, slots=True)
 class Trip:
-    """What a trip says now, with its days in order. A field is None until someone sets it."""
+    """What a trip says now, with its days in order. A field is None until someone sets it.
+
+    Ideas end with the stops of deleted days, in the order of those days.
+    """
 
     name: str | None
     start_date: str | None
     destination: str | None
     days: tuple[Day, ...]
+    ideas: tuple[Stop, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class _StopPosition:
+    """The day that a stop was put in, or None for Ideas, and its place in the order."""
+
+    day: OperationId | None
+    place_id: OperationId
 
 
 class Replica:
@@ -65,6 +99,14 @@ class Replica:
         # Which place each day is in. The other places in the list are empty.
         self._day_positions = Registers[OperationId, OperationId]()
         self._day_deletions = Registers[OperationId, bool]()
+        # The stop places of each day, and of Ideas under None.
+        self._stop_places = defaultdict[OperationId | None, FugueList](FugueList)
+        # Which of those lists each stop place is in.
+        self._list_of_place: dict[OperationId, FugueList] = {}
+        self._stop_positions = Registers[OperationId, _StopPosition]()
+        self._stop_deletions = Registers[OperationId, bool]()
+        self._stop_fields = Registers[tuple[OperationId, StopField], str | None]()
+        self._stop_locations = Registers[OperationId, Location | None]()
 
     def set_trip_field(self, field: TripField, value: str, *, now_ms: int) -> Operation:
         """Change a field here and return the operation to send to the other replicas.
@@ -95,6 +137,52 @@ class Replica:
             raise ValueError("the day is not deleted")
         return self._change(RestoreDay(day), now_ms)
 
+    def add_stop(
+        self, *, day: OperationId | None, after: OperationId | None, now_ms: int
+    ) -> Operation:
+        """Add a stop to a day, or to Ideas if day is None.
+
+        It goes directly after another stop shown there, or first if after is None. The ID of the
+        returned operation is the ID of the stop.
+        """
+        return self._change(AddStop(day, self._stop_place_after(day, after)), now_ms)
+
+    def move_stop(
+        self,
+        stop: OperationId,
+        *,
+        day: OperationId | None,
+        after: OperationId | None,
+        now_ms: int,
+    ) -> Operation:
+        """Move a stop to where add_stop would add one."""
+        self._require_stop(stop)
+        return self._change(MoveStop(stop, day, self._stop_place_after(day, after)), now_ms)
+
+    def set_stop_field(
+        self, stop: OperationId, field: StopField, value: str | None, *, now_ms: int
+    ) -> Operation:
+        """Change a field of a stop, or clear it with None."""
+        self._require_stop(stop)
+        return self._change(SetStopField(stop, field, value), now_ms)
+
+    def set_stop_location(
+        self, stop: OperationId, location: Location | None, *, now_ms: int
+    ) -> Operation:
+        """Change the location of a stop, or clear it with None."""
+        self._require_stop(stop)
+        return self._change(SetStopLocation(stop, location), now_ms)
+
+    def delete_stop(self, stop: OperationId, *, now_ms: int) -> Operation:
+        self._require_stop(stop)
+        return self._change(DeleteStop(stop), now_ms)
+
+    def restore_stop(self, stop: OperationId, *, now_ms: int) -> Operation:
+        """Bring back a deleted stop, with the changes and moves made to it meanwhile."""
+        if not self._stop_deletions.get(stop):
+            raise ValueError("the stop is not deleted")
+        return self._change(RestoreStop(stop), now_ms)
+
     def receive(self, operations: Iterable[Operation]) -> None:
         """Take in operations from elsewhere, in any order and any number of times.
 
@@ -116,14 +204,16 @@ class Replica:
 
     def trip(self) -> Trip:
         start_date = self._fields.get("start_date")
+        stops = self._shown_stops()
         return Trip(
             name=self._fields.get("name"),
             start_date=start_date,
             destination=self._fields.get("destination"),
             days=tuple(
-                Day(day, _date_after(start_date, index))
+                Day(day, _date_after(start_date, index), stops[day])
                 for index, day in enumerate(self._shown_days())
             ),
+            ideas=stops[None],
         )
 
     def version_vector(self) -> dict[str, int]:
@@ -174,6 +264,19 @@ class Replica:
                 self._day_deletions.write(day, True, operation)
             case RestoreDay(day):
                 self._day_deletions.write(day, False, operation)
+            case AddStop(target_day, place):
+                self._put_stop(operation.id, target_day, place, operation)
+            case MoveStop(stop, target_day, place):
+                if self._stop_positions.get(stop) is not None:
+                    self._put_stop(stop, target_day, place, operation)
+            case SetStopField(stop, stop_field, text):
+                self._stop_fields.write((stop, stop_field), text, operation)
+            case SetStopLocation(stop, location):
+                self._stop_locations.write(stop, location, operation)
+            case DeleteStop(stop):
+                self._stop_deletions.write(stop, True, operation)
+            case RestoreStop(stop):
+                self._stop_deletions.write(stop, False, operation)
 
     def _put_day(self, day: OperationId, place: Place, operation: Operation) -> None:
         # Raising here would block the replica that made it, so it has no effect instead.
@@ -182,13 +285,60 @@ class Replica:
         self._day_places.add(operation.id, place)
         self._day_positions.write(day, operation.id, operation)
 
-    def _shown_days(self) -> list[OperationId]:
-        day_in = {
-            place_id: day
-            for day, place_id in self._day_positions.values().items()
-            if not self._day_deletions.get(day)
-        }
+    def _put_stop(
+        self, stop: OperationId, day: OperationId | None, place: Place, operation: Operation
+    ) -> None:
+        if day is not None and self._day_positions.get(day) is None:
+            return
+        own_places = self._stop_places[day]
+        places = own_places if place.parent is None else self._list_of_place.get(place.parent)
+        # Only a stop in Ideas can be in another list, because it may follow one of a deleted day.
+        if places is None or (day is not None and places is not own_places):
+            return
+        places.add(operation.id, place)
+        self._list_of_place[operation.id] = places
+        self._stop_positions.write(stop, _StopPosition(day, operation.id), operation)
+
+    def _all_days(self) -> list[OperationId]:
+        """Every day in order, also the deleted ones."""
+        day_in = {place_id: day for day, place_id in self._day_positions.values().items()}
         return [day_in[place_id] for place_id in self._day_places if place_id in day_in]
+
+    def _shown_days(self) -> list[OperationId]:
+        return [day for day in self._all_days() if not self._day_deletions.get(day)]
+
+    def _shown_stops(self) -> dict[OperationId | None, tuple[Stop, ...]]:
+        """The stops of each day on the trip, and of Ideas under None, in order."""
+        stop_in = {
+            position.place_id: (stop, self._shown_in(position))
+            for stop, position in self._stop_positions.values().items()
+            if not self._stop_deletions.get(stop)
+        }
+        shown: dict[OperationId | None, list[Stop]] = {
+            day: [] for day in (None, *self._shown_days())
+        }
+        for list_day in (None, *self._all_days()):
+            for place_id in self._stop_places[list_day]:
+                if place_id in stop_in:
+                    stop, day = stop_in[place_id]
+                    shown[day].append(self._read_stop(stop))
+        return {day: tuple(stops) for day, stops in shown.items()}
+
+    def _shown_in(self, position: _StopPosition) -> OperationId | None:
+        """The day that shows a stop with this position, or None for Ideas."""
+        if position.day is None or self._day_deletions.get(position.day):
+            return None
+        return position.day
+
+    def _read_stop(self, stop: OperationId) -> Stop:
+        return Stop(
+            id=stop,
+            name=self._stop_fields.get((stop, "name")),
+            time=self._stop_fields.get((stop, "time")),
+            notes=self._stop_fields.get((stop, "notes")),
+            link=self._stop_fields.get((stop, "link")),
+            location=self._stop_locations.get(stop),
+        )
 
     def _require_day(self, day: OperationId) -> None:
         if self._day_positions.get(day) is None or self._day_deletions.get(day):
@@ -199,6 +349,22 @@ class Replica:
             return self._day_places.place_after(None)
         self._require_day(day)
         return self._day_places.place_after(self._day_positions.get(day))
+
+    def _require_stop(self, stop: OperationId) -> _StopPosition:
+        position = self._stop_positions.get(stop)
+        if position is None or self._stop_deletions.get(stop):
+            raise ValueError("the stop is not on the trip")
+        return position
+
+    def _stop_place_after(self, day: OperationId | None, stop: OperationId | None) -> Place:
+        if day is not None:
+            self._require_day(day)
+        if stop is None:
+            return self._stop_places[day].place_after(None)
+        position = self._require_stop(stop)
+        if self._shown_in(position) != day:
+            raise ValueError("the stop to follow is somewhere else")
+        return self._list_of_place[position.place_id].place_after(position.place_id)
 
 
 def _date_after(start_date: str | None, day_count: int) -> str | None:
