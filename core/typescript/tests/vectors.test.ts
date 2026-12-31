@@ -9,7 +9,7 @@ import {
   snapshotFromJson,
   snapshotToJson,
 } from '../src/index.ts'
-import { tripToJson } from './trip-json.ts'
+import { deletedToJson, tripToJson } from './trip-json.ts'
 
 interface SnapshotJson {
   operations: unknown[]
@@ -21,6 +21,7 @@ interface TripVector {
   steps: {
     receive: unknown[]
     trip: unknown
+    deleted?: unknown
     version_vector: Record<string, number>
     snapshot?: SnapshotJson
   }[]
@@ -91,11 +92,13 @@ describe.each(trips)('$file', ({ startFrom, steps }) => {
     for (const step of steps) {
       replica.receive(step.receive.map(operationFromJson))
       expect(tripToJson(replica.trip())).toStrictEqual(step.trip)
+      expect(deletedToJson(replica.deleted())).toStrictEqual(step.deleted ?? {})
       expect(replica.versionVector()).toStrictEqual(step.version_vector)
       const snapshot = snapshotToJson(replica.snapshot())
       if (step.snapshot) expect(snapshot).toStrictEqual(step.snapshot)
       const loaded = new Replica(READER_ID, 'f00d', snapshotFromJson(snapshot))
       expect(tripToJson(loaded.trip())).toStrictEqual(step.trip)
+      expect(deletedToJson(loaded.deleted())).toStrictEqual(step.deleted ?? {})
       expect(loaded.versionVector()).toStrictEqual(step.version_vector)
     }
   })
@@ -108,6 +111,7 @@ describe.each(trips)('$file', ({ startFrom, steps }) => {
 
     const last = steps.at(-1)
     expect(tripToJson(replica.trip())).toStrictEqual(last?.trip)
+    expect(deletedToJson(replica.deleted())).toStrictEqual(last?.deleted ?? {})
     expect(replica.versionVector()).toStrictEqual(last?.version_vector)
     if (last?.snapshot) {
       const snapshot = snapshotToJson(replica.snapshot()) as unknown as SnapshotJson

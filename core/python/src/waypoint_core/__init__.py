@@ -44,7 +44,7 @@ from waypoint_core.operations import (
     Timestamp,
     TripField,
 )
-from waypoint_core.replica import Day, Expense, Replica, Stop, Traveller, Trip
+from waypoint_core.replica import Day, Deleted, Expense, Replica, Stop, Traveller, Trip
 from waypoint_core.serialization import (
     operation_from_json,
     operation_to_json,
@@ -68,6 +68,7 @@ __all__ = [
     "DeleteExpense",
     "DeleteStop",
     "DeleteTraveller",
+    "Deleted",
     "EqualSplit",
     "ExactSplit",
     "Expense",

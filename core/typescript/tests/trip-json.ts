@@ -1,4 +1,7 @@
 import {
+  type Day,
+  type Deleted,
+  type Expense,
   isRepayment,
   type OperationId,
   type Revision,
@@ -14,24 +17,39 @@ export function tripToJson(trip: Trip) {
     name: trip.name,
     start_date: trip.startDate,
     destination: trip.destination,
-    days: trip.days.map((day) => ({
-      id: idToJson(day.id),
-      date: day.date,
-      stops: day.stops.map(stopToJson),
-    })),
+    days: trip.days.map(dayToJson),
     ideas: trip.ideas.map(stopToJson),
     travellers: trip.travellers.map(travellerToJson),
     removed_travellers: trip.removedTravellers.map(travellerToJson),
-    expenses: trip.expenses.map(({ id, revision }) => ({
-      id: idToJson(id),
-      revision: revisionToJson(revision),
-      is_repayment: isRepayment(revision),
-    })),
+    expenses: trip.expenses.map(expenseToJson),
     balances: trip.balances.map(({ currency, traveller, amount }) => ({
       currency,
       traveller: idToJson(traveller),
       amount,
     })),
+  }
+}
+
+/** What is deleted, with only the kinds of which something is. */
+export function deletedToJson({ days, stops, travellers, expenses }: Deleted) {
+  const kinds = {
+    days: days.map(dayToJson),
+    stops: stops.map(stopToJson),
+    travellers: travellers.map(travellerToJson),
+    expenses: expenses.map(expenseToJson),
+  }
+  return Object.fromEntries(Object.entries(kinds).filter(([, found]) => found.length > 0))
+}
+
+function dayToJson({ id, date, stops }: Day) {
+  return { id: idToJson(id), date, stops: stops.map(stopToJson) }
+}
+
+function expenseToJson({ id, revision }: Expense) {
+  return {
+    id: idToJson(id),
+    revision: revisionToJson(revision),
+    is_repayment: isRepayment(revision),
   }
 }
 

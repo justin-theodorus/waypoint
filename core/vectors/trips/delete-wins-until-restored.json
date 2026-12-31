@@ -63,6 +63,7 @@
         "expenses": [],
         "balances": []
       },
+      "deleted": { "days": [{ "id": { "replica_id": "a", "seq": 1 }, "date": null, "stops": [] }] },
       "version_vector": { "a": 4, "b": 1 }
     },
     {

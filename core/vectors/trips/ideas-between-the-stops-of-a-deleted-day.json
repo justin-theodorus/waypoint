@@ -126,6 +126,36 @@
         "expenses": [],
         "balances": []
       },
+      "deleted": {
+        "days": [
+          {
+            "id": { "replica_id": "a", "seq": 1 },
+            "date": null,
+            "stops": [
+              {
+                "id": { "replica_id": "a", "seq": 2 },
+                "name": null,
+                "time": null,
+                "notes": null,
+                "link": null,
+                "location": null,
+                "yes_votes": [],
+                "no_votes": []
+              },
+              {
+                "id": { "replica_id": "a", "seq": 3 },
+                "name": null,
+                "time": null,
+                "notes": null,
+                "link": null,
+                "location": null,
+                "yes_votes": [],
+                "no_votes": []
+              }
+            ]
+          }
+        ]
+      },
       "version_vector": { "a": 7 }
     },
     {

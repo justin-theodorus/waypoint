@@ -48,6 +48,7 @@ export {
   type ChangeTime,
   type Day,
   type DayPlacement,
+  type Deleted,
   type Expense,
   Replica,
   type ServerClock,

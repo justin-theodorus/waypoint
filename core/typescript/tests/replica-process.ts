@@ -14,11 +14,11 @@ import {
   snapshotFromJson,
   snapshotToJson,
 } from '../src/index.ts'
-import { tripToJson } from './trip-json.ts'
+import { deletedToJson, tripToJson } from './trip-json.ts'
 
 type LocalChange = Exclude<
   keyof Replica,
-  'receive' | 'restamp' | 'trip' | 'versionVector' | 'missingFrom' | 'snapshot'
+  'receive' | 'restamp' | 'trip' | 'deleted' | 'versionVector' | 'missingFrom' | 'snapshot'
 >
 
 const replicas = new Map<string, Replica>()
@@ -40,6 +40,8 @@ function call(replica: Replica, method: string, args: unknown[]): unknown {
     }
     case 'trip':
       return tripToJson(replica.trip())
+    case 'deleted':
+      return deletedToJson(replica.deleted())
     case 'versionVector':
       return replica.versionVector()
     case 'missingFrom':

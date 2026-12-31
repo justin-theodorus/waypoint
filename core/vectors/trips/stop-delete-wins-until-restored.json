@@ -82,6 +82,20 @@
         "expenses": [],
         "balances": []
       },
+      "deleted": {
+        "stops": [
+          {
+            "id": { "replica_id": "a", "seq": 2 },
+            "name": "Ramen",
+            "time": null,
+            "notes": null,
+            "link": null,
+            "location": { "latitude_e6": 35011600, "longitude_e6": 135768100 },
+            "yes_votes": ["b0b000"],
+            "no_votes": []
+          }
+        ]
+      },
       "version_vector": { "a": 3, "b": 4 }
     },
     {
@@ -184,6 +198,20 @@
         "removed_travellers": [],
         "expenses": [],
         "balances": []
+      },
+      "deleted": {
+        "stops": [
+          {
+            "id": { "replica_id": "a", "seq": 2 },
+            "name": "Ramen",
+            "time": null,
+            "notes": null,
+            "link": null,
+            "location": { "latitude_e6": 35011600, "longitude_e6": 135768100 },
+            "yes_votes": ["b0b000"],
+            "no_votes": []
+          }
+        ]
       },
       "version_vector": { "a": 4, "b": 4, "c": 2 }
     }
