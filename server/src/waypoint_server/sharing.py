@@ -1,0 +1,142 @@
+"""How an owner decides who is on a trip: invites, roles and removals."""
+
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, HTTPException, Path, status
+from psycopg import AsyncConnection
+from psycopg_pool import AsyncConnectionPool
+from pydantic import BaseModel, Field, StringConstraints
+
+from waypoint_server.invites import (
+    Invite,
+    accept_invite,
+    create_invite,
+    find_invites,
+    revoke_all_invites,
+    revoke_invite,
+)
+from waypoint_server.members import (
+    InvitedRole,
+    Member,
+    change_role,
+    find_members,
+    lock_role,
+    remove_member,
+)
+from waypoint_server.sessions import RequireUser
+from waypoint_server.sync import NO_ACCESS, Rooms
+from waypoint_server.users import User
+
+MAX_INVITE_LIFETIME_SECONDS = 30 * 24 * 60 * 60
+
+type Id = Annotated[str, Path(pattern=r"^[0-9a-f]{32}$")]
+
+
+class NewInvite(BaseModel):
+    role: InvitedRole
+    lifetime_seconds: Annotated[int, Field(ge=1, le=MAX_INVITE_LIFETIME_SECONDS)]
+
+
+class CreatedInvite(Invite):
+    token: str
+
+
+class InviteToken(BaseModel):
+    token: Annotated[str, StringConstraints(max_length=100)]
+
+
+class AcceptedInvite(BaseModel):
+    trip_id: str
+
+
+class NewRole(BaseModel):
+    role: InvitedRole
+
+
+def sharing_routes(
+    postgres: AsyncConnectionPool, require_user: RequireUser, rooms: Rooms
+) -> APIRouter:
+    router = APIRouter(prefix="/api")
+    signed_in = Depends(require_user)
+
+    @router.get("/trips/{trip_id}/members")
+    async def list_members(trip_id: Id, user: Annotated[User, signed_in]) -> list[Member]:
+        async with postgres.connection() as connection:
+            await _require_owner(connection, trip_id, user)
+            return await find_members(connection, trip_id)
+
+    @router.patch("/trips/{trip_id}/members/{member_id}", status_code=status.HTTP_204_NO_CONTENT)
+    async def give_role(
+        trip_id: Id, member_id: Id, body: NewRole, user: Annotated[User, signed_in]
+    ) -> None:
+        async with postgres.connection() as connection:
+            await _require_owner(connection, trip_id, user)
+            _require_someone_else(member_id, user)
+            if not await change_role(connection, trip_id, member_id, body.role):
+                raise _not_a_member()
+        await rooms.recheck_access(trip_id, member_id)
+
+    @router.delete("/trips/{trip_id}/members/{member_id}", status_code=status.HTTP_204_NO_CONTENT)
+    async def remove(trip_id: Id, member_id: Id, user: Annotated[User, signed_in]) -> None:
+        async with postgres.connection() as connection:
+            await _require_owner(connection, trip_id, user)
+            _require_someone_else(member_id, user)
+            # Before the member, so that they cannot come back in between with a link they know.
+            await revoke_all_invites(connection, trip_id)
+            if not await remove_member(connection, trip_id, member_id):
+                raise _not_a_member()
+        await rooms.recheck_access(trip_id, member_id)
+
+    @router.get("/trips/{trip_id}/invites")
+    async def list_invites(trip_id: Id, user: Annotated[User, signed_in]) -> list[Invite]:
+        async with postgres.connection() as connection:
+            await _require_owner(connection, trip_id, user)
+            return await find_invites(connection, trip_id)
+
+    @router.post("/trips/{trip_id}/invites", status_code=status.HTTP_201_CREATED)
+    async def invite(
+        trip_id: Id, body: NewInvite, user: Annotated[User, signed_in]
+    ) -> CreatedInvite:
+        async with postgres.connection() as connection:
+            await _require_owner(connection, trip_id, user)
+            created, token = await create_invite(
+                connection, trip_id, body.role, body.lifetime_seconds
+            )
+        return CreatedInvite(**created.model_dump(), token=token)
+
+    @router.delete("/trips/{trip_id}/invites/{invite_id}", status_code=status.HTTP_204_NO_CONTENT)
+    async def revoke(trip_id: Id, invite_id: Id, user: Annotated[User, signed_in]) -> None:
+        async with postgres.connection() as connection:
+            await _require_owner(connection, trip_id, user)
+            await revoke_invite(connection, trip_id, invite_id)
+
+    # The token is in the body, because addresses end up in logs.
+    @router.post("/invites/accept")
+    async def accept(body: InviteToken, user: Annotated[User, signed_in]) -> AcceptedInvite:
+        async with postgres.connection() as connection:
+            trip_id = await accept_invite(connection, body.token, user)
+        if trip_id is None:
+            raise HTTPException(
+                status.HTTP_404_NOT_FOUND,
+                "This invite link does not work, or no longer does. Ask for a new one.",
+            )
+        return AcceptedInvite(trip_id=trip_id)
+
+    return router
+
+
+async def _require_owner(connection: AsyncConnection, trip_id: str, user: User) -> None:
+    role = await lock_role(connection, trip_id, user)
+    if role is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, NO_ACCESS)
+    if role != "owner":
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Only the owner of the trip can do this.")
+
+
+def _require_someone_else(member_id: str, owner: User) -> None:
+    if member_id == owner.id:
+        raise HTTPException(status.HTTP_409_CONFLICT, "The owner of a trip cannot change.")
+
+
+def _not_a_member() -> HTTPException:
+    return HTTPException(status.HTTP_404_NOT_FOUND, "That person is not a member of this trip.")
