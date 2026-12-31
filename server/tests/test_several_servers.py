@@ -191,6 +191,26 @@ def test_removing_someone_ends_their_connections_on_every_server(
         assert staying.receive() == ack_of(day)
 
 
+@pytest.mark.parametrize("has_redis", [True, False])
+def test_a_deleted_trip_stops_syncing_on_every_server(
+    has_redis: bool,
+    request: pytest.FixtureRequest,
+    create_users: CreateUsers,
+    add_member: AddMember,
+) -> None:
+    here, there = request.getfixturevalue("servers" if has_redis else "servers_without_redis")
+    [ada, grace] = create_users(2)
+    trip_id = create_trip(here, ada)
+    add_member(trip_id, grace)
+
+    with join_trip(there, ada, trip_id) as owner, join_trip(there, grace, trip_id) as editor:
+        assert here.client(ada).delete(f"/api/trips/{trip_id}").status_code == 204
+
+        for connection in (owner, editor):
+            assert connection.receive()["code"] == "no_access"
+            assert connection.is_closed_by_server()
+
+
 def test_a_lost_removal_is_found_without_help_from_the_replica(
     start_server: StartServer, create_users: CreateUsers, add_member: AddMember, postgres_url: str
 ) -> None:

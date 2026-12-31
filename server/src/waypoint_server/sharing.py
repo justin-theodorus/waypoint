@@ -1,4 +1,4 @@
-"""How an owner decides who is on a trip: invites, roles and removals."""
+"""How an owner decides who is on a trip: invites, roles, removals and deleting the trip."""
 
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
@@ -22,7 +22,9 @@ from waypoint_server.members import (
     Member,
     change_role,
     find_members,
+    lock_out,
     lock_role,
+    remove_everyone,
     remove_member,
 )
 from waypoint_server.rooms import NO_ACCESS, Rooms
@@ -61,6 +63,23 @@ def sharing_routes(
 ) -> APIRouter:
     router = APIRouter(prefix="/api")
     signed_in = Depends(require_user)
+
+    @router.delete("/trips/{trip_id}", status_code=status.HTTP_204_NO_CONTENT)
+    async def delete_trip(trip_id: Id, user: Annotated[User, signed_in]) -> None:
+        """Without members the trip is gone for everyone. Its operations stay (ADR 0020)."""
+        former_ids: list[str] = []
+        try:
+            async with postgres.connection() as connection:
+                # Before the role is read, so that a second deletion finds none.
+                await lock_out(connection, trip_id, user)
+                await _require_owner(connection, trip_id, user)
+                # Before the members, so that nobody comes in between.
+                await revoke_all_invites(connection, trip_id)
+                former_ids = await remove_everyone(connection, trip_id)
+        finally:
+            # Also after a failure, because the change may be stored all the same.
+            for member_id in former_ids:
+                await rooms.recheck_access(trip_id, member_id)
 
     @router.get("/trips/{trip_id}/members")
     async def list_members(trip_id: Id, user: Annotated[User, signed_in]) -> list[Member]:
