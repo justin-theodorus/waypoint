@@ -13,10 +13,10 @@ It is at an early stage: you can sign in, create a trip, invite others with a li
 | `core/python` | CRDT core, the reference (`waypoint_core`) |
 | `core/typescript` | CRDT core, the port (`@waypoint/core`). It does not depend on the board |
 | `core/vectors` | Test vectors that both cores must pass |
-| `server` | Sync server, FastAPI (`waypoint_server`) |
+| `server` | Sync server, FastAPI (`waypoint_server`), and in `server/loadtest` its load test |
 | `board` | Trip board, React and Vite (`@waypoint/board`) |
 | `deploy` | Container image of the server, the proxy in front of several, and the setup of Prometheus, Tempo and Grafana |
-| `scripts` | Setup and checks, the same for people and CI |
+| `scripts` | Setup, checks and the load test, the same for people and CI |
 
 ## Install
 
@@ -168,6 +168,33 @@ Like the propagation latency, a trace leaves out the browsers and the network to
 Traces contain no emails, names, trip contents or queries, and no IDs of users, replicas or trips. A server has a random ID, which it logs when it starts.
 
 `WAYPOINT_TRACE_RATIO=0.1` in front of the command traces a tenth of the messages, and `0` none. Use a low number for load tests, because every connection adds a step to every trace. Neither Tempo nor Prometheus is published or reachable through the proxy.
+
+### Measure how much the servers can take
+
+```sh
+scripts/load-test.sh > load-test.md
+```
+
+This starts two sync servers with Postgres, Redis and the proxy, puts load on them, writes a report and removes everything again. It takes about 15 minutes. `--short` only shows that everything works, in about a minute, and CI runs that. `--help` lists the other arguments, `--only` picks parts, and `WAYPOINT_SERVERS=4` in front of the command starts four servers.
+
+| Part | What it does |
+| --- | --- |
+| `headline` | 20 editors on one trip make one operation per second each, for two minutes |
+| `editors` | Adds editors to one trip until p99 passes 200 ms, and narrows down where. A load over the target is tried again and counts only if two of up to three tries are over it |
+| `trips` | The same with more and more trips of five editors |
+| `storage` | Plans one trip with 500 to 10,000 operations and compares its snapshot with the operations |
+
+Latency runs from when an operation was due, by a schedule fixed before the run, until the last of the other members has received it. Both times come from the clock of the load generator. An operation that did not arrive counts as infinitely slow. The report has the machine, the settings, the processors that each container used and how many connections were closed. It also says when the load generator itself was too slow, because then the run says nothing about the servers. [ADR 0028](docs/adr/0028-the-load-test-measures-from-a-fixed-schedule.md) has the reasons.
+
+Everything shares one machine, so close other apps before you measure, and give the machine with every number. On a Mac, Docker Desktop passes on every message between the load generator and the proxy. That takes processor time too, which the report does not show. The command fails if an acknowledged operation is missing from Postgres, if a server refuses one, or if one of the headline run does not reach everyone. Being slow is a result and not a failure.
+
+To measure servers that are already running, give their address and database. The users and trips of the test stay there, so do not use a database that you want to keep:
+
+```sh
+WAYPOINT_DATABASE_URL=postgresql://... uv run python -m server.loadtest --url https://... --setting "Servers=what they run on"
+```
+
+Set `WAYPOINT_CONNECTIONS_PER_SECOND` high there, because all members connect at once, and `WAYPOINT_TRACE_RATIO` to `0`.
 
 ### Server settings
 

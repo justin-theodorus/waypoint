@@ -15,6 +15,8 @@ dev = [
 [tool.pytest.ini_options]
 testpaths = ["core/python/tests", "server/tests"]
 addopts = ["--import-mode=importlib", "--strict-markers"]
+# For the load test, which starts processes that import it again.
+pythonpath = ["."]
 
 [tool.ruff]
 line-length = 100

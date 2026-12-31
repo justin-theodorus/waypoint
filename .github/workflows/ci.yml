@@ -33,3 +33,20 @@ jobs:
         run: scripts/setup.sh
       - name: Check
         run: scripts/check.sh
+
+  # On its own, because starting and removing containers disturbs the browser tests.
+  load-test:
+    name: Load test
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: 0.11.21
+      # A slow machine does not fail it. The numbers only show that everything works.
+      - name: Load test
+        shell: bash
+        run: scripts/load-test.sh --short | tee -a "$GITHUB_STEP_SUMMARY"
