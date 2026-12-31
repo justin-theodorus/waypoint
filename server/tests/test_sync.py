@@ -9,6 +9,7 @@ from uuid import uuid4
 import psycopg
 import pytest
 from waypoint_core import (
+    FORMAT_VERSION,
     AddDay,
     DeleteDay,
     Operation,
@@ -87,6 +88,48 @@ def test_a_returning_replica_gets_only_what_it_is_missing(
         answer = Connection(socket, replica).join(trip_id)
 
     assert answer["ops"] == [operation_to_json(each) for each in added]
+
+
+def test_a_returning_replica_learns_which_of_its_operations_were_stored(
+    server: Server, create_users: CreateUsers
+) -> None:
+    [ada] = create_users(1)
+    trip_id = create_trip(server, ada)
+    with join_trip(server, ada, trip_id) as connection:
+        replica = connection.replica
+        stored = connection.add_day()
+        connection.send_operations(stored)
+        # Waits until it is stored, though the replica goes on as if this had been lost.
+        assert connection.receive() == ack_of(stored)
+        connection.add_day()
+
+    with open_socket(server, ada.session) as socket:
+        answer = Connection(socket, replica).join(trip_id)
+
+    assert answer["ops"] == []
+    assert answer["version_vector"] == {**replica.version_vector(), stored.id.replica_id: 1}
+
+
+def test_a_replica_is_turned_away_when_someone_else_has_signed_in(
+    server: Server, create_users: CreateUsers, add_member: Callable[..., None]
+) -> None:
+    [ada, grace] = create_users(2)
+    trip_id = create_trip(server, ada)
+    add_member(trip_id, grace)
+    hello = {
+        "type": "hello",
+        "trip_id": trip_id,
+        "user_id": ada.id,
+        "version_vector": {},
+        "format_version": FORMAT_VERSION,
+    }
+
+    with open_socket(server, ada.session) as socket:
+        socket.send(json.dumps(hello))
+        assert json.loads(socket.recv(timeout=ANSWER_TIMEOUT_SECONDS))["type"] == "catchup"
+    with open_socket(server, grace.session) as socket:
+        socket.send(json.dumps(hello))
+        assert json.loads(socket.recv(timeout=ANSWER_TIMEOUT_SECONDS))["code"] == "signed_out"
 
 
 def test_an_accepted_operation_reaches_everyone_else_on_the_trip(
@@ -451,6 +494,7 @@ HELLO = {"type": "hello", "trip_id": "ab" * 16, "version_vector": {}, "format_ve
         json.dumps({"type": "ops", "ops": []}),
         json.dumps({**HELLO, "trip_id": "\0"}),
         json.dumps({**HELLO, "trip_id": 7}),
+        json.dumps({**HELLO, "user_id": 7}),
         json.dumps({**HELLO, "version_vector": []}),
         json.dumps({**HELLO, "version_vector": {"ab": -1}}),
         json.dumps({**HELLO, "version_vector": {"\0": 1}}),

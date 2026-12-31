@@ -83,7 +83,7 @@ async def append_operations(
         owner = await _find_replica_owner(connection, trip_id, replica_id)
         if owner not in (None, author.id):
             return Appended(0, [], RejectedError("The replica belongs to someone else."))
-        vector = await _read_version_vector(connection, trip_id)
+        vector = await read_version_vector(connection, trip_id)
 
         new: list[Operation] = []
         refusal: Refusal | None = None
@@ -102,6 +102,14 @@ async def append_operations(
         if new:
             await _insert(connection, trip_id, author, new)
     return Appended(stored_count, new, refusal)
+
+
+async def read_version_vector(connection: AsyncConnection, trip_id: str) -> dict[str, int]:
+    """The last sequence number stored from each replica."""
+    cursor = await connection.execute(
+        "SELECT replica_id, last_seq FROM replicas WHERE trip_id = %s", [trip_id]
+    )
+    return dict(await cursor.fetchall())
 
 
 async def find_missing_operations(
@@ -140,13 +148,6 @@ async def _find_replica_owner(
     )
     row = await cursor.fetchone()
     return None if row is None else str(row[0])
-
-
-async def _read_version_vector(connection: AsyncConnection, trip_id: str) -> dict[str, int]:
-    cursor = await connection.execute(
-        "SELECT replica_id, last_seq FROM replicas WHERE trip_id = %s", [trip_id]
-    )
-    return dict(await cursor.fetchall())
 
 
 def _refuse_new(operation: Operation, may_edit: bool, vector: Mapping[str, int]) -> Refusal | None:
