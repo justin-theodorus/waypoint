@@ -8,9 +8,9 @@ The server that accepts the operations decides whether they are traced, and the 
 
 ## Consequences
 
-If a message between servers gets lost, members get the operations from Postgres (ADR 0017), and no trace shows that. The operations would have to be stored with their trace context, and one read may return hundreds of them, from as many traces. If the message could not be handed to Redis, that step of the trace has failed. If it got lost after that, the steps on the other server are missing. How many operations took this way is a metric.
+If a message between servers gets lost, members get the operations from Postgres (ADR 0017), and no trace shows that. The operations would have to be stored with their trace context, and one read may return hundreds of them, from as many traces. If the message could not be handed to Redis, that step of the trace has failed. If it got lost after that, the steps on the other server are missing, which looks the same as when nobody there has the trip open. How many operations took this way is a metric.
 
-A step that sends to a member ends when the server has sent, not when the member has received. For a connection that ended before that, there is no step.
+A step that sends to a connection ends when the server has sent, not when the replica has received. For a connection that ended before that, there is no step.
 
 Traces name no user, replica or trip, also not by ID, so nobody can look up the trace of a certain operation. They are found by time and duration instead. A step that failed says only what kind of error it was, because the text of a database error may quote what was stored.
 

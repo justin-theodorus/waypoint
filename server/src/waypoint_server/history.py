@@ -133,6 +133,11 @@ def count_operations(version_vector: Mapping[str, int]) -> int:
     return sum(version_vector.values())
 
 
+def count_lacking(stored: Mapping[str, int], held: Mapping[str, int]) -> int:
+    """How many of the operations that the first version vector covers the second does not."""
+    return sum(max(0, seq - held.get(each, 0)) for each, seq in stored.items())
+
+
 async def read_log_size(connection: AsyncConnection) -> tuple[int, int]:
     """How many operations are stored, of all trips, and their bytes on disk with indexes."""
     # Not count(*), which would read every operation.

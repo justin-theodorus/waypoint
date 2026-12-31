@@ -28,6 +28,7 @@ from waypoint_server.history import (
     RefusedError,
     RejectedError,
     append_operations,
+    count_lacking,
     find_missing_operations,
     now_ms,
     read_operation,
@@ -111,7 +112,9 @@ def sync_routes(
                     RECONNECTS.inc()
                 catch_up = await read_catch_up(database, trip_id, hello.version_vector)
                 reason = CatchUpReason.RECONNECT if hello.is_reconnect else CatchUpReason.OPEN
-                CAUGHT_UP_OPERATIONS.labels(reason).inc(len(catch_up.operations))
+                # Not how many are sent, which leaves out those inside a snapshot.
+                lacking = count_lacking(catch_up.version_vector, hello.version_vector)
+                CAUGHT_UP_OPERATIONS.labels(reason).inc(lacking)
                 connection.role = role
                 connection.told_vector = catch_up.version_vector
                 connection.send_text(_write_catch_up(catch_up, role))

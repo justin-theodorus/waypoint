@@ -39,7 +39,7 @@ class CatchUpReason(StrEnum):
 
     OPEN = "open"
     RECONNECT = "reconnect"
-    # The server said what is stored, and the replica lacked some of it (ADR 0017).
+    # The replica lacked some of what the server said is stored (ADR 0017).
     COMPARISON = "comparison"
 
 
@@ -60,7 +60,7 @@ PROPAGATION = Histogram(
 )
 CAUGHT_UP_OPERATIONS = Counter(
     "waypoint_caught_up_operations",
-    "Operations that replicas got from Postgres, without those in a snapshot",
+    "Operations that replicas lacked and got from Postgres, one by one or in a snapshot",
     ["reason"],
 )
 LOG_OPERATIONS = Gauge(

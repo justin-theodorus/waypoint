@@ -18,7 +18,12 @@ from waypoint_core import (
     snapshot_to_json,
 )
 
-from waypoint_server.history import count_operations, find_missing_operations, read_version_vector
+from waypoint_server.history import (
+    count_lacking,
+    count_operations,
+    find_missing_operations,
+    read_version_vector,
+)
 from waypoint_server.users import new_id
 
 OPERATIONS_PER_SNAPSHOT = 500
@@ -50,8 +55,7 @@ async def read_catch_up(
     """
     snapshot: str | None = None
     covered, held_count = await _read_covered(connection, trip_id)
-    lacking = sum(max(0, seq - version_vector.get(each, 0)) for each, seq in covered.items())
-    if lacking >= max(OPERATIONS_PER_SNAPSHOT, held_count):
+    if count_lacking(covered, version_vector) >= max(OPERATIONS_PER_SNAPSHOT, held_count):
         cursor = await connection.execute(
             "SELECT version_vector, snapshot::text FROM snapshots WHERE trip_id = %s", [trip_id]
         )

@@ -219,7 +219,7 @@ class Rooms:
         sender: Connection | None = None,
     ) -> None:
         for connection in self._rooms.get(trip_id, {}).keys() - {sender}:
-            connection.send_text(text, propagation, start_step("send to a member"))
+            connection.send_text(text, propagation, start_step("send to a connection"))
 
     def _close_here(self, trip_id: str) -> None:
         for connection in self._rooms.get(trip_id, {}):

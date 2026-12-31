@@ -22,7 +22,7 @@ LINKED = "Messages from other servers get through"
 LINK_TIMEOUT_SECONDS = 15
 DASHBOARD_TIMEOUT_SECONDS = 40
 TRACED_STEPS = {
-    *("accept operations", "check", "persist", "acknowledge", "send to a member"),
+    *("accept operations", "check", "persist", "acknowledge", "send to a connection"),
     *("send to other servers", "take from another server"),
 }
 
@@ -135,7 +135,7 @@ def test_the_dashboards_show_every_metric_and_a_full_trace(stack: Stack) -> None
         for name in ("waypoint_rooms", "waypoint_connections"):
             assert len(_query(grafana, name)) == SERVERS
 
-        while not _has_full_trace(grafana, traces, members=len(others) + 1):
+        while not _has_full_trace(grafana, traces, connections=len(others) + 1):
             assert time.monotonic() < deadline, "no trace shows every step"
             time.sleep(1)
 
@@ -176,8 +176,8 @@ def _read_targets(grafana: httpx.Client, dashboard: str) -> list[dict[str, str]]
     return [target for panel in panels for target in panel["targets"]]
 
 
-def _has_full_trace(grafana: httpx.Client, query: str, members: int) -> bool:
-    """Whether a trace leads from accepting operations to all of these members on every server."""
+def _has_full_trace(grafana: httpx.Client, query: str, connections: int) -> bool:
+    """Whether a trace leads from accepting operations to this many connections on every server."""
     tempo = "/api/datasources/proxy/uid/tempo/api"
     found = grafana.get(f"{tempo}/search", params={"q": query.replace("$longer_than", "0ms")})
     # Tempo refuses while it is starting.
@@ -193,7 +193,7 @@ def _has_full_trace(grafana: httpx.Client, query: str, members: int) -> bool:
         roots = [span for span in spans if span.get("parentSpanId") not in ids]
         if (
             set(names) == TRACED_STEPS
-            and names.count("send to a member") == members
+            and names.count("send to a connection") == connections
             and [span["name"] for span in roots] == ["accept operations"]
             and len({str(server["resource"]) for server in servers}) == SERVERS
         ):

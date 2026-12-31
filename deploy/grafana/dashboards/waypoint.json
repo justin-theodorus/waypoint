@@ -210,7 +210,7 @@
     {
       "id": 7,
       "title": "Catch-up from Postgres, operations per minute",
-      "description": "Operations that replicas got from Postgres instead of live, on all servers together: when a trip was opened, after a lost connection (reconnect), and after a comparison found that a message between servers got lost. Operations inside a snapshot are not counted.",
+      "description": "Operations that replicas lacked and got from Postgres instead of live, on all servers together: when a trip was opened, after a lost connection (reconnect), and when a replica lacked some of what the server said is stored (comparison), mostly because a message between servers got lost.",
       "type": "timeseries",
       "datasource": {
         "type": "prometheus",

@@ -44,7 +44,7 @@
     {
       "id": 1,
       "title": "Operations on their way to every member",
-      "description": "Each is one message with operations, from when a server received it until the last member had it. Choose its time to see its steps below.",
+      "description": "Each is one message with operations, from when a server received it until it was sent to the last connection. Choose its time to see its steps below.",
       "type": "table",
       "datasource": {
         "type": "tempo",

@@ -13,8 +13,9 @@ from prometheus_client.parser import text_string_to_metric_families
 from redis import Redis
 from waypoint_core import Replica
 
-from .conftest import AddMember, CreateUsers, Server, StartServer
+from .conftest import AddMember, CreateUsers, Server, StartServer, run_command
 from .sync_client import TRIP, Connection, ack_of, create_trip, join_trip, open_socket, relay_of
+from .test_snapshots import OPERATIONS_PER_SNAPSHOT, edit_a_lot
 
 ANY_FREE_PORT = "127.0.0.1:0"
 # Longer than the time between two readings of the operation log.
@@ -198,6 +199,26 @@ def test_operations_from_postgres_are_counted_by_why_the_replica_lacked_them(
     _wait_for_metric(server, name, 1, reason="comparison")
     _wait_for_metric(server, name, created + (created + 3), reason="open")
     _wait_for_metric(server, name, 2 * (created + 3), reason="reconnect")
+
+
+def test_operations_in_a_snapshot_count_as_caught_up(
+    start_server: StartServer, create_users: CreateUsers, server_env: dict[str, str]
+) -> None:
+    server = _start_measured(start_server)
+    [ada] = create_users(1)
+    trip_id = create_trip(server, ada)
+    with join_trip(server, ada, trip_id) as behind:
+        pass
+    with join_trip(server, ada, trip_id) as author:
+        edit_a_lot(author)
+    run_command(server_env, "build-snapshot", trip_id)
+
+    with open_socket(server, ada.session) as socket:
+        answer = Connection(socket, behind.replica).join(trip_id, is_reconnect=True)
+
+    assert "snapshot" in answer
+    lacked = OPERATIONS_PER_SNAPSHOT
+    _wait_for_metric(server, "waypoint_caught_up_operations_total", lacked, reason="reconnect")
 
 
 def test_the_size_of_the_operation_log_is_measured(

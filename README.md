@@ -123,7 +123,7 @@ The first dashboard shows the metrics:
 | `waypoint_rooms` | Trips that someone has open on this server. A trip that is open on two servers counts on both |
 | `waypoint_connections` | Open WebSockets on this server |
 | `waypoint_reconnects_total` | How often a replica came back after it had lost its connection. The dashboard shows it per minute. Opening or reloading a trip does not count, and neither does another tab taking over the connection. A connection that ended because the session expired, and comes back after a new sign-in, does not count either. Nor do the short connections that save or send changes of trips that are not open |
-| `waypoint_caught_up_operations_total` | How many operations replicas got from Postgres instead of live. The label `reason` says why: `open` when a trip was opened, `reconnect` after a lost connection, and `comparison` after a message between servers got lost. Operations inside a snapshot do not count |
+| `waypoint_caught_up_operations_total` | How many operations replicas lacked and got from Postgres instead of live, one by one or in a snapshot. The label `reason` says why: `open` when a trip was opened, `reconnect` after a lost connection, and `comparison` when a replica lacked some of what a server said is stored, mostly because a message between servers got lost |
 | `waypoint_operation_log_operations`, `waypoint_operation_log_bytes` | How many operations Postgres has, and the disk space they take with their indexes, for all trips. Every server reports the same |
 
 Propagation latency is measured **from** when a server has read a message with operations from their author's connection **to** when a server has sent them to another connection on the trip, which can also be another tab of the author. Each message counts once for every connection that gets it, however many operations it has. That covers checking the operations, storing them in Postgres, relaying them and waiting behind earlier messages to the same connection. The label `path` says how they got there: `same_server` if both connections are on one server, and `redis` if they are on two. It does not cover:
@@ -144,11 +144,11 @@ The second dashboard, Traces, lists operations on their way to every member, one
 | `check` | Whether the operations are valid and by the signed-in user |
 | `persist` | Checking the author's role and storing the operations in Postgres, with the wait for a database connection |
 | `acknowledge` | Until the acknowledgement is sent to the author |
-| `send to a member` | Until the operations are sent to another connection on the trip. There is one for each connection |
+| `send to a connection` | Until the operations are sent to another connection on the trip. There is one for each connection |
 | `send to other servers` | Until Redis has the message for the other servers |
-| `take from another server` | Another server with the trip open reads that message, and sends it to its own members |
+| `take from another server` | Another server with the trip open queues that message for its own connections. Sending is a step of its own again |
 
-Like the propagation latency, a trace leaves out the browsers and the network to them. It does not show members who got the operations from Postgres. If a message between servers got lost, its `send to other servers` has failed, or no other server took it, and the metric above counts what members got instead. Building a snapshot happens in a process of its own, which is neither measured nor traced. [ADR 0020](docs/adr/0020-traces-start-where-a-server-receives.md) has the reasons.
+Like the propagation latency, a trace leaves out the browsers and the network to them. It does not show members who got the operations from Postgres. `send to other servers` has failed if Redis did not take the message. A missing `take from another server` proves nothing, because usually no other server has the trip open. The metric above counts what members got from Postgres instead. Building a snapshot happens in a process of its own, which is neither measured nor traced. [ADR 0022](docs/adr/0022-traces-start-where-a-server-receives.md) has the reasons.
 
 Traces contain no emails, names, trip contents or queries, and no IDs of users, replicas or trips. A server has a random ID, which it logs when it starts.
 

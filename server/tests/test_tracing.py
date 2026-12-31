@@ -28,7 +28,7 @@ OWN_SERVER = [
     f"{ACCEPT} > acknowledge",
     f"{ACCEPT} > check",
     f"{ACCEPT} > persist",
-    f"{ACCEPT} > send to a member",
+    f"{ACCEPT} > send to a connection",
     SEND_ON,
 ]
 LINKED = "Messages from other servers get through"
@@ -76,7 +76,7 @@ def test_one_trace_follows_operations_to_members_on_two_servers(
 
         spans = collector.wait_for_trace(9)
 
-    assert paths(spans) == sorted([*OWN_SERVER, TAKE, *[f"{TAKE} > send to a member"] * 2])
+    assert paths(spans) == sorted([*OWN_SERVER, TAKE, *[f"{TAKE} > send to a connection"] * 2])
     [accepted] = _named(spans, ACCEPT)
     [taken] = _named(spans, "take from another server")
     assert accepted.server != taken.server
