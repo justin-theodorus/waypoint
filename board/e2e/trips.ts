@@ -1,7 +1,9 @@
 import { randomUUID } from 'node:crypto'
-import type { Browser, BrowserContextOptions, Page } from '@playwright/test'
+import type { Browser, BrowserContext, BrowserContextOptions, Page } from '@playwright/test'
 import type { RunningServer } from './server.ts'
 import { expect } from './test.ts'
+
+const SESSION_DAYS = 90
 
 /** A new browser in which this person is signed in. */
 export async function openBrowser(
@@ -11,19 +13,19 @@ export async function openBrowser(
   options: BrowserContextOptions = {},
 ): Promise<Page> {
   const context = await browser.newContext({ baseURL: server.url, ...options })
-  const session = await server.createUser(email)
-  await context.addCookies([{ name: 'waypoint_session', value: session, url: server.url }])
+  await signIn(context, server, await server.createUser(email))
   return context.newPage()
 }
 
-export async function createTrip(page: Page): Promise<string> {
+/** Replace whoever is signed in. The cookie lasts after the browser is closed. */
+export async function signIn(context: BrowserContext, server: RunningServer, session: string) {
+  const expires = Date.now() / 1_000 + SESSION_DAYS * 24 * 60 * 60
+  await context.addCookies([{ name: 'waypoint_session', value: session, url: server.url, expires }])
+}
+
+export async function createTrip(page: Page, name = 'Lisbon with friends'): Promise<string> {
   const response = await page.request.post('/api/trips', {
-    data: {
-      name: 'Lisbon with friends',
-      destination: 'Lisbon',
-      start_date: '2027-05-01',
-      day_count: 3,
-    },
+    data: { name, destination: 'Lisbon', start_date: '2027-05-01', day_count: 3 },
   })
   const { id } = (await response.json()) as { id: string }
   return id
@@ -33,6 +35,9 @@ export const newEmail = () => `${randomUUID()}@example.com`
 
 export const day = (page: Page, number: number) =>
   page.getByRole('region', { name: `Day ${number}` })
+
+/** Says whether the board is online, offline or syncing. */
+export const connection = (page: Page) => page.getByRole('status', { name: 'Connection' })
 
 export async function addStop(page: Page, dayNumber: number, name: string) {
   const input = page.getByLabel(`New stop on day ${dayNumber}`)

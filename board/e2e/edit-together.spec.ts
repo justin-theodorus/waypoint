@@ -1,6 +1,6 @@
 import type { WebSocketRoute } from '@playwright/test'
 import { expect, test } from './test.ts'
-import { addStop, createTrip, day, newEmail, openBrowser } from './trips.ts'
+import { addStop, connection, createTrip, day, newEmail, openBrowser } from './trips.ts'
 
 test('two members see each other add stops', async ({ browser, server }) => {
   const ada = await openBrowser(browser, server, newEmail())
@@ -69,11 +69,11 @@ test('changes made while the connection is lost arrive afterwards', async ({ bro
 
   isDown = true
   await sockets[0]?.close()
-  await expect(ada.getByRole('alert')).toContainText('Connection lost')
+  await expect(ada.getByRole('alert').filter({ hasText: 'You are offline' })).toBeVisible()
   await addStop(ada, 1, 'Meanwhile')
   isDown = false
 
-  await expect(ada.getByRole('alert')).toHaveCount(0)
+  await expect(connection(ada)).toHaveText('Online')
   const other = await ada.context().newPage()
   await other.goto(`/trips/${tripId}`)
   await expect(day(other, 1).getByRole('listitem')).toHaveText(['Before', 'Meanwhile'])

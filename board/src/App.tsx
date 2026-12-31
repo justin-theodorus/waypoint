@@ -1,10 +1,13 @@
 import { useCallback, useEffect, useState } from 'react'
-import { Navigate, Route, Routes } from 'react-router'
+import { Navigate, Route, Routes, useMatch } from 'react-router'
 import { ApiError, getMe, type User } from '@/api'
 import { LoadError } from '@/LoadError'
 import { SignIn } from '@/sign-in/SignIn'
 import { TripPage } from '@/trip/TripPage'
+import { usePendingTrips } from '@/trip/usePendingTrips'
 import { Trips } from '@/trips/Trips'
+
+const TRIP_PATH = '/trips/:tripId'
 
 type Session =
   | { status: 'loading' }
@@ -31,17 +34,19 @@ export function App() {
       {session.status === 'signed-out' && (
         <SignIn onSignedIn={(user) => setSession({ status: 'signed-in', user })} />
       )}
-      {session.status === 'signed-in' && (
-        <Routes>
-          <Route path="/" element={<Trips user={session.user} onSignedOut={signOut} />} />
-          <Route
-            path="/trips/:tripId"
-            element={<TripPage user={session.user} onSignedOut={signOut} />}
-          />
-          <Route path="*" element={<Navigate to="/" replace />} />
-        </Routes>
-      )}
+      {session.status === 'signed-in' && <SignedIn user={session.user} onSignedOut={signOut} />}
     </main>
+  )
+}
+
+function SignedIn({ user, onSignedOut }: { user: User; onSignedOut: () => void }) {
+  usePendingTrips(user.id, useMatch(TRIP_PATH)?.params.tripId)
+  return (
+    <Routes>
+      <Route path="/" element={<Trips user={user} onSignedOut={onSignedOut} />} />
+      <Route path={TRIP_PATH} element={<TripPage user={user} onSignedOut={onSignedOut} />} />
+      <Route path="*" element={<Navigate to="/" replace />} />
+    </Routes>
   )
 }
 

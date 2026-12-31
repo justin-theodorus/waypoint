@@ -8,7 +8,8 @@ import {
 
 /** What the server sends. The time it sends with a catch-up is not used yet. */
 export type ServerMessage =
-  | { type: 'catchup' | 'ops'; ops: Operation[] }
+  | { type: 'catchup'; ops: Operation[]; versionVector: Record<string, number> }
+  | { type: 'ops'; ops: Operation[] }
   | { type: 'ack'; opIds: OperationId[] }
   | { type: 'error'; code: string; message: string }
 
@@ -18,8 +19,13 @@ export function readServerMessage(data: unknown): ServerMessage {
   if (!isObject(message)) throw new Error('the message is not an object')
   switch (message.type) {
     case 'catchup':
+      return {
+        type: 'catchup',
+        ops: readList(message.ops).map(operationFromJson),
+        versionVector: readVersionVector(message.version_vector),
+      }
     case 'ops':
-      return { type: message.type, ops: readList(message.ops).map(operationFromJson) }
+      return { type: 'ops', ops: readList(message.ops).map(operationFromJson) }
     case 'ack':
       return { type: 'ack', opIds: readList(message.op_ids).map(readId) }
     case 'error':
@@ -29,10 +35,15 @@ export function readServerMessage(data: unknown): ServerMessage {
   }
 }
 
-export function helloMessage(tripId: string, versionVector: Record<string, number>): string {
+export function helloMessage(
+  tripId: string,
+  userId: string,
+  versionVector: Record<string, number>,
+): string {
   return JSON.stringify({
     type: 'hello',
     trip_id: tripId,
+    user_id: userId,
     version_vector: versionVector,
     format_version: FORMAT_VERSION,
   })
@@ -47,6 +58,16 @@ function readId(value: unknown): OperationId {
     throw new Error('the message has an unreadable operation ID')
   }
   return { replicaId: value.replica_id, seq: value.seq }
+}
+
+function readVersionVector(value: unknown): Record<string, number> {
+  if (!isObject(value)) throw new Error('the message lacks a version vector')
+  return Object.fromEntries(
+    Object.entries(value).map(([replicaId, seq]) => {
+      if (typeof seq !== 'number') throw new Error('the message has an unreadable version vector')
+      return [replicaId, seq]
+    }),
+  )
 }
 
 function readList(value: unknown): unknown[] {
