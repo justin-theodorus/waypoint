@@ -1,4 +1,5 @@
 import ipaddress
+import time
 from dataclasses import dataclass
 
 from fastapi import HTTPException, Request, status
@@ -43,3 +44,23 @@ def client_address(request: Request) -> str:
     if address.version == 4:
         return host
     return str(ipaddress.ip_network((address, IPV6_NETWORK_BITS), strict=False))
+
+
+class ConnectionLimit:
+    """Admits this many connections per second, and as many at once after a quiet second."""
+
+    def __init__(self, per_second: int) -> None:
+        self._per_second = per_second
+        self._left = float(per_second)
+        self._counted_at = time.monotonic()
+
+    def admits(self) -> bool:
+        """Whether there is room for one more, which this then takes."""
+        now = time.monotonic()
+        earned = (now - self._counted_at) * self._per_second
+        self._left = min(self._per_second, self._left + earned)
+        self._counted_at = now
+        if self._left < 1:
+            return False
+        self._left -= 1
+        return True

@@ -38,6 +38,7 @@ services:
       WAYPOINT_REDIS_URL: redis://redis:6379
       WAYPOINT_LOCAL: '1'
       WAYPOINT_COMPARE_INTERVAL_SECONDS: ${WAYPOINT_COMPARE_INTERVAL_SECONDS:-}
+      WAYPOINT_CONNECTIONS_PER_SECOND: ${WAYPOINT_CONNECTIONS_PER_SECOND:-}
     depends_on:
       postgres: { condition: service_healthy }
 

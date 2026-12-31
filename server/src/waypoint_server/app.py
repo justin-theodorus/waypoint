@@ -67,7 +67,7 @@ def create_app() -> FastAPI:
     app.include_router(sign_in_routes(postgres, redis, settings))
     app.include_router(trip_routes(postgres, require_user))
     app.include_router(sharing_routes(postgres, require_user, rooms))
-    app.include_router(sync_routes(postgres, rooms, snapshots))
+    app.include_router(sync_routes(postgres, rooms, snapshots, settings.connections_per_second))
 
     @app.get("/api/me")
     async def me(user: Annotated[User, Depends(require_user)]) -> User:

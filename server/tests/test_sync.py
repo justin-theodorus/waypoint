@@ -1,3 +1,4 @@
+import contextlib
 import json
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
@@ -17,7 +18,7 @@ from waypoint_core import (
     Timestamp,
     operation_to_json,
 )
-from websockets.exceptions import InvalidStatus
+from websockets.exceptions import ConnectionClosed, InvalidStatus
 
 from .conftest import AddMember, CreateUsers, Server, SignedInUser, StartServer, sign_in
 from .sync_client import (
@@ -451,6 +452,26 @@ def test_a_long_note_is_accepted(server: Server, create_users: CreateUsers) -> N
         assert connection.receive() == ack_of(stop, notes)
 
 
+def test_a_message_can_be_as_long_as_its_operations_may_be(
+    server: Server, create_users: CreateUsers
+) -> None:
+    [ada] = create_users(1)
+    trip_id = create_trip(server, ada)
+    with join_trip(server, ada, trip_id) as connection:
+        stop = connection.replica.add_stop(day=None, after=None, now_ms=now_ms())
+        notes = [
+            connection.replica.set_stop_field(stop.id, "notes", "x" * 32_000, now_ms=now_ms())
+            for _ in range(MAX_OPERATIONS_PER_MESSAGE - 1)
+        ]
+        connection.send_operations(stop, *notes)
+        assert connection.receive() == ack_of(stop, *notes)
+
+        # The server stops reading a longer one, so sending it may already fail.
+        with contextlib.suppress(ConnectionClosed):
+            connection.send({"type": "ops", "ops": [], "padding": "x" * 5_000_000})
+        assert connection.is_closed_by_server()
+
+
 def test_operations_before_a_refused_one_are_kept(
     server: Server, create_users: CreateUsers
 ) -> None:
@@ -527,7 +548,6 @@ def test_a_connection_that_does_not_start_with_a_hello_is_closed(
         json.dumps({"type": "vector"}),
         json.dumps({"type": "vector", "version_vector": {"ab": "1"}}),
         json.dumps({"type": "ops", "ops": [None] * (MAX_OPERATIONS_PER_MESSAGE + 1)}),
-        json.dumps({"type": "ops", "ops": [], "padding": "x" * 5_000_000}),
     ],
 )
 def test_a_message_that_makes_no_sense_closes_the_connection(

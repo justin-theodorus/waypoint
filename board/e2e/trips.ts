@@ -204,8 +204,20 @@ export async function openLoneTab(page: Page, tripId: string) {
   await expect(connection(lone)).toHaveText('Offline')
   return {
     lone,
-    goOnline: () => {
+    goOnline: async () => {
       isDown = false
+      await lone.evaluate('window.dispatchEvent(new Event("online"))')
     },
   }
+}
+
+/** Set the clock of this page, also after it is loaded again. */
+export async function setClock(page: Page, leadMs: number) {
+  // Text, because these tests are not compiled for a browser.
+  const script = `{
+    window.rightNow ??= Date.now.bind(Date)
+    Date.now = () => window.rightNow() + ${leadMs}
+  }`
+  await page.context().addInitScript(script)
+  await page.evaluate(script)
 }

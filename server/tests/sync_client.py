@@ -5,7 +5,7 @@ import json
 import time
 from collections.abc import Iterator, Mapping
 from dataclasses import asdict, dataclass, replace
-from typing import Any
+from typing import Any, LiteralString
 from uuid import uuid4
 
 import psycopg
@@ -60,9 +60,9 @@ class Connection:
     def send_operations(self, *operations: Operation) -> None:
         self.send({"type": "ops", "ops": [operation_to_json(each) for each in operations]})
 
-    def receive(self) -> dict[str, Any]:
+    def receive(self, timeout: float = ANSWER_TIMEOUT_SECONDS) -> dict[str, Any]:
         """The next message, after answering any comparison before it as every replica does."""
-        while (message := self.receive_any())["type"] == "vector":
+        while (message := self.receive_any(timeout))["type"] == "vector":
             own = self.replica.version_vector()
             if any(seq > own.get(each, 0) for each, seq in message["version_vector"].items()):
                 self.send({"type": "vector", "version_vector": own})
@@ -72,8 +72,8 @@ class Connection:
             self.replica.receive(map(operation_from_json, message["ops"]))
         return message
 
-    def receive_any(self) -> dict[str, Any]:
-        message = json.loads(self.socket.recv(timeout=ANSWER_TIMEOUT_SECONDS))
+    def receive_any(self, timeout: float = ANSWER_TIMEOUT_SECONDS) -> dict[str, Any]:
+        message = json.loads(self.socket.recv(timeout=timeout))
         assert isinstance(message, dict)
         return message
 
@@ -84,6 +84,18 @@ class Connection:
         is_reconnect: bool = False,
     ) -> dict[str, Any]:
         """Say hello and return the answer."""
+        self.say_hello(trip_id, version_vector, is_reconnect)
+        # The server may relay operations of others before it answers.
+        while (answer := self.receive())["type"] == "ops":
+            pass
+        return answer
+
+    def say_hello(
+        self,
+        trip_id: str,
+        version_vector: Mapping[str, int] | None = None,
+        is_reconnect: bool = False,
+    ) -> None:
         vector = self.replica.version_vector() if version_vector is None else version_vector
         self.send(
             {
@@ -94,10 +106,6 @@ class Connection:
                 "is_reconnect": is_reconnect,
             }
         )
-        # The server may relay operations of others before it answers.
-        while (answer := self.receive())["type"] == "ops":
-            pass
-        return answer
 
     def _start_from(self, snapshot: Snapshot) -> None:
         """Replace the replica by the same one with this snapshot, keeping what is only here."""
@@ -120,7 +128,7 @@ class Connection:
 
 @contextlib.contextmanager
 def open_socket(
-    server: Address, session: str | None, origin: str | None = None
+    server: Address, session: str | None, origin: str | None = None, **options: Any
 ) -> Iterator[ClientConnection]:
     with connect(
         f"{server.url.replace('http', 'ws', 1)}/api/sync",
@@ -128,6 +136,7 @@ def open_socket(
         origin=None if origin is None else Origin(origin),
         proxy=None,
         max_size=None,
+        **options,
     ) as socket:
         yield socket
 
@@ -157,17 +166,26 @@ def relay_of(*operations: Operation) -> dict[str, Any]:
     return {"type": "ops", "ops": [operation_to_json(each) for each in operations]}
 
 
+def wait_for_blocked_connection(postgres: psycopg.Connection) -> None:
+    """Until a connection of the server waits for this one."""
+    _wait_for_blocked(postgres, "pid")
+
+
 def end_blocked_connection(postgres: psycopg.Connection) -> None:
     """End the server's connection that is waiting for this one."""
+    _wait_for_blocked(postgres, "pg_terminate_backend(pid)")
+
+
+def _wait_for_blocked(postgres: psycopg.Connection, act: LiteralString) -> None:
     deadline = time.monotonic() + ANSWER_TIMEOUT_SECONDS
     while time.monotonic() < deadline:
-        ended = postgres.execute(
-            """
-            SELECT pg_terminate_backend(pid) FROM pg_stat_activity
+        blocked = postgres.execute(
+            f"""
+            SELECT {act} FROM pg_stat_activity
             WHERE pg_backend_pid() = ANY(pg_blocking_pids(pid))
             """
         ).fetchall()
-        if ended:
+        if blocked:
             return
         time.sleep(0.01)
     pytest.fail("the server did not wait for the lock")
