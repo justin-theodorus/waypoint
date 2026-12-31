@@ -1,0 +1,237 @@
+import {
+  type Operation,
+  operationFromJson,
+  operationToJson,
+  Replica,
+  type Trip,
+} from '@waypoint/core'
+import { type OperationKey, transact, type Transaction } from '@/offline/database'
+
+const REPLICA_ID_BYTES = 16
+const CURRENT = 'current'
+
+interface Loaded {
+  readonly replicaId: string
+  readonly replica: Replica
+  readonly pending: readonly Operation[]
+}
+
+/**
+ * One user's copy of one trip, kept in this browser with the operations that are still pending.
+ *
+ * Other tabs may use the same copy, so each change starts by reading what they saved. The replica
+ * also belongs to the user's other trips. It is retired when its storage is lost, when someone else
+ * signs in and when one of its operations is rejected (ADR 0013).
+ *
+ * If a change or a new start fails, this no longer matches what is saved. Open the trip again.
+ */
+export class LocalTrip {
+  private readonly tripId: string
+  private readonly userId: string
+  private loaded: Loaded
+
+  private constructor(tripId: string, userId: string, loaded: Loaded) {
+    this.tripId = tripId
+    this.userId = userId
+    this.loaded = loaded
+  }
+
+  static async open(tripId: string, userId: string): Promise<LocalTrip> {
+    const loaded = await transact('strict', (transaction) => load(transaction, tripId, userId))
+    return new LocalTrip(tripId, userId, loaded)
+  }
+
+  get replicaId(): string {
+    return this.loaded.replicaId
+  }
+
+  /** The operations that the server has not acknowledged, each after those it depends on. */
+  get pending(): readonly Operation[] {
+    return this.loaded.pending
+  }
+
+  /** Null until the trip has arrived for the first time. */
+  trip(): Trip | null {
+    const { replica } = this.loaded
+    return Object.keys(replica.versionVector()).length === 0 ? null : replica.trip()
+  }
+
+  versionVector(): Record<string, number> {
+    return this.loaded.replica.versionVector()
+  }
+
+  /**
+   * Make a change and save it, or throw and save nothing of it.
+   *
+   * If the replica was retired meanwhile, a new one makes the change. It starts from what is saved,
+   * which may lack operations that only this tab has received, so catch up again.
+   */
+  async change(make: (replica: Replica, nowMs: number) => void): Promise<void> {
+    this.loaded = await transact('strict', async (transaction) => {
+      const { replicaId, replica, pending } = await this.readOtherTabs(transaction)
+      const before = replica.versionVector()
+      make(replica, Date.now())
+      const made = replica.missingFrom(before)
+      await Promise.all(
+        made.flatMap((operation) => {
+          const key = this.keyOf(operation)
+          const value = operationToJson(operation)
+          // Unlike put, add fails if the key is taken.
+          return [
+            transaction.objectStore('operations').add(value, key),
+            transaction.objectStore('pending').add(value, key),
+          ]
+        }),
+      )
+      return { replicaId, replica, pending: [...pending, ...made] }
+    })
+  }
+
+  /** Take in operations from the server. They are here at once, also if saving them fails. */
+  async receive(operations: readonly Operation[]): Promise<void> {
+    this.loaded.replica.receive(operations)
+    await transact('relaxed', async (transaction) => {
+      // Another tab may have emptied the saved copy, and these alone are not the whole trip.
+      if (!(await this.isCurrent(transaction))) return
+      const store = transaction.objectStore('operations')
+      await Promise.all(
+        operations.map((operation) => store.put(operationToJson(operation), this.keyOf(operation))),
+      )
+    })
+  }
+
+  /** Note what the server has stored, as the last sequence number of each replica. */
+  async acknowledge(stored: Readonly<Record<string, number>>): Promise<void> {
+    const isStored = ({ id }: Operation) => id.seq <= (stored[id.replicaId] ?? 0)
+    const replicaIds = new Set(this.pending.filter(isStored).map(({ id }) => id.replicaId))
+    if (replicaIds.size === 0) return
+    await transact('relaxed', async (transaction) => {
+      const store = transaction.objectStore('pending')
+      await Promise.all(
+        [...replicaIds].map((id) => store.delete(this.keysOf(id, 1, stored[id] ?? 0))),
+      )
+    })
+    const pending = this.pending.filter((operation) => !isStored(operation))
+    this.loaded = { ...this.loaded, pending }
+  }
+
+  /** Never use this replica's ID again, but keep what it left pending on this trip. */
+  async retire(): Promise<void> {
+    // Otherwise an earlier replica made those, and is retired already.
+    if (!this.pending.some(({ id }) => id.replicaId === this.replicaId)) return
+    this.loaded = await transact('strict', async (transaction) => {
+      if (await this.isCurrent(transaction))
+        await transaction.objectStore('replica').delete(CURRENT)
+      return load(transaction, this.tripId, this.userId)
+    })
+  }
+
+  /** Drop the saved copy with its pending operations, and never use this replica's ID again. */
+  async startAgain(): Promise<void> {
+    this.loaded = await transact('strict', async (transaction) => {
+      // Otherwise another tab has done so already, and may have made new changes since.
+      if (await this.isCurrent(transaction)) {
+        const trip = keysUnder([this.userId, this.tripId])
+        await Promise.all([
+          transaction.objectStore('replica').delete(CURRENT),
+          transaction.objectStore('operations').delete(trip),
+          transaction.objectStore('pending').delete(trip),
+        ])
+      }
+      return load(transaction, this.tripId, this.userId)
+    })
+  }
+
+  /** What is here and in other tabs, so that the next sequence number is not used yet. */
+  private async readOtherTabs(transaction: Transaction): Promise<Loaded> {
+    if (!(await this.isCurrent(transaction))) return load(transaction, this.tripId, this.userId)
+    const { replicaId, replica } = this.loaded
+    const lastSeq = () => replica.versionVector()[replicaId] ?? 0
+    const unseen = this.keysOf(replicaId, lastSeq() + 1, Number.MAX_SAFE_INTEGER)
+    const store = transaction.objectStore('operations')
+    const unseenCount = await store.count(unseen)
+    if (unseenCount === 0) return this.loaded
+
+    // All of them, because those operations may depend on others that are only in the other tab.
+    const newSeq = lastSeq() + unseenCount
+    replica.receive(await readOperations(store, this.tripId, this.userId))
+    if (lastSeq() !== newSeq) throw new Error('an earlier change waits for a missing operation')
+    return {
+      replicaId,
+      replica,
+      pending: await readPending(transaction, this.tripId, this.userId),
+    }
+  }
+
+  private async isCurrent(transaction: Transaction): Promise<boolean> {
+    const saved = await transaction.objectStore('replica').get(CURRENT)
+    return saved?.id === this.loaded.replicaId
+  }
+
+  private keyOf({ id }: Operation): OperationKey {
+    return [this.userId, this.tripId, id.replicaId, id.seq]
+  }
+
+  private keysOf(replicaId: string, first: number, last: number): IDBKeyRange {
+    const key = [this.userId, this.tripId, replicaId]
+    return IDBKeyRange.bound([...key, first], [...key, last])
+  }
+}
+
+/** Start using this browser as this user, and find their trips that have pending operations. */
+export async function startAsUser(userId: string): Promise<string[]> {
+  return transact('strict', async (transaction) => {
+    // Now and not only once they open a trip, because anyone else's replica is retired.
+    await claimReplica(transaction, userId)
+    const keys = await transaction.objectStore('pending').getAllKeys(keysUnder([userId]))
+    return [...new Set(keys.map(([, tripId]) => tripId))]
+  })
+}
+
+async function load(transaction: Transaction, tripId: string, userId: string): Promise<Loaded> {
+  const replicaId = await claimReplica(transaction, userId)
+  const replica = new Replica(replicaId, userId)
+  replica.receive(await readOperations(transaction.objectStore('operations'), tripId, userId))
+  return { replicaId, replica, pending: await readPending(transaction, tripId, userId) }
+}
+
+/** The ID of this browser's replica, which is a new one unless the user had it last. */
+async function claimReplica(transaction: Transaction, userId: string): Promise<string> {
+  const store = transaction.objectStore('replica')
+  const saved = await store.get(CURRENT)
+  if (saved?.userId === userId) return saved.id
+  const id = newReplicaId()
+  await store.put({ id, userId }, CURRENT)
+  return id
+}
+
+/** The pending operations by time. A retired replica may have some, and later ones need those. */
+async function readPending(
+  transaction: Transaction,
+  tripId: string,
+  userId: string,
+): Promise<Operation[]> {
+  const operations = await readOperations(transaction.objectStore('pending'), tripId, userId)
+  return operations.toSorted(
+    ({ timestamp: a }, { timestamp: b }) => a.wallMs - b.wallMs || a.counter - b.counter,
+  )
+}
+
+async function readOperations(
+  store: { getAll(range: IDBKeyRange): Promise<unknown[]> },
+  tripId: string,
+  userId: string,
+): Promise<Operation[]> {
+  return (await store.getAll(keysUnder([userId, tripId]))).map(operationFromJson)
+}
+
+/** Every key that starts with these parts. An array sorts after any text or number. */
+function keysUnder(start: string[]): IDBKeyRange {
+  return IDBKeyRange.bound(start, [...start, []])
+}
+
+function newReplicaId(): string {
+  // Not crypto.randomUUID, which browsers offer only over HTTPS and on localhost.
+  const bytes = crypto.getRandomValues(new Uint8Array(REPLICA_ID_BYTES))
+  return Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('')
+}

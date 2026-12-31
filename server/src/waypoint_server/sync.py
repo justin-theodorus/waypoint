@@ -31,6 +31,7 @@ from waypoint_server.history import (
     find_missing_operations,
     now_ms,
     read_operation,
+    read_version_vector,
 )
 from waypoint_server.members import is_member
 from waypoint_server.sessions import SESSION_COOKIE, find_user_by_session
@@ -152,7 +153,10 @@ def sync_routes(postgres: AsyncConnectionPool) -> APIRouter:
                 connection.finish()
 
     async def _serve(connection: Connection, user: User) -> None:
-        trip_id, version_vector = _read_hello(await connection.receive())
+        trip_id, user_id, version_vector = _read_hello(await connection.receive())
+        if user_id not in (None, user.id):
+            # Its operations are by the other user, so all of them would be rejected.
+            raise ClosingError("signed_out", "Someone else has signed in.")
         async with postgres.connection() as database:
             if not await is_member(database, trip_id, user):
                 raise ClosingError(
@@ -162,8 +166,17 @@ def sync_routes(postgres: AsyncConnectionPool) -> APIRouter:
         rooms.enter(trip_id, connection)
         try:
             async with postgres.connection() as database:
+                stored = await read_version_vector(database, trip_id)
                 missing = await find_missing_operations(database, trip_id, version_vector)
-            connection.send({"type": "catchup", "ops": missing, "server_time": now_ms()})
+            connection.send(
+                {
+                    "type": "catchup",
+                    "ops": missing,
+                    # Which of its own operations the replica does not have to send again.
+                    "version_vector": stored,
+                    "server_time": now_ms(),
+                }
+            )
             while True:
                 values = _read_ops(await connection.receive())
                 await _accept(connection, trip_id, user, values)
@@ -228,12 +241,15 @@ async def _authenticate(postgres: AsyncConnectionPool, session: str | None) -> U
     raise ClosingError("signed_out", "Sign in first.")
 
 
-def _read_hello(message: dict[str, Any]) -> tuple[str, dict[str, int]]:
+def _read_hello(message: dict[str, Any]) -> tuple[str, str | None, dict[str, int]]:
+    """The trip, the user that the replica belongs to if it says so, and its version vector."""
     trip_id, vector = message.get("trip_id"), message.get("version_vector")
+    user_id = message.get("user_id")
     if (
         message["type"] != "hello"
         or not isinstance(trip_id, str)
         or not is_hex_id(trip_id)
+        or not isinstance(user_id, str | None)
         or not isinstance(vector, dict)
         or type(message.get("format_version")) is not int
     ):
@@ -243,7 +259,7 @@ def _read_hello(message: dict[str, Any]) -> tuple[str, dict[str, int]]:
             OperationId(replica_id, seq)
     except InvalidOperationError as error:
         raise _malformed(f"The version vector is not valid: {error}.") from error
-    return trip_id, vector
+    return trip_id, user_id, vector
 
 
 def _read_ops(message: dict[str, Any]) -> list[object]:

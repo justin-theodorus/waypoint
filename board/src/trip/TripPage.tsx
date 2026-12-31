@@ -7,7 +7,8 @@ import { Alert, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { formatDates } from '@/dates'
 import { Board } from '@/trip/Board'
-import type { TripStatus } from '@/trip/TripSync'
+import { ConnectionIndicator } from '@/trip/ConnectionIndicator'
+import type { TripState } from '@/trip/TripSync'
 import { useTripSync } from '@/trip/useTripSync'
 
 interface Props {
@@ -22,8 +23,7 @@ export function TripPage(props: Props) {
 
 function OpenTrip({ tripId, user, onSignedOut }: Props & { tripId: string }) {
   const { sync, state } = useTripSync(tripId, user.id)
-  const { status, trip, isChangeRefused } = state
-  const isOpen = status === 'live' || status === 'connecting'
+  const { status, connection, trip } = state
 
   useEffect(() => {
     if (status === 'signed-out') onSignedOut()
@@ -31,14 +31,17 @@ function OpenTrip({ tripId, user, onSignedOut }: Props & { tripId: string }) {
 
   return (
     <div data-wide className="flex flex-col gap-4">
-      <Button asChild variant="link" className="self-start px-0">
-        <Link to="/">
-          <ArrowLeft />
-          Your trips
-        </Link>
-      </Button>
-      <Notice status={status} hasTrip={trip !== null} isChangeRefused={isChangeRefused} />
-      {trip && isOpen && (
+      <div className="flex items-center justify-between gap-4">
+        <Button asChild variant="link" className="px-0">
+          <Link to="/">
+            <ArrowLeft />
+            Your trips
+          </Link>
+        </Button>
+        {status === 'open' && <ConnectionIndicator status={connection} />}
+      </div>
+      <Notice state={state} />
+      {trip && status === 'open' && (
         <>
           <TripHeader trip={trip} />
           <Board trip={trip} sync={sync} />
@@ -60,28 +63,19 @@ function TripHeader({ trip }: { trip: Trip }) {
   )
 }
 
-interface NoticeProps {
-  status: TripStatus
-  hasTrip: boolean
-  isChangeRefused: boolean
+const FAILED_CHANGES = {
+  refused: 'Changes you made here were not accepted, so they are not on the trip.',
+  unsaved: 'Your last change could not be saved in this browser, so it is not on the trip.',
 }
 
-function Notice({ status, hasTrip, isChangeRefused }: NoticeProps) {
-  const messages = {
-    connecting: hasTrip
-      ? 'Connection lost. Keep this page open, or changes you make now will be lost.'
-      : 'Opening the trip.',
-    live: null,
-    'signed-out': null,
-    'no-access': 'This trip does not exist, or you are not a member of it.',
-    unreadable: 'This trip cannot be shown. Reload the page to try again.',
-  }
-  const message = messages[status]
+function Notice({ state }: { state: TripState }) {
+  const { failedChange } = state
+  const message = explain(state)
   return (
     <>
-      {isChangeRefused && (
+      {failedChange && (
         <Alert variant="destructive">
-          <AlertTitle>Your last change was not accepted, so it is not on the trip.</AlertTitle>
+          <AlertTitle>{FAILED_CHANGES[failedChange]}</AlertTitle>
         </Alert>
       )}
       {message && (
@@ -91,4 +85,24 @@ function Notice({ status, hasTrip, isChangeRefused }: NoticeProps) {
       )}
     </>
   )
+}
+
+function explain({ status, connection, trip }: TripState): string | null {
+  switch (status) {
+    case 'open':
+      if (connection === 'offline') {
+        return trip
+          ? 'You are offline. Your changes are saved in this browser and sent when you are back online.'
+          : 'This trip is not saved in this browser yet. It opens when you are online.'
+      }
+      return trip ? null : 'Opening the trip.'
+    case 'signed-out':
+      return null
+    case 'no-access':
+      return 'This trip does not exist, or you are not a member of it.'
+    case 'unreadable':
+      return 'This trip cannot be shown. Reload the page to try again.'
+    case 'no-storage':
+      return 'This browser does not let Waypoint save the trip. Free up some space or leave private browsing, then reload the page.'
+  }
 }

@@ -4,14 +4,14 @@ import { useCallback, useId, useRef, useState } from 'react'
 import { MAX_STOPS } from '@/limits'
 import { DayColumn } from '@/trip/DayColumn'
 import { DeletedStop } from '@/trip/DeletedStop'
-import { allStops, findStop, isSameId, isSameSpot, otherStops } from '@/trip/places'
+import { allStops, findStop, isSameId, isSameSpot, type Landing, otherStops } from '@/trip/places'
 import { StopCard, type StopPart } from '@/trip/StopCard'
-import { stopChanges } from '@/trip/stopChanges'
+import { type FieldChange, stopChanges } from '@/trip/stopChanges'
 import { StopDragArea } from '@/trip/StopDragArea'
 import { StopEditor } from '@/trip/StopEditor'
 import { StopLimit } from '@/trip/StopLimit'
 import type { TripSync } from '@/trip/TripSync'
-import { useStopMove } from '@/trip/useStopMove'
+import { type Means, useStopMove } from '@/trip/useStopMove'
 
 interface FocusRequest {
   readonly stop: OperationId
@@ -33,10 +33,19 @@ export function Board({ trip, sync }: Props) {
   const [deleted, setDeleted] = useState<Stop | null>(null)
   const [focusRequest, setFocusRequest] = useState<FocusRequest | null>(null)
   const clearFocusRequest = useCallback(() => setFocusRequest(null), [])
-  const stopMove = useStopMove(trip, (stop, day, after, by) => {
-    changes.move(stop, day, after)
-    if (by === 'keyboard') setFocusRequest({ stop, part: 'handle' })
-  })
+  /** Focus a stop after a change, unless the user has gone elsewhere while it was saved. */
+  function focusIfLost(request: FocusRequest) {
+    const { activeElement } = document
+    if (!activeElement || activeElement === document.body) setFocusRequest(request)
+  }
+
+  async function moveStop(stop: OperationId, landing: Landing, by: Means) {
+    await changes.move(stop, landing)
+    // Only now is there a card on another day to focus.
+    if (by === 'keyboard') focusIfLost({ stop, part: 'handle' })
+  }
+
+  const stopMove = useStopMove(trip, (stop, landing, by) => void moveStop(stop, landing, by))
   const { move, spot, current } = stopMove
 
   // The editor keeps showing the last version of a stop that someone deletes.
@@ -47,6 +56,34 @@ export function Board({ trip, sync }: Props) {
   const stopCount = allStops(trip).length
   const canAddStop = stopCount < MAX_STOPS
   const isLanding = move && spot && current && !isSameSpot(spot, current)
+
+  /** Close the editor, unless it shows another stop by now. */
+  function closeEditor(stop: OperationId) {
+    setOpened((shown) => (shown && isSameId(shown.id, stop) ? null : shown))
+  }
+
+  async function saveStop(stop: OperationId, fields: readonly FieldChange[]) {
+    const isSaved = await changes.setFields(stop, fields)
+    if (isSaved) closeEditor(stop)
+    return isSaved
+  }
+
+  async function deleteStop(stop: Stop) {
+    const isSaved = await changes.delete(stop.id)
+    if (isSaved) {
+      isUndoNext.current = true
+      closeEditor(stop.id)
+      setDeleted(stop)
+    }
+    return isSaved
+  }
+
+  async function undoDelete(stop: Stop) {
+    setDeleted(null)
+    if (await changes.restore(stop.id)) focusIfLost({ stop: stop.id, part: 'name' })
+    else setDeleted(stop)
+  }
+
   return (
     <>
       <StopLimit count={stopCount} />
@@ -67,7 +104,7 @@ export function Board({ trip, sync }: Props) {
                 : undefined
             }
             isLandingFollowed={move?.by === 'keyboard'}
-            onAddStop={(name) => changes.add(day.id, day.stops.at(-1)?.id ?? null, name)}
+            onAddStop={(name) => void changes.add(day.id, name)}
           >
             {(stop) => {
               const isMoving = move !== null && isSameId(move.stop.id, stop.id)
@@ -98,11 +135,7 @@ export function Board({ trip, sync }: Props) {
             stop={deleted}
             canRestore={canAddStop}
             undoButton={undoButton}
-            onUndo={() => {
-              changes.restore(deleted.id)
-              setFocusRequest({ stop: deleted.id, part: 'name' })
-              setDeleted(null)
-            }}
+            onUndo={() => void undoDelete(deleted)}
             onDismiss={() => setDeleted(null)}
           />
         )}
@@ -113,16 +146,8 @@ export function Board({ trip, sync }: Props) {
           stop={opened}
           isDeleted={!openedNow}
           canRestore={canAddStop}
-          onSave={(fields) => {
-            setOpened(null)
-            changes.setFields(opened.id, fields)
-          }}
-          onDelete={() => {
-            isUndoNext.current = true
-            setOpened(null)
-            setDeleted(opened)
-            changes.delete(opened.id)
-          }}
+          onSave={(fields) => saveStop(opened.id, fields)}
+          onDelete={() => deleteStop(opened)}
           onRestore={() => changes.restore(opened.id)}
           onClose={() => setOpened(null)}
           onCloseAutoFocus={(event) => {

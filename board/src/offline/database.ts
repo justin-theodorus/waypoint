@@ -1,0 +1,71 @@
+import { type DBSchema, type IDBPDatabase, type IDBPTransaction, openDB } from 'idb'
+
+const NAME = 'waypoint'
+const VERSION = 1
+const STORES = ['replica', 'operations', 'pending'] as const
+
+/** The user, the trip, the replica and the sequence number, so that a key range covers a trip. */
+export type OperationKey = [userId: string, tripId: string, replicaId: string, seq: number]
+
+/** Everything Waypoint keeps in this browser profile. Operations are JSON, as they are sent. */
+interface Schema extends DBSchema {
+  /** The one replica here, under CURRENT. It belongs to whoever signed in last. */
+  replica: { key: string; value: { id: string; userId: string } }
+  /** The full copy of each trip, pending operations included. */
+  operations: { key: OperationKey; value: unknown }
+  pending: { key: OperationKey; value: unknown }
+}
+
+export type Transaction = IDBPTransaction<Schema, (typeof STORES)[number][], 'readwrite'>
+
+let opening: Promise<IDBPDatabase<Schema>> | undefined
+
+/**
+ * Do something with the database, whole or not at all.
+ *
+ * The work may only wait for the database itself, or the transaction ends early. A strict one has
+ * reached the disk when this returns, so not even a power cut undoes it.
+ */
+export async function transact<Result>(
+  durability: 'strict' | 'relaxed',
+  work: (transaction: Transaction) => Promise<Result>,
+): Promise<Result> {
+  const database = await openDatabase()
+  const transaction = database.transaction([...STORES], 'readwrite', { durability })
+  try {
+    const result = await work(transaction)
+    await transaction.done
+    return result
+  } catch (error) {
+    const ended = transaction.done.catch(() => undefined)
+    try {
+      transaction.abort()
+    } catch {
+      // It has ended already, because it was a request that failed.
+    }
+    await ended
+    throw error
+  }
+}
+
+async function openDatabase(): Promise<IDBPDatabase<Schema>> {
+  opening ??= openDB<Schema>(NAME, VERSION, {
+    upgrade(database) {
+      for (const store of STORES) database.createObjectStore(store)
+    },
+    // The browser or another tab wants to delete or upgrade it.
+    blocking(_current, _blocked, event) {
+      opening = undefined
+      ;(event.target as IDBDatabase).close()
+    },
+    terminated() {
+      opening = undefined
+    },
+  })
+  try {
+    return await opening
+  } catch (error) {
+    opening = undefined
+    throw error
+  }
+}

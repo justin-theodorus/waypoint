@@ -2,15 +2,16 @@ import type { Locator, Page } from '@playwright/test'
 import { expect, test } from './test.ts'
 import {
   addStop,
+  connection,
   createTrip,
   day,
+  deleteStop,
+  handle,
   newEmail,
   openBrowser,
   openSharedTrip,
   stopsOn,
 } from './trips.ts'
-
-const handle = (page: Page, name: string) => page.getByRole('button', { name: `Move ${name}` })
 
 const announcement = (page: Page) => page.getByRole('status', { name: 'Moves' })
 
@@ -240,6 +241,7 @@ test('two people move the same stop at once and end with one copy', async ({ bro
   await ada.goto(`/trips/${tripId}`)
   await addStop(ada, 1, 'Belém Tower')
   await addStop(ada, 1, 'Sintra')
+  await expect(connection(ada)).toHaveText('Online')
   const releaseAda = await holdChanges(ada)
   const releaseGrace = await holdChanges(grace)
   for (const page of [ada, grace]) {
@@ -297,8 +299,3 @@ test('a move goes on when someone else changes the days, unless they delete the 
   await expect(stopsOn(grace, 3)).toHaveText(['First'])
   expect(errors).toEqual([])
 })
-
-async function deleteStop(page: Page, name: string) {
-  await page.getByRole('button', { name, exact: true }).click()
-  await page.getByRole('button', { name: 'Delete stop' }).click()
-}

@@ -1,4 +1,5 @@
 import type { OperationId, StopField } from '@waypoint/core'
+import { findStop, isSameId, type Landing, otherStops, resolveLanding } from '@/trip/places'
 import type { TripSync } from '@/trip/TripSync'
 
 export interface FieldChange {
@@ -6,16 +7,30 @@ export interface FieldChange {
   readonly value: string | null
 }
 
-/** Everything that the board can change about the stops of a trip. */
+/**
+ * Everything that the board can change about the stops of a trip. Each returns whether it was saved.
+ *
+ * Places are worked out in the replica, because what is shown may lack a change still being saved.
+ */
 export const stopChanges = (sync: TripSync) => ({
-  add: (day: OperationId, after: OperationId | null, name: string) =>
+  /** Add a stop below the others on a day. */
+  add: (day: OperationId, name: string) =>
     sync.change((replica, nowMs) => {
+      const stops = replica.trip().days.find(({ id }) => isSameId(id, day))?.stops
+      const after = stops?.at(-1)?.id ?? null
       const stop = replica.addStop({ day, after, nowMs })
       replica.setStopField(stop.id, 'name', name, { nowMs })
     }),
 
-  move: (stop: OperationId, day: OperationId, after: OperationId | null) =>
-    sync.change((replica, nowMs) => replica.moveStop(stop, { day, after, nowMs })),
+  /** Move a stop, unless someone has just deleted it or the day it is to land on. */
+  move: (stop: OperationId, landing: Landing) =>
+    sync.change((replica, nowMs) => {
+      const trip = replica.trip()
+      const spot = resolveLanding(trip, stop, landing)
+      if (!spot || !findStop(trip, stop)) return
+      const above = otherStops(trip.days[spot.dayIndex], stop)[spot.index - 1]
+      replica.moveStop(stop, { day: landing.day, after: above?.id ?? null, nowMs })
+    }),
 
   setFields: (stop: OperationId, changes: readonly FieldChange[]) =>
     sync.change((replica, nowMs) => {
