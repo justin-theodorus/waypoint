@@ -6,7 +6,6 @@ from collections.abc import Callable
 from starlette.websockets import WebSocket
 from uvicorn.protocols.websockets.websockets_sansio_impl import WebSocketsSansIOProtocol
 
-STALL_TIMEOUT_SECONDS = 20
 _CUT_OFF = "waypoint.cut_off"
 
 
@@ -39,8 +38,8 @@ class CuttableProtocol(WebSocketsSansIOProtocol):
         unsent = self.transport.get_write_buffer_size()
         if unsent_before is not None and unsent >= unsent_before:
             self.transport.abort()
-        else:
-            self._schedule(STALL_TIMEOUT_SECONDS, self._cut_off_if_stalled, unsent)
+        elif self.ping_timeout is not None:
+            self._schedule(self.ping_timeout, self._cut_off_if_stalled, unsent)
 
     def _schedule(self, seconds: float, call: Callable[..., None], *args: object) -> None:
         self._cancel()

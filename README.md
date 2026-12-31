@@ -184,5 +184,6 @@ Traces contain no emails, names, trip contents or queries, and no IDs of users, 
 | `WAYPOINT_TRACES_URL` | Where to send traces, over OTLP and HTTP, such as `http://127.0.0.1:4318/v1/traces`. Nothing is traced by default |
 | `WAYPOINT_TRACE_RATIO` | The share of messages with operations to trace, from `0` to `1`. The server that receives a message decides for the others too. `1` by default |
 | `WAYPOINT_CONNECTIONS_PER_SECOND` | How many new connections a server takes on per second. It turns the rest away, and they try again later. 100 by default |
+| `WAYPOINT_PING_SECONDS` | How often a server checks that a replica is still there. It lets go of one that does not answer and takes nothing for as long. 20 seconds by default |
 | `WAYPOINT_LOCAL` | `1` prints sign-in codes to the log when no mail server is set, and lets the session cookie travel over plain HTTP. Never set it on a public server |
 | `FORWARDED_ALLOW_IPS` | Uvicorn's list of proxies to trust. Behind a proxy it must name that proxy, or everyone shares one rate limit. Never use `*`, which lets clients invent addresses |

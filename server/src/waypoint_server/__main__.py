@@ -59,7 +59,7 @@ def main() -> None:
 
     settings = load_settings()
     if arguments.command == "serve":
-        _serve(arguments.host, arguments.port, arguments.fd, arguments.reload)
+        _serve(arguments, settings.ping_seconds)
     elif arguments.command == "migrate":
         asyncio.run(_migrate(settings))
     elif arguments.command == "add-member":
@@ -74,16 +74,18 @@ def _email(value: str) -> str:
     return TypeAdapter[str](Email).validate_python(value)
 
 
-def _serve(host: str, port: int, fd: int | None, reload: bool) -> None:
+def _serve(arguments: argparse.Namespace, ping_seconds: int) -> None:
     uvicorn.run(
         "waypoint_server.app:create_app",
         factory=True,
-        host=host,
-        port=port,
-        fd=fd,
-        reload=reload,
+        host=arguments.host,
+        port=arguments.port,
+        fd=arguments.fd,
+        reload=arguments.reload,
         ws=CuttableProtocol,
         ws_max_size=MAX_MESSAGE_BYTES,
+        ws_ping_interval=ping_seconds,
+        ws_ping_timeout=ping_seconds,
     )
 
 

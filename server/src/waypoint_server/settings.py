@@ -13,6 +13,8 @@ COMPARE_INTERVAL_SECONDS = 5
 # Leaves a server time for those who are already connected.
 CONNECTIONS_PER_SECOND = 100
 
+PING_SECONDS = 20
+
 
 @dataclass(frozen=True)
 class SmtpSettings:
@@ -40,6 +42,8 @@ class Settings:
     secure_cookies: bool
     compare_interval_seconds: int
     connections_per_second: int
+    # How often to ping a replica, and how long it may then take nothing.
+    ping_seconds: int
     # None serves no metrics.
     metrics_address: Address | None
     # Where a collector takes traces over OTLP. None traces nothing.
@@ -67,6 +71,7 @@ def load_settings() -> Settings:
         connections_per_second=_whole_number(
             "WAYPOINT_CONNECTIONS_PER_SECOND", CONNECTIONS_PER_SECOND
         ),
+        ping_seconds=_whole_number("WAYPOINT_PING_SECONDS", PING_SECONDS),
         metrics_address=_address("WAYPOINT_METRICS_ADDRESS"),
         traces_url=_http_url("WAYPOINT_TRACES_URL"),
         trace_ratio=_ratio("WAYPOINT_TRACE_RATIO"),

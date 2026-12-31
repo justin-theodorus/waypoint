@@ -60,9 +60,9 @@ class Connection:
     def send_operations(self, *operations: Operation) -> None:
         self.send({"type": "ops", "ops": [operation_to_json(each) for each in operations]})
 
-    def receive(self) -> dict[str, Any]:
+    def receive(self, timeout: float = ANSWER_TIMEOUT_SECONDS) -> dict[str, Any]:
         """The next message, after answering any comparison before it as every replica does."""
-        while (message := self.receive_any())["type"] == "vector":
+        while (message := self.receive_any(timeout))["type"] == "vector":
             own = self.replica.version_vector()
             if any(seq > own.get(each, 0) for each, seq in message["version_vector"].items()):
                 self.send({"type": "vector", "version_vector": own})
@@ -72,8 +72,8 @@ class Connection:
             self.replica.receive(map(operation_from_json, message["ops"]))
         return message
 
-    def receive_any(self) -> dict[str, Any]:
-        message = json.loads(self.socket.recv(timeout=ANSWER_TIMEOUT_SECONDS))
+    def receive_any(self, timeout: float = ANSWER_TIMEOUT_SECONDS) -> dict[str, Any]:
+        message = json.loads(self.socket.recv(timeout=timeout))
         assert isinstance(message, dict)
         return message
 

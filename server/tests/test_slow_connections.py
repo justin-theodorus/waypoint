@@ -12,8 +12,9 @@ from urllib.parse import urlsplit
 from uuid import uuid4
 
 import psycopg
-from waypoint_core import Operation, Replica
-from websockets.exceptions import ConnectionClosed, InvalidStatus
+import pytest
+from waypoint_core import Operation, Replica, Trip
+from websockets.exceptions import ConnectionClosed, ConnectionClosedError, InvalidStatus
 
 from .conftest import AddMember, CreateUsers, Server, SignedInUser, StartServer
 from .metrics_client import start_measured, wait_for_metric
@@ -41,6 +42,9 @@ MESSAGES_PER_MEASUREMENT = 10
 MAX_GROWTH_BYTES = 20 * MEGABYTE
 # More than the server lets wait for one connection, if it were not a catch-up.
 LONG_CATCH_UP_NOTES = 35
+# About 9 MB when sent, so more than the system takes on behalf of a stalled reader.
+CATCH_UP_MESSAGES = 5
+NOTES_PER_CATCH_UP_MESSAGE = 20
 # Small, so that the system does not take much on behalf of a stalled reader.
 RECEIVE_BUFFER_BYTES = 65_536
 
@@ -128,6 +132,36 @@ def test_a_long_catch_up_is_sent_however_much_is_already_waiting(
             assert joining.receive()["type"] in ("catchup", "ops")
 
 
+def test_a_stalled_reader_is_cut_off_on_a_trip_where_nothing_happens(
+    start_server: StartServer, create_users: CreateUsers
+) -> None:
+    server = start_measured(start_server, WAYPOINT_PING_SECONDS="1")
+    [ada] = create_users(1)
+    trip_id, _ = _create_long_trip(server, ada)
+
+    with _open_plain(server, ada) as (stalled, may_read):
+        may_read.clear()
+        stalled.say_hello(trip_id)
+        wait_for_metric(server, "waypoint_connections", 1)
+        wait_for_metric(server, "waypoint_connections", 0)
+
+
+def test_a_slow_reader_gets_all_of_a_long_catch_up(
+    start_server: StartServer, create_users: CreateUsers
+) -> None:
+    server = start_server(WAYPOINT_PING_SECONDS="2")
+    [ada] = create_users(1)
+    trip_id, trip = _create_long_trip(server, ada)
+
+    with _open_plain(server, ada, seconds_per_read=0.04) as (slow, _):
+        slow.say_hello(trip_id)
+        assert slow.receive(timeout=30)["type"] == "catchup"
+        assert slow.replica.trip() == trip
+        # It answered a ping too late, so this did take longer than a stalled reader gets.
+        with pytest.raises(ConnectionClosedError, match="keepalive ping timeout"):
+            slow.receive()
+
+
 def test_connections_that_come_too_fast_are_turned_away_and_can_come_back(
     start_server: StartServer, create_users: CreateUsers
 ) -> None:
@@ -159,6 +193,18 @@ def test_connections_that_come_too_fast_are_turned_away_and_can_come_back(
             assert returned.replica.trip() == author.replica.trip()
 
 
+def _create_long_trip(server: Server, owner: SignedInUser) -> tuple[str, Trip | None]:
+    trip_id = create_trip(server, owner)
+    with _open_plain(server, owner) as (author, _):
+        author.join(trip_id)
+        stop = _add_stop(author)
+        for _ in range(CATCH_UP_MESSAGES):
+            notes = _write_notes(author, stop, NOTES_PER_CATCH_UP_MESSAGE)
+            author.send_operations(*notes)
+            assert author.receive() == ack_of(*notes)
+    return trip_id, author.replica.trip()
+
+
 def _add_stop(author: Connection) -> Operation:
     stop = author.replica.add_stop(day=None, after=None, now_ms=now_ms())
     author.send_operations(stop)
@@ -179,26 +225,30 @@ def _write_notes(
 
 
 class _PausableSocket(socket.socket):
-    """Takes nothing from the network while it is paused."""
+    """Takes nothing from the network while it is paused, and otherwise as slowly as it is told."""
 
-    def __init__(self) -> None:
+    def __init__(self, seconds_per_read: float) -> None:
         super().__init__()
+        self._seconds_per_read = seconds_per_read
         self.may_read = threading.Event()
         self.may_read.set()
 
     def recv(self, bufsize: int, flags: int = 0) -> bytes:
         self.may_read.wait()
+        time.sleep(self._seconds_per_read)
         return super().recv(bufsize, flags)
 
 
 @contextlib.contextmanager
-def _open_plain(server: Server, user: SignedInUser) -> Iterator[tuple[Connection, threading.Event]]:
+def _open_plain(
+    server: Server, user: SignedInUser, seconds_per_read: float = 0
+) -> Iterator[tuple[Connection, threading.Event]]:
     """A connection, and an event to clear when it has to stop reading.
 
     Without compression, which would take most of the time.
     """
     address = urlsplit(server.url)
-    with _PausableSocket() as plain:
+    with _PausableSocket(seconds_per_read) as plain:
         plain.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, RECEIVE_BUFFER_BYTES)
         plain.connect((address.hostname, address.port))
         with open_socket(
