@@ -1,4 +1,5 @@
 import re
+from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import date
 from typing import Any, Literal, get_args
@@ -223,6 +224,25 @@ class SetStopLocation:
 
 
 @dataclass(frozen=True, slots=True)
+class SetVote:
+    """Give the author's vote on a stop, True for yes and False for no, or take it back with None.
+
+    The voter is the author of the operation, so nobody can vote for someone else.
+    """
+
+    stop: OperationId
+    value: bool | None
+
+    def __post_init__(self) -> None:
+        if self.value is not None and type(self.value) is not bool:
+            raise InvalidOperationError("a vote must be true, false or null")
+
+    @property
+    def references(self) -> tuple[OperationId, ...]:
+        return (self.stop,)
+
+
+@dataclass(frozen=True, slots=True)
 class DeleteStop:
     """Take a stop off the trip until it is restored (ADR 0003)."""
 
@@ -254,6 +274,7 @@ type Change = (
     | MoveStop
     | SetStopField
     | SetStopLocation
+    | SetVote
     | DeleteStop
     | RestoreStop
 )
@@ -280,15 +301,41 @@ class Operation:
             raise InvalidOperationError("an operation can only refer to earlier ones")
 
 
+@dataclass(frozen=True, slots=True)
+class Snapshot:
+    """A trip that a replica can start from without every operation that led to it (ADR 0010).
+
+    It covers every operation up to its version vector, but holds only those that the trip still
+    depends on, in an order in which they can be applied.
+    """
+
+    version_vector: Mapping[str, int]
+    latest_timestamp: Timestamp
+    operations: tuple[Operation, ...]
+
+    def __post_init__(self) -> None:
+        for replica_id, seq in self.version_vector.items():
+            _require_hex_id("replica_id", replica_id)
+            _require_integer("seq", seq, minimum=1)
+        ids = {operation.id for operation in self.operations}
+        if len(ids) < len(self.operations):
+            raise InvalidOperationError("a snapshot can hold an operation only once")
+        if any(each.seq > self.version_vector.get(each.replica_id, 0) for each in ids):
+            raise InvalidOperationError("a snapshot must cover the operations it holds")
+        # A reference may be missing altogether, if what it refers to no longer matters.
+        later = set(ids)
+        for operation in self.operations:
+            if not later.isdisjoint(operation.change.references):
+                raise InvalidOperationError("a snapshot must hold operations in an order to apply")
+            later.discard(operation.id)
+
+
 def operation_to_json(operation: Operation) -> dict[str, object]:
     """The operation as a JSON object, with its keys always in the same order (ADR 0009)."""
     return {
         "format_version": operation.format_version,
         "id": _id_to_json(operation.id),
-        "timestamp": {
-            "wall_ms": operation.timestamp.wall_ms,
-            "counter": operation.timestamp.counter,
-        },
+        "timestamp": _timestamp_to_json(operation.timestamp),
         "author": operation.author,
         "change": _change_to_json(operation.change),
     }
@@ -296,19 +343,40 @@ def operation_to_json(operation: Operation) -> dict[str, object]:
 
 def operation_from_json(value: object) -> Operation:
     """Read a parsed JSON value, raising InvalidOperationError unless it is a valid operation."""
-    # First, because a newer format may have a different shape.
-    if isinstance(value, dict):
-        _require_known_format(value.get("format_version"))
-    operation = _read_object(
+    operation = _read_versioned_object(
         "operation", value, ("format_version", "id", "timestamp", "author", "change")
     )
-    timestamp = _read_object("timestamp", operation["timestamp"], ("wall_ms", "counter"))
     return Operation(
         id=_read_id("id", operation["id"]),
-        timestamp=Timestamp(timestamp["wall_ms"], timestamp["counter"]),
+        timestamp=_read_timestamp("timestamp", operation["timestamp"]),
         author=operation["author"],
         change=_read_change(operation["change"]),
         format_version=operation["format_version"],
+    )
+
+
+def snapshot_to_json(snapshot: Snapshot) -> dict[str, object]:
+    """The snapshot as a JSON object."""
+    return {
+        "format_version": FORMAT_VERSION,
+        "version_vector": dict(sorted(snapshot.version_vector.items())),
+        "latest_timestamp": _timestamp_to_json(snapshot.latest_timestamp),
+        "operations": [operation_to_json(operation) for operation in snapshot.operations],
+    }
+
+
+def snapshot_from_json(value: object) -> Snapshot:
+    """Read a parsed JSON value, raising InvalidOperationError unless it is a valid snapshot."""
+    snapshot = _read_versioned_object(
+        "snapshot", value, ("format_version", "version_vector", "latest_timestamp", "operations")
+    )
+    version_vector, operations = snapshot["version_vector"], snapshot["operations"]
+    if not isinstance(version_vector, dict) or not isinstance(operations, list):
+        raise InvalidOperationError("a snapshot needs a version vector and a list of operations")
+    return Snapshot(
+        version_vector=version_vector,
+        latest_timestamp=_read_timestamp("latest_timestamp", snapshot["latest_timestamp"]),
+        operations=tuple(map(operation_from_json, operations)),
     )
 
 
@@ -350,6 +418,8 @@ def _change_to_json(change: Change) -> dict[str, object]:
                 "stop": _id_to_json(stop),
                 "location": None if location is None else _location_to_json(location),
             }
+        case SetVote(stop, vote):
+            return {"type": "set_vote", "stop": _id_to_json(stop), "value": vote}
         case DeleteStop(stop):
             return {"type": "delete_stop", "stop": _id_to_json(stop)}
         case RestoreStop(stop):
@@ -362,6 +432,10 @@ def _optional_id_to_json(operation_id: OperationId | None) -> dict[str, object] 
 
 def _id_to_json(operation_id: OperationId) -> dict[str, object]:
     return {"replica_id": operation_id.replica_id, "seq": operation_id.seq}
+
+
+def _timestamp_to_json(timestamp: Timestamp) -> dict[str, object]:
+    return {"wall_ms": timestamp.wall_ms, "counter": timestamp.counter}
 
 
 def _place_to_json(place: Place) -> dict[str, object]:
@@ -407,6 +481,9 @@ def _read_change(value: object) -> Change:
             return SetStopLocation(
                 _read_id("stop", change["stop"]), _read_location(change["location"])
             )
+        case "set_vote":
+            change = _read_object("change", value, ("type", "stop", "value"))
+            return SetVote(_read_id("stop", change["stop"]), change["value"])
         case "delete_stop":
             change = _read_object("change", value, ("type", "stop"))
             return DeleteStop(_read_id("stop", change["stop"]))
@@ -426,6 +503,11 @@ def _read_optional_id(name: str, value: object) -> OperationId | None:
     return None if value is None else _read_id(name, value)
 
 
+def _read_timestamp(name: str, value: object) -> Timestamp:
+    timestamp = _read_object(name, value, ("wall_ms", "counter"))
+    return Timestamp(timestamp["wall_ms"], timestamp["counter"])
+
+
 def _read_place(value: object) -> Place:
     place = _read_object("place", value, ("parent", "side"))
     return Place(_read_optional_id("parent", place["parent"]), place["side"])
@@ -443,6 +525,13 @@ def _read_object(name: str, value: object, keys: tuple[str, ...]) -> dict[str, A
     if not isinstance(value, dict) or value.keys() != set(keys):
         raise InvalidOperationError(f"{name} must be an object with the keys {', '.join(keys)}")
     return value
+
+
+def _read_versioned_object(name: str, value: object, keys: tuple[str, ...]) -> dict[str, Any]:
+    # First, because a newer format may have a different shape.
+    if isinstance(value, dict):
+        _require_known_format(value.get("format_version"))
+    return _read_object(name, value, keys)
 
 
 def _require_hex_id(name: str, value: object) -> None:

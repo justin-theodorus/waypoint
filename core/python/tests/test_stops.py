@@ -97,7 +97,14 @@ def test_a_new_stop_has_no_details() -> None:
     replica, _, _, [stop] = make_replicas(ideas=1)
 
     assert only_stop(replica) == Stop(
-        id=stop, name=None, time=None, notes=None, link=None, location=None
+        id=stop,
+        name=None,
+        time=None,
+        notes=None,
+        link=None,
+        location=None,
+        yes_votes=(),
+        no_votes=(),
     )
 
 
@@ -112,7 +119,9 @@ def test_concurrent_changes_to_different_fields_all_survive() -> None:
     exchange(a, b)
 
     assert only_stop(a) == only_stop(b)
-    assert only_stop(a) == Stop(stop, "Ramen", "19:30", "Cash only", "https://example.com", KYOTO)
+    assert only_stop(a) == Stop(
+        stop, "Ramen", "19:30", "Cash only", "https://example.com", KYOTO, (), ()
+    )
 
 
 def test_the_later_change_to_one_field_wins() -> None:
@@ -146,7 +155,7 @@ def test_a_field_can_be_cleared() -> None:
     a.set_stop_location(stop, None, now_ms=1)
     exchange(a, b)
 
-    assert only_stop(a) == only_stop(b) == Stop(stop, None, None, None, None, None)
+    assert only_stop(a) == only_stop(b) == Stop(stop, None, None, None, None, None, (), ())
 
 
 def test_a_stop_moves_within_a_day_to_another_day_and_to_ideas() -> None:
@@ -226,7 +235,7 @@ def test_delete_wins_over_concurrent_changes_and_a_restore_brings_them_back(othe
     a.restore_stop(stop, now_ms=1)
     exchange(a, b)
     assert layout(a) == layout(b) == [[], [stop], []]
-    assert only_stop(a) == only_stop(b) == Stop(stop, "Ramen", None, None, None, KYOTO)
+    assert only_stop(a) == only_stop(b) == Stop(stop, "Ramen", None, None, None, KYOTO, (), ())
 
 
 @pytest.mark.parametrize(("delete_ms", "is_shown"), [(1000, True), (9000, False)])

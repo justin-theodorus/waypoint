@@ -22,6 +22,8 @@ from waypoint_core.operations import (
     SetStopField,
     SetStopLocation,
     SetTripField,
+    SetVote,
+    Snapshot,
     StopField,
     Timestamp,
     TripField,
@@ -31,7 +33,10 @@ from waypoint_core.registers import Registers
 
 @dataclass(frozen=True, slots=True)
 class Stop:
-    """A stop that is on the trip. A detail is None until someone sets it, and once cleared."""
+    """A stop that is on the trip. A detail is None until someone sets it, and once cleared.
+
+    Votes are the IDs of the users who voted that way, in order. A user is in at most one of them.
+    """
 
     id: OperationId
     name: str | None
@@ -39,6 +44,8 @@ class Stop:
     notes: str | None
     link: str | None
     location: Location | None
+    yes_votes: tuple[str, ...]
+    no_votes: tuple[str, ...]
 
 
 @dataclass(frozen=True, slots=True)
@@ -75,22 +82,29 @@ class _StopPosition:
     place_id: OperationId
 
 
+_EMPTY_SNAPSHOT = Snapshot({}, Timestamp(0, 0), ())
+
+
 class Replica:
     """One replica's copy of one trip.
 
     Sequence numbers and version vectors belong to the trip, so a replica that holds several trips
-    counts from 1 in each. To reopen a saved replica, receive its saved operations before making a
-    change. Otherwise the change would reuse a sequence number.
+    counts from 1 in each. To reopen a saved replica, start from its snapshot, if it has one, and
+    receive its saved operations before making a change. Otherwise the change would reuse a sequence
+    number.
     """
 
-    def __init__(self, replica_id: str, author: str) -> None:
+    def __init__(self, replica_id: str, author: str, snapshot: Snapshot = _EMPTY_SNAPSHOT) -> None:
         if not is_hex_id(replica_id) or not is_hex_id(author):
             raise ValueError("replica_id and author must be lowercase hexadecimal")
         self._replica_id = replica_id
         self._author = author
-        self._latest = Timestamp(0, 0)
-        self._vector: dict[str, int] = {}
-        # In the order they were applied, so nothing comes before an operation it depends on.
+        self._latest = snapshot.latest_timestamp
+        self._snapshot_vector = dict(snapshot.version_vector)
+        self._snapshot_operations = snapshot.operations
+        self._vector = dict(snapshot.version_vector)
+        # Those after the snapshot, in the order they were applied, so nothing comes before an
+        # operation it depends on.
         self._applied: list[Operation] = []
         # Held operations, under the first missing operation that each one waits for.
         self._held: dict[OperationId, dict[OperationId, Operation]] = {}
@@ -107,6 +121,10 @@ class Replica:
         self._stop_deletions = Registers[OperationId, bool]()
         self._stop_fields = Registers[tuple[OperationId, StopField], str | None]()
         self._stop_locations = Registers[OperationId, Location | None]()
+        # The vote of each user on each stop.
+        self._votes = defaultdict[OperationId, Registers[str, bool | None]](Registers)
+        for operation in snapshot.operations:
+            self._merge(operation)
 
     def set_trip_field(self, field: TripField, value: str, *, now_ms: int) -> Operation:
         """Change a field here and return the operation to send to the other replicas.
@@ -173,6 +191,11 @@ class Replica:
         self._require_stop(stop)
         return self._change(SetStopLocation(stop, location), now_ms)
 
+    def set_vote(self, stop: OperationId, value: bool | None, *, now_ms: int) -> Operation:
+        """Vote yes (True) or no (False) as this replica's user, or take the vote back (None)."""
+        self._require_stop(stop)
+        return self._change(SetVote(stop, value), now_ms)
+
     def delete_stop(self, stop: OperationId, *, now_ms: int) -> Operation:
         self._require_stop(stop)
         return self._change(DeleteStop(stop), now_ms)
@@ -221,12 +244,40 @@ class Replica:
         return dict(self._vector)
 
     def missing_from(self, version_vector: Mapping[str, int]) -> list[Operation]:
-        """The operations applied here that a replica with this version vector does not have."""
+        """The operations applied here that a replica with this version vector does not have.
+
+        Raises ValueError if it lacks some that the snapshot this replica started from covers. They
+        cannot be listed here, so it needs a snapshot instead.
+        """
+        if any(
+            seq > version_vector.get(replica_id, 0)
+            for replica_id, seq in self._snapshot_vector.items()
+        ):
+            raise ValueError("operations from before the snapshot are missing")
         return [
             operation
             for operation in self._applied
             if operation.id.seq > version_vector.get(operation.id.replica_id, 0)
         ]
+
+    def snapshot(self) -> Snapshot:
+        """The trip as it is here, for a replica to start from. Held operations are left out."""
+        needed = {
+            *self._day_places,
+            *self._list_of_place,
+            *self._fields.winner_ids(),
+            *self._day_deletions.winner_ids(),
+            *self._stop_deletions.winner_ids(),
+            *self._stop_fields.winner_ids(),
+            *self._stop_locations.winner_ids(),
+            *(winner for votes in self._votes.values() for winner in votes.winner_ids()),
+        }
+        operations = (*self._snapshot_operations, *self._applied)
+        return Snapshot(
+            version_vector=self.version_vector(),
+            latest_timestamp=self._latest,
+            operations=tuple(operation for operation in operations if operation.id in needed),
+        )
 
     def _change(self, change: Change, now_ms: int) -> Operation:
         operation = Operation(
@@ -250,8 +301,11 @@ class Replica:
 
     def _apply(self, operation: Operation) -> None:
         self._vector[operation.id.replica_id] = operation.id.seq
-        self._latest = max(self._latest, operation.timestamp)
         self._applied.append(operation)
+        self._merge(operation)
+
+    def _merge(self, operation: Operation) -> None:
+        self._latest = max(self._latest, operation.timestamp)
         match operation.change:
             case SetTripField(field, value):
                 self._fields.write(field, value, operation)
@@ -273,6 +327,8 @@ class Replica:
                 self._stop_fields.write((stop, stop_field), text, operation)
             case SetStopLocation(stop, location):
                 self._stop_locations.write(stop, location, operation)
+            case SetVote(stop, vote):
+                self._votes[stop].write(operation.author, vote, operation)
             case DeleteStop(stop):
                 self._stop_deletions.write(stop, True, operation)
             case RestoreStop(stop):
@@ -332,6 +388,7 @@ class Replica:
         return position.day
 
     def _read_stop(self, stop: OperationId) -> Stop:
+        votes = self._votes[stop].values() if stop in self._votes else {}
         return Stop(
             id=stop,
             name=self._stop_fields.get((stop, "name")),
@@ -339,6 +396,8 @@ class Replica:
             notes=self._stop_fields.get((stop, "notes")),
             link=self._stop_fields.get((stop, "link")),
             location=self._stop_locations.get(stop),
+            yes_votes=tuple(sorted(user for user, vote in votes.items() if vote is True)),
+            no_votes=tuple(sorted(user for user, vote in votes.items() if vote is False)),
         )
 
     def _require_day(self, day: OperationId) -> None:

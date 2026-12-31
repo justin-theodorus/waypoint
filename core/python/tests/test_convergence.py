@@ -26,17 +26,22 @@ from waypoint_core import (
     RestoreStop,
     SetStopField,
     SetStopLocation,
+    SetVote,
     Stop,
     StopField,
     TripField,
     operation_from_json,
     operation_to_json,
+    snapshot_from_json,
+    snapshot_to_json,
 )
 
 QUICK_RUNS = 200
-REPLICA_IDS = ("a", "b", "c")
+# The user of each replica. One user has two.
+USERS = {"a": "f00d", "b": "f00d", "c": "beef"}
 
-replica_ids = st.sampled_from(REPLICA_IDS)
+# A replica that is replaced gets a new ID, but keeps its key in USERS.
+replica_ids = st.sampled_from(list(USERS))
 # So few times that clocks often tie, and often run backwards.
 times = st.integers(min_value=0, max_value=3)
 # Everything a text field accepts: no NUL and no lone surrogates.
@@ -60,6 +65,10 @@ type Layout = dict[OperationId | None, list[Stop]]
 def with_added_after[Item](items: list[Item], added: Item, after: Item | None) -> list[Item]:
     index = 0 if after is None else items.index(after) + 1
     return [*items[:index], added, *items[index:]]
+
+
+def new_stop(stop: OperationId) -> Stop:
+    return Stop(stop, None, None, None, None, None, (), ())
 
 
 def without(layout: Layout, stop: OperationId) -> Layout:
@@ -102,7 +111,7 @@ def expected_stops(operations: list[Operation]) -> dict[OperationId | None, set[
     """The stops of each day and of Ideas, worked out from the operations alone."""
     # An added stop has no details yet, whatever its timestamp.
     stops = {
-        operation.id: Stop(operation.id, None, None, None, None, None)
+        operation.id: new_stop(operation.id)
         for operation in operations
         if isinstance(operation.change, AddStop)
     }
@@ -118,6 +127,8 @@ def expected_stops(operations: list[Operation]) -> dict[OperationId | None, set[
                 stops[stop] = with_field(stops[stop], field, value)
             case SetStopLocation(stop, location):
                 stops[stop] = replace(stops[stop], location=location)
+            case SetVote(stop, vote):
+                stops[stop] = with_vote(stops[stop], operation.author, vote)
             case DeleteStop(stop):
                 deleted.add(stop)
             case RestoreStop(stop):
@@ -142,10 +153,17 @@ def with_field(stop: Stop, field: StopField, value: str | None) -> Stop:
             return replace(stop, link=value)
 
 
+def with_vote(stop: Stop, user: str, vote: bool | None) -> Stop:
+    yes_votes = {*stop.yes_votes} - {user} | ({user} if vote is True else set())
+    no_votes = {*stop.no_votes} - {user} | ({user} if vote is False else set())
+    return replace(stop, yes_votes=tuple(sorted(yes_votes)), no_votes=tuple(sorted(no_votes)))
+
+
 class ConvergenceMachine(RuleBasedStateMachine):
     def __init__(self) -> None:
         super().__init__()
-        self.replicas = {replica_id: Replica(replica_id, "f00d") for replica_id in REPLICA_IDS}
+        self.replicas = {key: Replica(key, user) for key, user in USERS.items()}
+        self.replica_ids = {key: key for key in USERS}
         self.operations: list[Operation] = []
         self.random = Random(0)
 
@@ -214,7 +232,7 @@ class ConvergenceMachine(RuleBasedStateMachine):
             day=day, after=None if after is None else after.id, now_ms=now_ms
         )
         self.operations.append(added)
-        stop = Stop(added.id, None, None, None, None, None)
+        stop = new_stop(added.id)
         expected = {**before, day: with_added_after(before[day], stop, after)}
         assert self.layout(replica_id) == expected
 
@@ -254,6 +272,14 @@ class ConvergenceMachine(RuleBasedStateMachine):
         assert (replica_id, replace(stop, location=location)) in self.shown_stops()
 
     @precondition(lambda self: self.shown_stops())
+    @rule(vote=st.sampled_from([True, False, None]), now_ms=times, data=st.data())
+    def set_vote(self, vote: bool | None, now_ms: int, data: st.DataObject) -> None:
+        replica_id, stop = data.draw(st.sampled_from(self.shown_stops()))
+        replica = self.replicas[replica_id]
+        self.operations.append(replica.set_vote(stop.id, vote, now_ms=now_ms))
+        assert (replica_id, with_vote(stop, USERS[replica_id], vote)) in self.shown_stops()
+
+    @precondition(lambda self: self.shown_stops())
     @rule(now_ms=times, data=st.data())
     def delete_stop(self, now_ms: int, data: st.DataObject) -> None:
         replica_id, stop = data.draw(st.sampled_from(self.shown_stops()))
@@ -280,7 +306,29 @@ class ConvergenceMachine(RuleBasedStateMachine):
     @rule(sender=replica_ids, receiver=replica_ids)
     def send_missing(self, sender: str, receiver: str) -> None:
         vector = self.replicas[receiver].version_vector()
-        self.deliver(receiver, self.replicas[sender].missing_from(vector))
+        missing = [
+            operation
+            for operation in self.applied(sender)
+            if operation.id.seq > vector.get(operation.id.replica_id, 0)
+        ]
+        try:
+            listed = self.replicas[sender].missing_from(vector)
+        except ValueError:
+            # It started from a snapshot that covers some of them, so they come from history.
+            listed = missing
+        assert in_order(listed) == in_order(missing)
+        self.deliver(receiver, listed)
+
+    @rule(replica_id=replica_ids, source=replica_ids)
+    def start_from_snapshot(self, replica_id: str, source: str) -> None:
+        """Reopen a replica from its own snapshot, or replace it by a new one from another's."""
+        if source != replica_id:
+            self.replica_ids[replica_id] += "1"
+        original = self.replicas[source]
+        loaded = self.load_snapshot(original, self.replica_ids[replica_id], USERS[replica_id])
+        assert loaded.trip() == original.trip()
+        assert loaded.version_vector() == original.version_vector()
+        self.replicas[replica_id] = loaded
 
     def set_trip_field(self, replica_id: str, field: TripField, value: str, now_ms: int) -> None:
         replica = self.replicas[replica_id]
@@ -294,11 +342,20 @@ class ConvergenceMachine(RuleBasedStateMachine):
     def replicas_showing_days(self) -> list[str]:
         return [replica_id for replica_id in self.replicas if self.shown_days(replica_id)]
 
+    def applied(self, replica_id: str) -> list[Operation]:
+        """The operations that a replica has, including those that its snapshot covers."""
+        vector = self.replicas[replica_id].version_vector()
+        return [
+            operation
+            for operation in self.operations
+            if operation.id.seq <= vector.get(operation.id.replica_id, 0)
+        ]
+
     def restorable_days(self) -> list[tuple[str, OperationId]]:
         return [
             (replica_id, operation.id)
-            for replica_id, replica in self.replicas.items()
-            for operation in replica.missing_from({})
+            for replica_id in self.replicas
+            for operation in self.applied(replica_id)
             if isinstance(operation.change, AddDay)
             and operation.id not in self.shown_days(replica_id)
         ]
@@ -319,14 +376,18 @@ class ConvergenceMachine(RuleBasedStateMachine):
         shown = {(replica_id, stop.id) for replica_id, stop in self.shown_stops()}
         return [
             (replica_id, operation.id)
-            for replica_id, replica in self.replicas.items()
-            for operation in replica.missing_from({})
+            for replica_id in self.replicas
+            for operation in self.applied(replica_id)
             if isinstance(operation.change, AddStop) and (replica_id, operation.id) not in shown
         ]
 
     def deliver(self, replica_id: str, operations: Iterable[Operation]) -> None:
         text = json.dumps([operation_to_json(operation) for operation in operations])
         self.replicas[replica_id].receive(operation_from_json(value) for value in json.loads(text))
+
+    def load_snapshot(self, original: Replica, replica_id: str, user: str) -> Replica:
+        text = json.dumps(snapshot_to_json(original.snapshot()))
+        return Replica(replica_id, user, snapshot_from_json(json.loads(text)))
 
     def teardown(self) -> None:
         # This one makes no changes, so it sees every operation in a random order.
@@ -348,6 +409,11 @@ class ConvergenceMachine(RuleBasedStateMachine):
             assert replica.trip() == reader.trip()
             assert replica.version_vector() == reader.version_vector()
             assert replica.missing_from(reader.version_vector()) == []
+            # Each kept the operations that still matter, whatever it saw or started from.
+            assert in_order([*replica.snapshot().operations]) == in_order(
+                [*reader.snapshot().operations]
+            )
+        assert self.load_snapshot(reader, "e", "f00d").trip() == reader.trip()
 
 
 TestConvergence = ConvergenceMachine.TestCase

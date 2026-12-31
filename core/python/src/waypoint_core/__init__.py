@@ -20,12 +20,16 @@ from waypoint_core.operations import (
     SetStopField,
     SetStopLocation,
     SetTripField,
+    SetVote,
     Side,
+    Snapshot,
     StopField,
     Timestamp,
     TripField,
     operation_from_json,
     operation_to_json,
+    snapshot_from_json,
+    snapshot_to_json,
 )
 from waypoint_core.replica import Day, Replica, Stop, Trip
 
@@ -50,7 +54,9 @@ __all__ = [
     "SetStopField",
     "SetStopLocation",
     "SetTripField",
+    "SetVote",
     "Side",
+    "Snapshot",
     "Stop",
     "StopField",
     "Timestamp",
@@ -59,4 +65,6 @@ __all__ = [
     "is_hex_id",
     "operation_from_json",
     "operation_to_json",
+    "snapshot_from_json",
+    "snapshot_to_json",
 ]

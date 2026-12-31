@@ -21,6 +21,7 @@ from waypoint_core import (
     SetStopField,
     SetStopLocation,
     SetTripField,
+    SetVote,
     StopField,
     Timestamp,
     operation_from_json,
@@ -81,6 +82,8 @@ CHANGES: list[tuple[Change, str]] = [
         SetStopLocation(STOP, None),
         f'{{"type":"set_stop_location",{STOP_TEXT},"location":null}}',
     ),
+    (SetVote(STOP, True), f'{{"type":"set_vote",{STOP_TEXT},"value":true}}'),
+    (SetVote(STOP, None), f'{{"type":"set_vote",{STOP_TEXT},"value":null}}'),
     (DeleteStop(STOP), f'{{"type":"delete_stop",{STOP_TEXT}}}'),
     (RestoreStop(STOP), f'{{"type":"restore_stop",{STOP_TEXT}}}'),
 ]
@@ -184,6 +187,10 @@ def test_refuses_a_missing_key(missing: str) -> None:
         {"change": {**SET_LOCATION, "location": {"latitude_e6": 0.5, "longitude_e6": 0}}},
         {"change": {**SET_LOCATION, "location": {"latitude_e6": 90_000_001, "longitude_e6": 0}}},
         {"change": {**SET_LOCATION, "location": {"latitude_e6": 0, "longitude_e6": -180_000_001}}},
+        {"change": {"type": "set_vote", "stop": STOP_JSON}},
+        {"change": {"type": "set_vote", "stop": None, "value": True}},
+        {"change": {"type": "set_vote", "stop": STOP_JSON, "value": 1}},
+        {"change": {"type": "set_vote", "stop": STOP_JSON, "value": "yes"}},
         # Half of a surrogate pair cannot be written as UTF-8.
         {"change": {"type": "set_trip_field", "field": "name", "value": "\ud83d"}},
         # Postgres cannot store NUL in text.
