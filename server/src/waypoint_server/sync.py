@@ -17,6 +17,7 @@ from waypoint_core import (
     OperationId,
     is_hex_id,
     operation_from_json,
+    operation_to_json,
 )
 
 from waypoint_server.history import (
@@ -25,6 +26,7 @@ from waypoint_server.history import (
     RefusedError,
     RejectedError,
     append_operations,
+    find_missing_operations,
     now_ms,
     read_operation,
 )
@@ -91,13 +93,27 @@ def sync_routes(
                     rooms.enter(trip_id, connection, user)
                 catch_up = await read_catch_up(database, trip_id, version_vector)
                 connection.role = role
+                connection.told_vector = catch_up.version_vector
                 connection.send_text(_write_catch_up(catch_up, role))
             snapshots.note_opened(trip_id, catch_up)
             while True:
-                values = _read_ops(await connection.receive())
-                await _accept(connection, trip_id, user, values)
+                message = await connection.receive()
+                if message["type"] == "vector":
+                    await _fill_gaps(connection, trip_id, user, _read_vector(message))
+                else:
+                    await _accept(connection, trip_id, user, _read_ops(message))
         finally:
             rooms.leave(trip_id, connection)
+
+    async def _fill_gaps(
+        connection: Connection, trip_id: str, user: User, version_vector: dict[str, int]
+    ) -> None:
+        async with connection.role_lock, postgres.connection() as database:
+            if await lock_role(database, trip_id, user) is None:
+                raise no_access()
+            missing = await find_missing_operations(database, trip_id, version_vector)
+            if missing:
+                connection.send({"type": "ops", "ops": missing})
 
     async def _accept(
         connection: Connection, trip_id: str, user: User, values: list[object]
@@ -111,7 +127,9 @@ def sync_routes(
             # new, so the others would never get them. Everyone has to catch up instead.
             rooms.close(trip_id)
             raise
-        rooms.relay(trip_id, connection, appended.new)
+        if appended.new:
+            new = [operation_to_json(each) for each in appended.new]
+            rooms.relay(trip_id, connection, {"type": "ops", "ops": new})
         _answer(connection, values, operations, appended, appended.refusal or refusal)
         snapshots.note_stored(trip_id, appended.trip_operation_count)
 
@@ -177,29 +195,34 @@ async def _authenticate(postgres: AsyncConnectionPool, session: str | None) -> U
 
 def _read_hello(message: dict[str, Any]) -> tuple[str, str | None, dict[str, int]]:
     """The trip, the user that the replica belongs to if it says so, and its version vector."""
-    trip_id, vector = message.get("trip_id"), message.get("version_vector")
-    user_id = message.get("user_id")
+    trip_id, user_id = message.get("trip_id"), message.get("user_id")
     if (
         message["type"] != "hello"
         or not isinstance(trip_id, str)
         or not is_hex_id(trip_id)
         or not isinstance(user_id, str | None)
-        or not isinstance(vector, dict)
         or type(message.get("format_version")) is not int
     ):
         raise malformed("The first message must be a valid hello.")
+    return trip_id, user_id, _read_vector(message)
+
+
+def _read_vector(message: dict[str, Any]) -> dict[str, int]:
+    vector = message.get("version_vector")
+    if not isinstance(vector, dict):
+        raise malformed("The message has no version vector.")
     try:
         for replica_id, seq in vector.items():
             OperationId(replica_id, seq)
     except InvalidOperationError as error:
         raise malformed(f"The version vector is not valid: {error}.") from error
-    return trip_id, user_id, vector
+    return vector
 
 
 def _read_ops(message: dict[str, Any]) -> list[object]:
     values = message.get("ops")
     if message["type"] != "ops" or not isinstance(values, list):
-        raise malformed("Only a list of operations can follow.")
+        raise malformed("Only operations or a version vector can follow.")
     if len(values) > MAX_OPERATIONS_PER_MESSAGE:
         raise malformed("There are too many operations in one message.")
     return values

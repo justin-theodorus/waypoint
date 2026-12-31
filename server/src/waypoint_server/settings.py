@@ -7,6 +7,9 @@ CODE_LIFETIME_SECONDS = 10 * 60
 # Long enough that a person rarely has to sign in while travelling.
 SESSION_LIFETIME_SECONDS = 90 * 24 * 60 * 60
 
+# How long someone may miss what a lost message between servers was about.
+COMPARE_INTERVAL_SECONDS = 5
+
 
 @dataclass(frozen=True)
 class SmtpSettings:
@@ -26,6 +29,7 @@ class Settings:
     code_lifetime_seconds: int
     session_lifetime_seconds: int
     secure_cookies: bool
+    compare_interval_seconds: int
 
 
 def load_settings() -> Settings:
@@ -39,6 +43,9 @@ def load_settings() -> Settings:
             "WAYPOINT_SESSION_LIFETIME_SECONDS", SESSION_LIFETIME_SECONDS
         ),
         secure_cookies=not is_local,
+        compare_interval_seconds=_seconds(
+            "WAYPOINT_COMPARE_INTERVAL_SECONDS", COMPARE_INTERVAL_SECONDS
+        ),
     )
 
 

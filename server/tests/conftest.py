@@ -52,17 +52,21 @@ class Server:
 
     def logged_code(self, email: str) -> str:
         """The newest sign-in code in the log for this email."""
+        return self.wait_for_log(rf"Sign-in code for {re.escape(email)}: (\d+)")
+
+    def wait_for_log(self, pattern: str) -> str:
+        """The newest match in the log, or its group if the pattern has one."""
         deadline = time.monotonic() + LOG_TIMEOUT_SECONDS
-        pattern = re.compile(rf"Sign-in code for {re.escape(email)}: (\d+)")
         while time.monotonic() < deadline:
-            if codes := pattern.findall(self.log.read_text()):
-                return str(codes[-1])
+            if matches := re.findall(pattern, self.log.read_text()):
+                return str(matches[-1])
             time.sleep(0.05)
-        pytest.fail(f"no sign-in code for {email} in the log")
+        pytest.fail(f"nothing in the log matches {pattern}")
 
 
 type StartServer = Callable[..., Server]
 type CreateUsers = Callable[..., list[SignedInUser]]
+type AddMember = Callable[..., None]
 
 
 def pytest_configure() -> None:
@@ -96,6 +100,8 @@ def server_env(postgres_url: str, redis_url: str) -> dict[str, str]:
         "WAYPOINT_DATABASE_URL": postgres_url,
         "WAYPOINT_REDIS_URL": redis_url,
         "WAYPOINT_LOCAL": "1",
+        # Longer than any test, so that only the tests of the comparison see its messages.
+        "WAYPOINT_COMPARE_INTERVAL_SECONDS": "3600",
     }
 
 
@@ -137,6 +143,16 @@ def create_users(server_env: dict[str, str], migrated: None) -> CreateUsers:
         return [SignedInUser(**json.loads(line)) for line in printed.splitlines()]
 
     return create
+
+
+@pytest.fixture
+def add_member(server_env: dict[str, str]) -> AddMember:
+    """Add someone to a trip without an invite link."""
+
+    def add(trip_id: str, user: SignedInUser, role: str = "editor") -> None:
+        run_command(server_env, "add-member", trip_id, user.email, "--role", role)
+
+    return add
 
 
 def run_command(env: dict[str, str], *args: str) -> str:

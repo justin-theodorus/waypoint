@@ -3,17 +3,17 @@
 import asyncio
 import json
 import logging
-from collections.abc import Mapping, Sequence
-from contextlib import suppress
+from collections.abc import AsyncIterator, Mapping
+from contextlib import asynccontextmanager, suppress
 from typing import Any
 
 import psycopg
 from fastapi import WebSocket, WebSocketDisconnect
 from psycopg_pool import AsyncConnectionPool
-from waypoint_core import Operation, operation_to_json
 
-from waypoint_server.history import MAX_OPERATION_BYTES
-from waypoint_server.members import Role, lock_role
+from waypoint_server.history import MAX_OPERATION_BYTES, read_version_vectors
+from waypoint_server.members import Role, find_roles, lock_role
+from waypoint_server.server_link import ServerLink
 from waypoint_server.users import User
 
 MAX_OPERATIONS_PER_MESSAGE = 100
@@ -50,6 +50,8 @@ class Connection:
         # it hears is the current one.
         self.role: Role | None = None
         self.role_lock = asyncio.Lock()
+        # The version vector that the replica was last told.
+        self.told_vector: Mapping[str, int] = {}
 
     def send(self, message: Mapping[str, object]) -> None:
         self.send_text(json.dumps(message))
@@ -58,6 +60,12 @@ class Connection:
         # Once the connection is closing, the replica gets this when it comes back.
         with suppress(asyncio.QueueShutDown):
             self._outbox.put_nowait(text)
+
+    def tell_stored(self, version_vector: Mapping[str, int]) -> None:
+        """Say what is stored, so that a replica that lacks some of it asks for that."""
+        if version_vector != self.told_vector:
+            self.told_vector = version_vector
+            self.send({"type": "vector", "version_vector": version_vector})
 
     def send_error(self, error: ClosingError) -> None:
         self.send({"type": "error", "code": error.code, "message": str(error)})
@@ -92,11 +100,37 @@ class Connection:
 
 
 class Rooms:
-    """The connections of each trip on this server, and the user behind each."""
+    """The connections of each trip on this server, and the user behind each.
 
-    def __init__(self, postgres: AsyncConnectionPool) -> None:
+    What happens in a room also happens on the other servers, as fast as the link to them allows.
+    What the link loses is found by comparing with Postgres.
+    """
+
+    def __init__(
+        self, postgres: AsyncConnectionPool, link: ServerLink, compare_interval_seconds: int
+    ) -> None:
         self._postgres = postgres
+        self._link = link
+        self._compare_interval_seconds = compare_interval_seconds
         self._rooms: dict[str, dict[Connection, User]] = {}
+
+    @asynccontextmanager
+    async def running(self) -> AsyncIterator[None]:
+        """Stay in step with the other servers."""
+        async with asyncio.TaskGroup() as tasks:
+
+            def take(message: Mapping[str, str]) -> None:
+                self._take_from_another_server(message, tasks)
+
+            background = [
+                tasks.create_task(self._link.send_waiting()),
+                tasks.create_task(self._link.receive(take)),
+                tasks.create_task(self._compare_regularly()),
+            ]
+            yield
+            for task in background:
+                task.cancel()
+        await self._link.close()
 
     def enter(self, trip_id: str, connection: Connection, user: User) -> None:
         self._rooms.setdefault(trip_id, {})[connection] = user
@@ -108,22 +142,47 @@ class Rooms:
             self._rooms.pop(trip_id, None)
 
     def close(self, trip_id: str) -> None:
-        for connection in self._rooms[trip_id]:
-            connection.finish()
+        self._close_here(trip_id)
+        self._link.send({"type": "close", "trip_id": trip_id})
 
-    def relay(self, trip_id: str, sender: Connection, operations: Sequence[Operation]) -> None:
-        others = self._rooms[trip_id].keys() - {sender}
-        if not others or not operations:
-            return
-        text = json.dumps({"type": "ops", "ops": [operation_to_json(each) for each in operations]})
-        for connection in others:
-            connection.send_text(text)
+    def relay(self, trip_id: str, sender: Connection, message: Mapping[str, object]) -> None:
+        """Send a message to everyone on the trip except its sender, whatever their server."""
+        text = json.dumps(message)
+        self._relay_here(trip_id, text, sender)
+        self._link.send({"type": "relay", "trip_id": trip_id, "text": text})
 
     async def recheck_access(self, trip_id: str, user_id: str) -> None:
         """Apply a changed role or a removal to the user's open connections (ADR 0014).
 
         Call it after the change is committed.
         """
+        self._link.send({"type": "recheck_access", "trip_id": trip_id, "user_id": user_id})
+        await self._recheck_here(trip_id, user_id)
+
+    def _take_from_another_server(
+        self, message: Mapping[str, str], tasks: asyncio.TaskGroup
+    ) -> None:
+        trip_id = message["trip_id"]
+        match message["type"]:
+            case "relay":
+                self._relay_here(trip_id, message["text"])
+            case "close":
+                self._close_here(trip_id)
+            case "recheck_access":
+                # On its own, because it waits for Postgres while others want their messages.
+                tasks.create_task(self._recheck_here(trip_id, message["user_id"]))
+            case unknown:
+                raise ValueError(f"unknown type {unknown}")
+
+    def _relay_here(self, trip_id: str, text: str, sender: Connection | None = None) -> None:
+        for connection in self._rooms.get(trip_id, {}).keys() - {sender}:
+            connection.send_text(text)
+
+    def _close_here(self, trip_id: str) -> None:
+        for connection in self._rooms.get(trip_id, {}):
+            connection.finish()
+
+    async def _recheck_here(self, trip_id: str, user_id: str) -> None:
         room = self._rooms.get(trip_id, {})
         connections = [(each, user) for each, user in room.items() if user.id == user_id]
         for connection, user in connections:
@@ -144,3 +203,31 @@ class Rooms:
             elif role != connection.role:
                 connection.role = role
                 connection.send({"type": "role", "role": role})
+
+    async def _compare_regularly(self) -> None:
+        while True:
+            await asyncio.sleep(self._compare_interval_seconds)
+            try:
+                await self._compare()
+            except psycopg.Error as error:
+                # Without Postgres nothing changes either.
+                logger.error("Postgres failed while comparing: %r", error)
+
+    async def _compare(self) -> None:
+        """Find what messages from other servers left out (ADR 0017)."""
+        caught_up = [
+            (trip_id, connection, user)
+            for trip_id, room in self._rooms.items()
+            for connection, user in room.items()
+            if connection.role is not None
+        ]
+        if not caught_up:
+            return
+        trip_ids = list({trip_id for trip_id, _, _ in caught_up})
+        async with self._postgres.connection() as database:
+            roles = await find_roles(database, trip_ids)
+            vectors = await read_version_vectors(database, trip_ids)
+        for trip_id, connection, user in caught_up:
+            if roles.get((trip_id, user.id)) != connection.role:
+                await self._recheck(trip_id, connection, user)
+            connection.tell_stored(vectors.get(trip_id, {}))
