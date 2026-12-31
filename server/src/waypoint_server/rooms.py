@@ -56,6 +56,7 @@ class Connection:
         self.told_vector: Mapping[str, int] = {}
         # Once each time it is told, because an answer can be the whole history.
         self.may_ask_for_missing = False
+        self.is_finished = False
 
     def send(self, message: Mapping[str, object]) -> None:
         self.send_text(json.dumps(message))
@@ -93,6 +94,7 @@ class Connection:
 
     def finish(self) -> None:
         """Send what is left, then close."""
+        self.is_finished = True
         self._outbox.shutdown()
 
     async def write(self) -> None:

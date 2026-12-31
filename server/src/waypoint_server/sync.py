@@ -113,9 +113,12 @@ def sync_routes(
                 connection.told_vector = catch_up.version_vector
                 connection.send_text(_write_catch_up(catch_up, role))
             snapshots.note_opened(trip_id, catch_up)
-            while True:
+            while not connection.is_finished:
                 message = await connection.receive()
                 received_at = time.time()
+                # It may still have a lot to read before the connection closes.
+                if connection.is_finished:
+                    break
                 if message["type"] == "vector":
                     await _fill_gaps(connection, trip_id, user, _read_vector(message))
                 else:
