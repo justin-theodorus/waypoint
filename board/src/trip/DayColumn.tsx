@@ -1,7 +1,15 @@
-import type { Day } from '@waypoint/core'
+import type { Day, Stop } from '@waypoint/core'
 import { idKey } from '@waypoint/core'
 import { Plus } from 'lucide-react'
-import { type SyntheticEvent, useId, useState } from 'react'
+import {
+  Fragment,
+  type ReactNode,
+  type SyntheticEvent,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+} from 'react'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
@@ -11,10 +19,25 @@ import { MAX_TITLE_LENGTH } from '@/limits'
 interface Props {
   day: Day
   number: number
+  /** Whether the trip can have more stops. */
+  canAddStop: boolean
+  /** Where a moving stop would land: before this stop, or after all of them if null. */
+  landingBefore: Stop | null | undefined
+  /** Whether to scroll to where it would land. A pointer is there already. */
+  isLandingFollowed: boolean
   onAddStop: (name: string) => void
+  children: (stop: Stop) => ReactNode
 }
 
-export function DayColumn({ day, number, onAddStop }: Props) {
+export function DayColumn({
+  day,
+  number,
+  canAddStop,
+  landingBefore,
+  isLandingFollowed,
+  onAddStop,
+  children,
+}: Props) {
   const headingId = useId()
   const [name, setName] = useState('')
 
@@ -25,8 +48,9 @@ export function DayColumn({ day, number, onAddStop }: Props) {
     setName('')
   }
 
+  const landing = <LandingLine isFollowed={isLandingFollowed} />
   return (
-    <section aria-labelledby={headingId} className="w-72 shrink-0">
+    <section aria-labelledby={headingId} data-day={idKey(day.id)} className="w-72 shrink-0">
       <Card>
         <CardHeader>
           <CardTitle>
@@ -37,10 +61,12 @@ export function DayColumn({ day, number, onAddStop }: Props) {
         <CardContent className="flex flex-col gap-3">
           <ul className="flex flex-col gap-2 empty:hidden">
             {day.stops.map((stop) => (
-              <li key={idKey(stop.id)} className="rounded-lg border px-3 py-2 text-sm break-words">
-                {stop.name ?? 'Unnamed stop'}
-              </li>
+              <Fragment key={idKey(stop.id)}>
+                {landingBefore === stop && landing}
+                {children(stop)}
+              </Fragment>
             ))}
+            {landingBefore === null && landing}
           </ul>
           <form onSubmit={onSubmit} className="flex gap-2">
             <Input
@@ -48,12 +74,14 @@ export function DayColumn({ day, number, onAddStop }: Props) {
               placeholder="Add a stop"
               value={name}
               maxLength={MAX_TITLE_LENGTH}
+              disabled={!canAddStop}
               onChange={(event) => setName(event.target.value)}
             />
             <Button
               type="submit"
               size="icon"
               variant="outline"
+              disabled={!canAddStop}
               aria-label={`Add stop to day ${number}`}
             >
               <Plus />
@@ -62,5 +90,21 @@ export function DayColumn({ day, number, onAddStop }: Props) {
         </CardContent>
       </Card>
     </section>
+  )
+}
+
+/** Marks where a moving stop would land, without moving the stops around it. */
+function LandingLine({ isFollowed }: { isFollowed: boolean }) {
+  const line = useRef<HTMLLIElement>(null)
+  useEffect(() => {
+    if (isFollowed) line.current?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+  }, [isFollowed])
+  return (
+    <li
+      ref={line}
+      aria-hidden
+      data-testid="landing"
+      className="-my-[5px] h-0.5 rounded-full bg-primary"
+    />
   )
 }
