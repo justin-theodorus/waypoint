@@ -56,6 +56,11 @@ class Server(Address):
         self.process.kill()
         self.process.wait()
 
+    def stop(self) -> None:
+        """Ask the server to stop, as Kubernetes and Docker do, and wait until it has."""
+        self.process.terminate()
+        self.process.wait(timeout=SHUTDOWN_TIMEOUT_SECONDS)
+
     def logged_code(self, email: str) -> str:
         """The newest sign-in code in the log for this email."""
         return self.wait_for_log(rf"Sign-in code for {re.escape(email)}: (\d+)")

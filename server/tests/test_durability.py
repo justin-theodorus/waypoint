@@ -3,37 +3,41 @@ import json
 import random
 import threading
 import time
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 
 import psycopg
+import pytest
 from waypoint_core import Operation, operation_to_json
 from websockets.exceptions import ConnectionClosed
 
 from .conftest import CreateUsers, Server, SignedInUser, StartServer
 from .sync_client import Connection, create_trip, join_trip
 
-KILLS = 8
+ENDS = 8
 EDITORS = 4
 SECONDS_BETWEEN_EDITS = 0.005
 
 
-def test_every_acknowledged_operation_survives_a_killed_server(
-    start_server: StartServer, create_users: CreateUsers, postgres_url: str
+@pytest.mark.parametrize("end", [Server.kill, Server.stop])
+def test_every_acknowledged_operation_survives_the_end_of_a_server(
+    start_server: StartServer,
+    create_users: CreateUsers,
+    postgres_url: str,
+    end: Callable[[Server], None],
 ) -> None:
     [ada] = create_users(1)
     server = start_server()
     trip_id = create_trip(server, ada)
     acknowledged: list[Operation] = []
 
-    for _ in range(KILLS):
+    for _ in range(ENDS):
         with ThreadPoolExecutor(max_workers=EDITORS) as pool:
-            editing = [
-                pool.submit(_edit_until_killed, server, ada, trip_id) for _ in range(EDITORS)
-            ]
-            killer = threading.Timer(random.uniform(0.1, 0.6), server.kill)
-            killer.start()
+            editing = [pool.submit(_edit_until_end, server, ada, trip_id) for _ in range(EDITORS)]
+            ending = threading.Timer(random.uniform(0.1, 0.6), end, [server])
+            ending.start()
             survived = [operation for each in editing for operation in each.result()]
-            killer.join()
+            ending.join()
         acknowledged += survived
 
         server = start_server()
@@ -49,10 +53,10 @@ def test_every_acknowledged_operation_survives_a_killed_server(
             assert stored.get((replica_id, seq)) == operation_to_json(operation)
             assert opened.version_vector().get(replica_id, 0) >= seq
 
-    assert len(acknowledged) > KILLS
+    assert len(acknowledged) > ENDS
 
 
-def _edit_until_killed(server: Server, user: SignedInUser, trip_id: str) -> list[Operation]:
+def _edit_until_end(server: Server, user: SignedInUser, trip_id: str) -> list[Operation]:
     """Add days without waiting for answers, and return those that were acknowledged."""
     sent: list[Operation] = []
     try:
@@ -68,13 +72,13 @@ def _edit_until_killed(server: Server, user: SignedInUser, trip_id: str) -> list
                     time.sleep(SECONDS_BETWEEN_EDITS)
             seqs = acknowledged.result()
     except (ConnectionClosed, OSError, EOFError):
-        # Killed before this replica could join.
+        # Gone before this replica could join.
         return []
     return [operation for operation in sent if operation.id.seq in seqs]
 
 
 def _read_acknowledged(connection: Connection) -> set[int]:
-    """The sequence numbers in every ack that arrived, up to the last before the server died."""
+    """The sequence numbers in every ack that arrived, up to the last before the server ended."""
     seqs: set[int] = set()
     with contextlib.suppress(ConnectionClosed):
         while True:
