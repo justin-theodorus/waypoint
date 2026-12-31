@@ -36,6 +36,15 @@ export interface Invite {
   expires_at: string
 }
 
+export interface HistoryPage {
+  /** Newest first. */
+  operations: unknown[]
+  has_older: boolean
+}
+
+/** Which part of a history to read, by the text of an operation ID. */
+export type HistoryRange = { before: string } | { back_to: string }
+
 type Method = 'GET' | 'POST' | 'PATCH' | 'DELETE'
 
 const UNAUTHORIZED = 401
@@ -72,6 +81,10 @@ export const getMembers = (tripId: string) => request<Member[]>(`/api/trips/${tr
 
 export const getMemberNames = (tripId: string) =>
   request<MemberName[]>(`/api/trips/${tripId}/member-names`)
+
+/** The newest page without a range, also for viewers. */
+export const getHistory = (tripId: string, range?: HistoryRange) =>
+  request<HistoryPage>(`/api/trips/${tripId}/history?${new URLSearchParams({ ...range })}`)
 
 export const changeRole = (tripId: string, memberId: string, role: InvitedRole) =>
   request<void>(`/api/trips/${tripId}/members/${memberId}`, { role }, 'PATCH')
