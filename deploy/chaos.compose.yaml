@@ -1,0 +1,20 @@
+# Added to compose.yaml by the chaos tests (server/chaos). It puts Toxiproxy on every connection
+# that they break: from members to the servers, and from the servers to Postgres and Redis.
+services:
+  toxiproxy:
+    profiles: [servers]
+    image: ghcr.io/shopify/toxiproxy:2.13.0
+    command: ['-host=0.0.0.0', '-config=/toxiproxy.json']
+    ports:
+      # For members, and its API, which has no authentication.
+      - '127.0.0.1:0:8080'
+      - '127.0.0.1:0:8474'
+    volumes:
+      - ./deploy/toxiproxy/toxiproxy.json:/toxiproxy.json:ro
+
+  server:
+    environment:
+      WAYPOINT_DATABASE_URL: postgresql://waypoint:waypoint@toxiproxy:5432/waypoint
+      WAYPOINT_REDIS_URL: redis://toxiproxy:6379
+    depends_on:
+      toxiproxy: { condition: service_started }

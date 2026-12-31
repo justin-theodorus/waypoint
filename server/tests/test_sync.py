@@ -1,5 +1,7 @@
 import contextlib
 import json
+import socket
+import struct
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, replace
@@ -21,6 +23,7 @@ from waypoint_core import (
 from websockets.exceptions import ConnectionClosed, InvalidStatus
 
 from .conftest import AddMember, CreateUsers, Server, SignedInUser, StartServer, sign_in
+from .metrics_client import start_measured, wait_for_metric
 from .sync_client import (
     ANSWER_TIMEOUT_SECONDS,
     Connection,
@@ -31,6 +34,7 @@ from .sync_client import (
     now_ms,
     open_socket,
     relay_of,
+    wait_for_blocked_connection,
 )
 
 MINUTE_MS = 60_000
@@ -272,6 +276,46 @@ def test_everyone_catches_up_again_when_storing_fails(
     with join_trip(server, ada, trip_id, author.replica) as again:
         again.send_operations(day)
         assert again.receive() == ack_of(day)
+
+
+def test_a_connection_lost_while_storing_is_no_failure(
+    start_server: StartServer,
+    create_users: CreateUsers,
+    add_member: AddMember,
+    postgres_url: str,
+) -> None:
+    """The server may find out by sending, before it reads from the connection again."""
+    server = start_measured(start_server)
+    [ada, grace] = create_users(2)
+    trip_id = create_trip(server, ada)
+    add_member(trip_id, grace)
+    with (
+        join_trip(server, ada, trip_id) as lost,
+        join_trip(server, grace, trip_id) as other,
+        psycopg.connect(postgres_url, autocommit=True) as postgres,
+    ):
+        with postgres.transaction():
+            postgres.execute(
+                "SELECT FROM members WHERE trip_id = %s AND user_id = %s FOR UPDATE",
+                [trip_id, ada.id],
+            )
+            day = lost.add_day()
+            lost.send_operations(day)
+            wait_for_blocked_connection(postgres)
+            lost.socket.socket.setsockopt(
+                socket.SOL_SOCKET, socket.SO_LINGER, struct.pack("ii", 1, 0)
+            )
+            lost.socket.close_socket()
+            # Sending only the first one is what tells the server.
+            for _ in range(3):
+                mine = other.add_day()
+                other.send_operations(mine)
+                assert other.receive() == ack_of(mine)
+
+        assert other.receive() == relay_of(day)
+        wait_for_metric(server, "waypoint_connections", 1)
+        assert server.client().get("/healthz").status_code == 200
+        assert "Traceback" not in server.log.read_text()
 
 
 @pytest.mark.parametrize("is_real_trip", [True, False])
