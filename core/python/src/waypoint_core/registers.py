@@ -18,5 +18,9 @@ class Registers[Key, Value]:
         winner = self._winners.get(key)
         return None if winner is None else winner[1]
 
+    def winner_ids(self) -> list[OperationId]:
+        """The operations that gave the current values."""
+        return [operation_id for (_, operation_id), _ in self._winners.values()]
+
     def values(self) -> dict[Key, Value]:
         return {key: value for key, (_, value) in self._winners.items()}

@@ -96,6 +96,10 @@ _Avoid_: Unsaved, queued, dirty
 Said of an operation refused because its author lacked the right to make it when it arrived. It never becomes part of the trip.
 _Avoid_: Failed, conflicted
 
+**Snapshot**:
+A trip saved together with which operations it covers, so that a replica can start from it instead of from every operation. It is never the only copy of an operation.
+_Avoid_: Backup, checkpoint, export
+
 **Superseded**:
 Said of a value replaced by a later one for the same field. It is no longer shown on the trip but remains in history.
 _Avoid_: Lost, overwritten
