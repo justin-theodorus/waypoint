@@ -27,7 +27,7 @@ def exchange(first: Replica, second: Replica) -> None:
 def test_a_new_trip_has_no_values() -> None:
     replica, _ = make_replicas()
 
-    assert replica.trip() == Trip(name=None, start_date=None, destination=None)
+    assert replica.trip() == Trip(name=None, start_date=None, destination=None, days=())
     assert replica.version_vector() == {}
 
 
@@ -72,7 +72,7 @@ def test_changes_to_different_fields_all_survive() -> None:
 
     exchange(a, b)
 
-    assert a.trip() == b.trip() == Trip("Japan", "2026-04-03", "Kyoto")
+    assert a.trip() == b.trip() == Trip("Japan", "2026-04-03", "Kyoto", days=())
 
 
 def test_the_later_timestamp_wins() -> None:
@@ -133,7 +133,7 @@ def test_an_operation_is_held_until_the_earlier_ones_of_its_replica_arrive() -> 
     third = a.set_trip_field("start_date", "2026-04-03", now_ms=3)
 
     b.receive([third, second])
-    assert b.trip() == Trip(None, None, None)
+    assert b.trip() == Trip(None, None, None, days=())
     assert b.version_vector() == {}
     assert b.missing_from({}) == []
 
@@ -150,7 +150,7 @@ def test_a_gap_in_one_replica_does_not_hold_another() -> None:
 
     reader.receive([held, b.set_trip_field("destination", "Kyoto", now_ms=1)])
 
-    assert reader.trip() == Trip(name=None, start_date=None, destination="Kyoto")
+    assert reader.trip() == Trip(name=None, start_date=None, destination="Kyoto", days=())
 
 
 def test_every_arrival_order_gives_the_same_trip() -> None:

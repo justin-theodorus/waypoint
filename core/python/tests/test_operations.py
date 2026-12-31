@@ -4,9 +4,15 @@ from typing import Any
 import pytest
 from waypoint_core import (
     FORMAT_VERSION,
+    AddDay,
+    Change,
+    DeleteDay,
     InvalidOperationError,
+    MoveDay,
     Operation,
     OperationId,
+    Place,
+    RestoreDay,
     SetTripField,
     Timestamp,
     operation_from_json,
@@ -26,6 +32,21 @@ OPERATION_TEXT = (
     '"change":{"type":"set_trip_field","field":"name","value":"Kyōto\\n2026"}}'
 )
 
+DAY = OperationId("b2", 7)
+DAY_CHANGES: list[tuple[Change, str]] = [
+    (
+        AddDay(Place(None, "right")),
+        '{"type":"add_day","place":{"parent":null,"side":"right"}}',
+    ),
+    (
+        MoveDay(DAY, Place(OperationId("a1", 2), "left")),
+        '{"type":"move_day","day":{"replica_id":"b2","seq":7},'
+        '"place":{"parent":{"replica_id":"a1","seq":2},"side":"left"}}',
+    ),
+    (DeleteDay(DAY), '{"type":"delete_day","day":{"replica_id":"b2","seq":7}}'),
+    (RestoreDay(DAY), '{"type":"restore_day","day":{"replica_id":"b2","seq":7}}'),
+]
+
 
 def valid_json() -> dict[str, Any]:
     parsed: dict[str, Any] = json.loads(OPERATION_TEXT)
@@ -40,6 +61,16 @@ def test_writes_the_documented_json() -> None:
 
 def test_reads_back_the_operation_it_wrote() -> None:
     assert operation_from_json(valid_json()) == OPERATION
+
+
+@pytest.mark.parametrize(("change", "text"), DAY_CHANGES)
+def test_writes_and_reads_the_documented_json_of_a_day_change(change: Change, text: str) -> None:
+    operation = Operation(OPERATION.id, OPERATION.timestamp, OPERATION.author, change)
+
+    value = operation_to_json(operation)
+
+    assert json.dumps(value["change"], separators=(",", ":")) == text
+    assert operation_from_json(json.loads(json.dumps(value))) == operation
 
 
 @pytest.mark.parametrize("missing", list(json.loads(OPERATION_TEXT)))
@@ -72,6 +103,28 @@ def test_refuses_a_missing_key(missing: str) -> None:
         {"change": {"type": "set_trip_field", "field": ["name"], "value": "Japan"}},
         {"change": {"type": "set_trip_field", "field": "name", "value": 7}},
         {"change": {"type": "set_trip_field", "field": "name", "value": None}},
+        {"change": {"field": "name", "value": "Japan"}},
+        {"change": {"type": ["add_day"], "place": {"parent": None, "side": "right"}}},
+        {"change": {"type": "add_day"}},
+        {"change": {"type": "add_day", "place": None}},
+        {"change": {"type": "add_day", "place": {"parent": None}}},
+        {"change": {"type": "add_day", "place": {"parent": None, "side": "middle"}}},
+        {"change": {"type": "add_day", "place": {"parent": None, "side": ["right"]}}},
+        # Nothing comes before the start of the list.
+        {"change": {"type": "add_day", "place": {"parent": None, "side": "left"}}},
+        {"change": {"type": "add_day", "place": {"parent": "b2", "side": "right"}}},
+        {"change": {"type": "delete_day", "day": None}},
+        {"change": {"type": "delete_day", "day": {"replica_id": "B2", "seq": 7}}},
+        {"change": {"type": "restore_day", "day": {"replica_id": "b2", "seq": 0}}},
+        {"change": {"type": "delete_day", "day": {"replica_id": "b2", "seq": 7}, "extra": 1}},
+        # An operation cannot refer to itself or to a later one of its own replica.
+        {"change": {"type": "delete_day", "day": {"replica_id": "a1", "seq": 3}}},
+        {
+            "change": {
+                "type": "add_day",
+                "place": {"parent": {"replica_id": "a1", "seq": 4}, "side": "right"},
+            }
+        },
         # Half of a surrogate pair cannot be written as UTF-8.
         {"change": {"type": "set_trip_field", "field": "name", "value": "\ud83d"}},
         # Postgres cannot store NUL in text.
