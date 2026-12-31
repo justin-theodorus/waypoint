@@ -261,6 +261,8 @@ test('a browser that lost its storage carries on as a new replica', async ({ bro
   await addStop(ada, 1, 'Not saved')
   await expect(ada.getByRole('alert').filter({ hasText: 'could not be saved' })).toBeVisible()
   await expect(stopsOn(ada, 1)).toHaveText(['Kept by the server'])
+  // Until the trip has arrived again, no change can be saved.
+  await expect(connection(ada)).toHaveText('Online')
   await addStop(ada, 1, 'Saved')
 
   await expect.poll(link.acknowledged).toHaveLength(2)
