@@ -66,7 +66,10 @@ class Connection:
                 "format_version": FORMAT_VERSION,
             }
         )
-        return self.receive()
+        # The server may relay operations of others before it answers.
+        while (answer := self.receive())["type"] == "ops":
+            pass
+        return answer
 
     def add_day(self) -> Operation:
         """Add a day here only, after the others."""
