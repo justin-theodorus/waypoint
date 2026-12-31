@@ -1,0 +1,19 @@
+[project]
+name = "waypoint-server"
+version = "0.1.0"
+description = "Waypoint sync server"
+requires-python = ">=3.13"
+dependencies = [
+  "fastapi>=0.170",
+  "psycopg[binary,pool]>=3.3",
+  "redis>=8.2",
+  "uvicorn>=0.58",
+  "waypoint-core",
+]
+
+[tool.uv.sources]
+waypoint-core = { workspace = true }
+
+[build-system]
+requires = ["uv_build>=0.11.21,<0.15"]
+build-backend = "uv_build"

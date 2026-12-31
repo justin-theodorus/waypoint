@@ -1,0 +1,26 @@
+# Postgres and Redis for local development and for tests (see scripts/with-services.sh).
+name: waypoint
+
+services:
+  postgres:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_USER: waypoint
+      POSTGRES_PASSWORD: waypoint
+      POSTGRES_DB: waypoint
+    ports:
+      - '127.0.0.1:${WAYPOINT_POSTGRES_PORT:-5432}:5432'
+    healthcheck:
+      # Over TCP, which the server refuses until its first-start setup is finished.
+      test: ['CMD', 'pg_isready', '-h', '127.0.0.1', '-U', 'waypoint', '-d', 'waypoint']
+      interval: 1s
+      retries: 60
+
+  redis:
+    image: redis:8-alpine
+    ports:
+      - '127.0.0.1:${WAYPOINT_REDIS_PORT:-6379}:6379'
+    healthcheck:
+      test: ['CMD', 'redis-cli', 'ping']
+      interval: 1s
+      retries: 60
