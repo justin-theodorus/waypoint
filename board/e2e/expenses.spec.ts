@@ -110,10 +110,12 @@ test('travellers are added, renamed and linked to members', async ({ browser, se
 })
 
 test('travellers with the same name can be told apart', async ({ browser, server }) => {
-  const ada = await openOwnExpenses(browser, server, 'Sam', 'Sam')
+  const ada = await openOwnExpenses(browser, server, 'Sam', 'Sam', 'Sam (2)')
 
-  await expect(travellers(ada)).toHaveText(['Sam', 'Sam (2)'])
-  await addExpense(ada, { ...dinner, by: 'Sam (2)' })
+  await expect(travellers(ada)).toHaveText(['Sam', 'Sam (2)', 'Sam (2) (2)'])
+  await fillExpense(ada, { ...dinner, by: 'Sam (2)' })
+  await ada.getByRole('checkbox', { name: 'Sam (2) (2)' }).click()
+  await save(ada)
   await expect(balances(ada, 'EUR')).toHaveText(['Sam owes €5.00', 'Sam (2) is owed €5.00'])
 })
 
@@ -294,6 +296,11 @@ test('a deleted expense comes back with Undo', async ({ browser, server }) => {
     await expect(page.getByText('No expenses yet.')).toBeVisible()
     await expect(balances(page, 'EUR')).toHaveCount(0)
   }
+  // It is still there after a look at the plan.
+  await ada.getByRole('tab', { name: 'Plan' }).click()
+  await expect(ada.getByRole('region', { name: 'Day 1' })).toBeVisible()
+  await expect(undo).toHaveCount(0)
+  await openExpenses(ada)
   await undo.click()
 
   await expect(ada.getByRole('button', { name: 'Dinner' })).toBeFocused()

@@ -99,7 +99,7 @@ function readShares(
   valueOf: (field: string) => string,
   travellers: readonly ShownTraveller[],
   currency: string,
-  total: number | null,
+  expected: number | null,
 ): ReadSplit {
   const read = travellers.map(({ id, key }) => ({
     traveller: id,
@@ -112,16 +112,16 @@ function readShares(
   return {
     split: { type: 'exact', shares },
     wrongShares,
-    splitError: wrongShares.size > 0 ? explainAmount(currency) : compare(sum, total, currency),
+    splitError: wrongShares.size > 0 ? explainAmount(currency) : compare(sum, expected, currency),
   }
 }
 
 /** Says what is wrong if the shares do not add up. Without an amount there is nothing to say. */
-function compare(sum: number, total: number | null, currency: string): string | null {
-  if (!total || !currency || sum === total) return null
+function compare(sum: number, expected: number | null, currency: string): string | null {
+  if (!expected || !currency || sum === expected) return null
   const added = `The shares add up to ${formatMoney(sum, currency)}`
-  const difference = formatMoney(Math.abs(total - sum), currency)
-  return `${added}, which is ${difference} too ${sum < total ? 'little' : 'much'}.`
+  const difference = formatMoney(Math.abs(expected - sum), currency)
+  return `${added}, which is ${difference} too ${sum < expected ? 'little' : 'much'}.`
 }
 
 /** Whether two revisions say the same, whatever the order of their splits. */

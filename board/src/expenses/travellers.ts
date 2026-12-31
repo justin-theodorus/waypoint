@@ -19,17 +19,11 @@ export const travellerName = ({ name }: Traveller) => name.trim() || NAMELESS
 
 /** Everyone who can be part of an expense, as this user should see them. */
 export function showTravellers(trip: Trip, userId: string): ShownTravellers {
-  const counts = new Map<string, number>()
+  const taken = new Set<string>()
   const show = (traveller: Traveller, isRemoved: boolean): ShownTraveller => {
-    const name = travellerName(traveller)
-    const count = (counts.get(name) ?? 0) + 1
-    counts.set(name, count)
-    const label = [
-      name,
-      count > 1 && `(${count})`,
-      traveller.member === userId && '(you)',
-      isRemoved && '(removed)',
-    ]
+    const name = untaken(travellerName(traveller), taken)
+    taken.add(name)
+    const label = [name, traveller.member === userId && '(you)', isRemoved && '(removed)']
     return {
       ...traveller,
       key: idKey(traveller.id),
@@ -43,4 +37,12 @@ export function showTravellers(trip: Trip, userId: string): ShownTravellers {
   ]
   const labels = new Map(all.map(({ key, label }) => [key, label]))
   return { all, labelOf: (id) => labels.get(idKey(id)) ?? NAMELESS }
+}
+
+/** The name, with a number after it if someone has it already. */
+function untaken(name: string, taken: ReadonlySet<string>): string {
+  if (!taken.has(name)) return name
+  let number = 2
+  while (taken.has(`${name} (${number})`)) number += 1
+  return `${name} (${number})`
 }

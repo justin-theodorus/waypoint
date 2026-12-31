@@ -13,16 +13,16 @@ export interface Payment {
  * Whoever owes most pays whoever is owed most. The same balances give everyone the same payments.
  */
 export function settleUp(balances: readonly Balance[]): Payment[] {
-  const debtors = largestFirst(balances.filter(({ amount }) => amount < 0))
-  const creditors = largestFirst(balances.filter(({ amount }) => amount > 0))
+  const payers = largestFirst(balances.filter(({ amount }) => amount < 0))
+  const receivers = largestFirst(balances.filter(({ amount }) => amount > 0))
   const payments: Payment[] = []
-  let [debtor, creditor] = [debtors.shift(), creditors.shift()]
-  while (debtor && creditor) {
-    const amount = Math.min(debtor.left, creditor.left)
-    const { currency, traveller: from } = debtor
-    payments.push({ currency, from, to: creditor.traveller, amount })
-    debtor = takeOff(debtor, amount) ?? debtors.shift()
-    creditor = takeOff(creditor, amount) ?? creditors.shift()
+  let [payer, receiver] = [payers.shift(), receivers.shift()]
+  while (payer && receiver) {
+    const amount = Math.min(payer.left, receiver.left)
+    const { currency, traveller: from } = payer
+    payments.push({ currency, from, to: receiver.traveller, amount })
+    payer = takeOff(payer, amount) ?? payers.shift()
+    receiver = takeOff(receiver, amount) ?? receivers.shift()
   }
   return payments
 }

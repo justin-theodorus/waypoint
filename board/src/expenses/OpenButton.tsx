@@ -2,7 +2,7 @@ import { type MouseEvent, type ReactNode, useEffect, useRef } from 'react'
 import { Button } from '@/components/ui/button'
 
 interface Props {
-  /** Whether to take the focus now, because this has just come back. */
+  /** Whether this has just come back. It takes the focus unless the user has gone elsewhere. */
   isRestored: boolean
   onRestoredFocus: () => void
   onOpen: (event: MouseEvent<HTMLButtonElement>) => void
@@ -14,7 +14,7 @@ export function OpenButton({ isRestored, onRestoredFocus, onOpen, children }: Pr
   const button = useRef<HTMLButtonElement>(null)
   useEffect(() => {
     if (!isRestored) return
-    button.current?.focus()
+    if (document.activeElement === document.body) button.current?.focus()
     onRestoredFocus()
   }, [isRestored, onRestoredFocus])
   return (

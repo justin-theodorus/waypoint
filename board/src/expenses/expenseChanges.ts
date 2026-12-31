@@ -36,7 +36,9 @@ export const expenseChanges = (sync: TripSync) => ({
 
   restoreTraveller: (traveller: OperationId) =>
     sync.change((replica, nowMs) => {
-      if (!hasTraveller(replica.trip(), traveller)) replica.restoreTraveller(traveller, { nowMs })
+      const trip = replica.trip()
+      if (hasTraveller(trip, traveller) || trip.travellers.length >= MAX_TRAVELLERS) return
+      replica.restoreTraveller(traveller, { nowMs })
     }),
 
   addExpense: (revision: Revision) =>
