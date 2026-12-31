@@ -1,19 +1,23 @@
+import asyncio
+import time
+from collections.abc import Sequence
 from datetime import date, timedelta
-from typing import Annotated, Literal
+from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, status
 from psycopg import AsyncConnection
-from psycopg.rows import class_row
 from psycopg_pool import AsyncConnectionPool
 from pydantic import BaseModel, Field, StringConstraints
+from waypoint_core import Operation, OperationId, Replica, operation_from_json
 
+from waypoint_server.history import append_operations
+from waypoint_server.members import Role, add_member
 from waypoint_server.sessions import RequireUser
 from waypoint_server.users import User, new_id
 
 MAX_DAYS = 60
 MAX_TITLE_LENGTH = 100
 
-type Role = Literal["owner", "editor", "viewer"]
 type Title = Annotated[
     str,
     StringConstraints(
@@ -49,7 +53,9 @@ def trip_routes(postgres: AsyncConnectionPool, require_user: RequireUser) -> API
     @router.get("")
     async def list_trips(user: Annotated[User, Depends(require_user)]) -> list[Trip]:
         async with postgres.connection() as connection:
-            return await _find_trips(connection, user)
+            rows = await _find_trips(connection, user)
+        # In a thread, because reading a long history takes a while.
+        return await asyncio.to_thread(_read_trips, rows, user)
 
     @router.post("", status_code=status.HTTP_201_CREATED)
     async def create_trip(body: NewTrip, user: Annotated[User, Depends(require_user)]) -> Trip:
@@ -61,29 +67,60 @@ def trip_routes(postgres: AsyncConnectionPool, require_user: RequireUser) -> API
     return router
 
 
-async def _find_trips(connection: AsyncConnection, user: User) -> list[Trip]:
-    async with connection.cursor(row_factory=class_row(Trip)) as cursor:
-        await cursor.execute(
-            """
-            SELECT id, name, destination, start_date, day_count, role
-            FROM trips JOIN members ON members.trip_id = trips.id
-            WHERE members.user_id = %s
-            ORDER BY start_date, created_at, id
-            """,
-            [user.id],
-        )
-        return await cursor.fetchall()
+async def _find_trips(
+    connection: AsyncConnection, user: User
+) -> list[tuple[str, Role, list[object]]]:
+    """Each trip of the user, with their role on it and its operations."""
+    cursor = await connection.execute(
+        """
+        SELECT trips.id, members.role, jsonb_agg(operation ORDER BY position)
+        FROM members
+        JOIN trips ON trips.id = members.trip_id
+        JOIN operations ON operations.trip_id = trips.id
+        WHERE members.user_id = %s
+        GROUP BY trips.id, members.role
+        ORDER BY trips.created_at, trips.id
+        """,
+        [user.id],
+    )
+    return await cursor.fetchall()
+
+
+def _read_trips(rows: Sequence[tuple[str, Role, list[object]]], reader: User) -> list[Trip]:
+    trips = [_read_trip(trip_id, role, operations, reader) for trip_id, role, operations in rows]
+    return sorted(trips, key=lambda trip: trip.start_date)
+
+
+def _read_trip(trip_id: str, role: Role, operations: Sequence[object], reader: User) -> Trip:
+    replica = Replica(new_id(), reader.id)
+    replica.receive(map(operation_from_json, operations))
+    trip = replica.trip()
+    fields: dict[str, Any] = {
+        "name": trip.name,
+        "destination": trip.destination,
+        "start_date": trip.start_date,
+    }
+    return Trip(id=trip_id, role=role, day_count=len(trip.days), **fields)
 
 
 async def _save_trip(connection: AsyncConnection, trip: Trip, creator: User) -> None:
-    await connection.execute(
-        """
-        INSERT INTO trips (id, name, destination, start_date, day_count)
-        VALUES (%s, %s, %s, %s, %s)
-        """,
-        [trip.id, trip.name, trip.destination, trip.start_date, trip.day_count],
+    await connection.execute("INSERT INTO trips (id) VALUES (%s)", [trip.id])
+    await add_member(connection, trip.id, creator, trip.role)
+    appended = await append_operations(
+        connection, trip.id, creator, _first_operations(trip, creator)
     )
-    await connection.execute(
-        "INSERT INTO members (trip_id, user_id, role) VALUES (%s, %s, %s)",
-        [trip.id, creator.id, trip.role],
-    )
+    if appended.refusal:
+        raise appended.refusal
+
+
+def _first_operations(trip: Trip, creator: User) -> list[Operation]:
+    """What a new trip says, as made by a replica that nobody uses again."""
+    replica = Replica(new_id(), creator.id)
+    now_ms = time.time_ns() // 1_000_000
+    replica.set_trip_field("name", trip.name, now_ms=now_ms)
+    replica.set_trip_field("destination", trip.destination, now_ms=now_ms)
+    replica.set_trip_field("start_date", trip.start_date.isoformat(), now_ms=now_ms)
+    last_day: OperationId | None = None
+    for _ in range(trip.day_count):
+        last_day = replica.add_day(after=last_day, now_ms=now_ms).id
+    return replica.missing_from({})

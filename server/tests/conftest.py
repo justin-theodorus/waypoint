@@ -1,4 +1,5 @@
 import contextlib
+import json
 import os
 import re
 import signal
@@ -11,6 +12,7 @@ from dataclasses import dataclass
 from itertools import count
 from pathlib import Path
 from typing import IO
+from uuid import uuid4
 
 import httpx
 import pytest
@@ -26,6 +28,12 @@ _client_numbers = count(1)
 class Server:
     url: str
     log: Path
+    process: subprocess.Popen[bytes]
+
+    def kill(self) -> None:
+        """End the server at once, as a crash does."""
+        self.process.kill()
+        self.process.wait()
 
     def client(self) -> httpx.Client:
         """A new browser, at an address of its own so that tests do not share rate limits."""
@@ -44,7 +52,15 @@ class Server:
         pytest.fail(f"no sign-in code for {email} in the log")
 
 
+@dataclass(frozen=True)
+class SignedInUser:
+    id: str
+    email: str
+    session: str
+
+
 type StartServer = Callable[..., Server]
+type CreateUsers = Callable[..., list[SignedInUser]]
 
 
 def pytest_configure() -> None:
@@ -109,6 +125,18 @@ def server(
         yield running
 
 
+@pytest.fixture
+def create_users(server_env: dict[str, str], migrated: None) -> CreateUsers:
+    """Create this many users with a session each, without using up sign-in codes."""
+
+    def create(count: int) -> list[SignedInUser]:
+        emails = [f"{uuid4().hex}@example.com" for _ in range(count)]
+        printed = run_command(server_env, "create-user", *emails)
+        return [SignedInUser(**json.loads(line)) for line in printed.splitlines()]
+
+    return create
+
+
 def run_command(env: dict[str, str], *args: str) -> str:
     """Run the waypoint-server command line and return what it printed."""
     result = subprocess.run(
@@ -139,7 +167,7 @@ def _run_server(env: dict[str, str], log: Path) -> Iterator[Server]:
         process, port = _spawn(env, output)
         try:
             _wait_until_listening(process, port, log)
-            yield Server(url=f"http://127.0.0.1:{port}", log=log)
+            yield Server(url=f"http://127.0.0.1:{port}", log=log, process=process)
         finally:
             process.terminate()
             process.wait(timeout=SHUTDOWN_TIMEOUT_SECONDS)

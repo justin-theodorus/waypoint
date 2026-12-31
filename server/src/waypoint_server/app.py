@@ -15,6 +15,7 @@ from redis.exceptions import RedisError
 from waypoint_server.sessions import user_requirement
 from waypoint_server.settings import load_settings
 from waypoint_server.sign_in import sign_in_routes
+from waypoint_server.sync import sync_routes
 from waypoint_server.trips import trip_routes
 from waypoint_server.users import User
 
@@ -44,6 +45,7 @@ def create_app() -> FastAPI:
     require_user = user_requirement(postgres)
     app.include_router(sign_in_routes(postgres, redis, settings))
     app.include_router(trip_routes(postgres, require_user))
+    app.include_router(sync_routes(postgres))
 
     @app.get("/api/me")
     async def me(user: Annotated[User, Depends(require_user)]) -> User:

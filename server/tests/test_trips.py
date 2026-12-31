@@ -3,7 +3,8 @@ from uuid import uuid4
 
 import pytest
 
-from .conftest import Server, sign_in
+from .conftest import CreateUsers, Server, sign_in
+from .sync_client import create_trip, join_trip, now_ms
 
 TRIP: dict[str, Any] = {
     "name": "Lisbon with friends",
@@ -42,6 +43,34 @@ def test_trips_are_listed_by_start_date(server: Server) -> None:
     dates = [trip["start_date"] for trip in client.get("/api/trips").json()]
 
     assert dates == ["2027-04-01", "2027-05-01", "2027-06-01"]
+
+
+def test_the_list_follows_changes_to_a_trip(server: Server, create_users: CreateUsers) -> None:
+    [ada] = create_users(1)
+    trip_id = create_trip(server, ada)
+    with join_trip(server, ada, trip_id) as connection:
+        replica = connection.replica
+        connection.send_operations(
+            replica.set_trip_field("name", "Porto instead", now_ms=now_ms()),
+            replica.set_trip_field("destination", "Porto", now_ms=now_ms()),
+            replica.set_trip_field("start_date", "2027-06-01", now_ms=now_ms()),
+            connection.add_day(),
+        )
+        connection.receive()
+
+    client = server.client()
+    client.cookies.set("waypoint_session", ada.session)
+
+    assert client.get("/api/trips").json() == [
+        {
+            "id": trip_id,
+            "name": "Porto instead",
+            "destination": "Porto",
+            "start_date": "2027-06-01",
+            "day_count": 4,
+            "role": "owner",
+        }
+    ]
 
 
 def test_spaces_around_names_are_dropped(server: Server) -> None:

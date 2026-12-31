@@ -1,12 +1,15 @@
-"""Command line: prepare the database, and create users without email."""
+"""Command line: prepare the database, create users without email, and add members to trips."""
 
 import argparse
 import asyncio
 import json
+import sys
 
 from psycopg import AsyncConnection
+from psycopg.errors import CheckViolation, ForeignKeyViolation, UniqueViolation
 from pydantic import TypeAdapter
 
+from waypoint_server.members import Role, add_member
 from waypoint_server.migrate import migrate
 from waypoint_server.sessions import create_session
 from waypoint_server.settings import Settings, load_settings
@@ -24,11 +27,21 @@ def main() -> None:
         "waypoint_session cookie. An existing user gets a new session.",
     )
     create_user.add_argument("email", nargs="+", type=_email)
+    new_member = commands.add_parser(
+        "add-member",
+        help="add someone to a trip",
+        description="Creates the user if they have never signed in.",
+    )
+    new_member.add_argument("trip_id", help="the last part of the trip's address")
+    new_member.add_argument("email", type=_email)
+    new_member.add_argument("--role", choices=["editor", "viewer"], default="editor")
     arguments = parser.parse_args()
 
     settings = load_settings()
     if arguments.command == "migrate":
         asyncio.run(_migrate(settings))
+    elif arguments.command == "add-member":
+        asyncio.run(_add_member(settings, arguments.trip_id, arguments.email, arguments.role))
     else:
         asyncio.run(_create_users(settings, arguments.email))
 
@@ -50,6 +63,19 @@ async def _create_users(settings: Settings, emails: list[str]) -> None:
                 user = await find_or_create_user(connection, email)
                 session = await create_session(connection, user, settings.session_lifetime_seconds)
             print(json.dumps({"id": user.id, "email": user.email, "session": session}))
+
+
+async def _add_member(settings: Settings, trip_id: str, email: str, role: Role) -> None:
+    async with await AsyncConnection.connect(settings.database_url) as connection:
+        try:
+            async with connection.transaction():
+                user = await find_or_create_user(connection, email)
+                await add_member(connection, trip_id, user, role)
+        except (ForeignKeyViolation, CheckViolation):
+            sys.exit(f"there is no trip {trip_id}")
+        except UniqueViolation:
+            sys.exit(f"{email} is already a member")
+    print(f"added {email} as {role}")
 
 
 if __name__ == "__main__":

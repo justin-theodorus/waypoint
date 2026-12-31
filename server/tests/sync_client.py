@@ -1,0 +1,116 @@
+"""A member's side of the sync protocol, on the real core and a real WebSocket."""
+
+import contextlib
+import json
+import time
+from collections.abc import Iterator, Mapping
+from dataclasses import asdict, dataclass
+from typing import Any
+from uuid import uuid4
+
+import httpx
+from waypoint_core import FORMAT_VERSION, Operation, Replica, operation_from_json, operation_to_json
+from websockets.exceptions import ConnectionClosed
+from websockets.sync.client import ClientConnection, connect
+
+from .conftest import Server, SignedInUser
+
+ANSWER_TIMEOUT_SECONDS = 5
+
+TRIP: dict[str, Any] = {
+    "name": "Lisbon with friends",
+    "destination": "Lisbon",
+    "start_date": "2027-05-01",
+    "day_count": 3,
+}
+
+
+def now_ms() -> int:
+    return time.time_ns() // 1_000_000
+
+
+def create_trip(server: Server, owner: SignedInUser) -> str:
+    response = httpx.post(
+        f"{server.url}/api/trips",
+        json=TRIP,
+        headers={"Cookie": f"waypoint_session={owner.session}"},
+    )
+    assert response.status_code == 201, response.text
+    return str(response.json()["id"])
+
+
+@dataclass(frozen=True)
+class Connection:
+    """One open WebSocket, and the replica behind it."""
+
+    socket: ClientConnection
+    replica: Replica
+
+    def send(self, message: object) -> None:
+        self.socket.send(json.dumps(message))
+
+    def send_operations(self, *operations: Operation) -> None:
+        self.send({"type": "ops", "ops": [operation_to_json(each) for each in operations]})
+
+    def receive(self) -> dict[str, Any]:
+        message = json.loads(self.socket.recv(timeout=ANSWER_TIMEOUT_SECONDS))
+        assert isinstance(message, dict)
+        if message["type"] in ("catchup", "ops"):
+            self.replica.receive(map(operation_from_json, message["ops"]))
+        return message
+
+    def join(self, trip_id: str, version_vector: Mapping[str, int] | None = None) -> dict[str, Any]:
+        """Say hello and return the answer."""
+        vector = self.replica.version_vector() if version_vector is None else version_vector
+        self.send(
+            {
+                "type": "hello",
+                "trip_id": trip_id,
+                "version_vector": dict(vector),
+                "format_version": FORMAT_VERSION,
+            }
+        )
+        return self.receive()
+
+    def add_day(self) -> Operation:
+        """Add a day here only, after the others."""
+        days = self.replica.trip().days
+        return self.replica.add_day(after=days[-1].id if days else None, now_ms=now_ms())
+
+    def is_closed_by_server(self) -> bool:
+        try:
+            self.socket.recv(timeout=ANSWER_TIMEOUT_SECONDS)
+        except ConnectionClosed:
+            return True
+        return False
+
+
+@contextlib.contextmanager
+def open_socket(server: Server, session: str | None) -> Iterator[ClientConnection]:
+    with connect(
+        f"{server.url.replace('http', 'ws', 1)}/api/sync",
+        additional_headers={} if session is None else {"Cookie": f"waypoint_session={session}"},
+        proxy=None,
+        max_size=None,
+    ) as socket:
+        yield socket
+
+
+@contextlib.contextmanager
+def join_trip(
+    server: Server, user: SignedInUser, trip_id: str, replica: Replica | None = None
+) -> Iterator[Connection]:
+    """Connect as a new replica, or as an existing one, and catch up."""
+    with open_socket(server, user.session) as socket:
+        connection = Connection(socket, replica or Replica(uuid4().hex, user.id))
+        answer = connection.join(trip_id)
+        assert answer["type"] == "catchup", answer
+        yield connection
+
+
+def ack_of(*operations: Operation) -> dict[str, Any]:
+    return {"type": "ack", "op_ids": [asdict(each.id) for each in operations]}
+
+
+def relay_of(*operations: Operation) -> dict[str, Any]:
+    return {"type": "ops", "ops": [operation_to_json(each) for each in operations]}
