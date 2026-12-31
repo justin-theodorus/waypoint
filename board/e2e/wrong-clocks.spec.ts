@@ -1,5 +1,5 @@
 import type { Browser, Page } from '@playwright/test'
-import { savedTimestamps } from './saved-copy.ts'
+import { countOperations, savedTimestamps } from './saved-copy.ts'
 import type { RunningServer } from './server.ts'
 import { SyncLink } from './sync-link.ts'
 import { expect, test } from './test.ts'
@@ -8,8 +8,10 @@ import {
   connection,
   createTrip,
   editor,
+  expectGapless,
   newEmail,
   openBrowser,
+  openLoneTab,
   openStop,
   save,
   stopsOn,
@@ -42,7 +44,7 @@ async function openTrip(browser: Browser, server: RunningServer) {
     await page.goto(`/trips/${tripId}`)
     await expect(connection(page)).toHaveText('Online')
   }
-  return { ada, grace, link, tripId }
+  return { ada, grace, graceEmail, link, tripId }
 }
 
 async function rename(page: Page, from: string, to: string) {
@@ -185,6 +187,49 @@ test('operations that are still on their way keep their timestamps', async ({
   await expectSameTimestamps(server, ada, tripId)
   expect(link.sentDifferently()).toEqual([])
   expectSentNow(link)
+})
+
+test('a fast clock is corrected after the copy was compacted', async ({ browser, server }) => {
+  const { ada, grace, graceEmail, link, tripId } = await openTrip(browser, server)
+  await addStop(ada, 1, 'Alfama')
+  await expect(stopsOn(grace, 1)).toHaveText(['Alfama'])
+  await expect(connection(ada)).toHaveText('Online')
+  const { lone, goOnline } = await openLoneTab(ada, tripId)
+  await setClock(lone, DAY_MS)
+  await rename(lone, 'Alfama', 'By Ada, earlier')
+  for (const name of ['First', 'Second']) await addStop(lone, 2, name)
+  await expect(stopsOn(lone, 2)).toHaveText(['First', 'Second'])
+
+  // Ada's first tab is online and has not heard of those that are pending.
+  await server.addHistory(tripId, graceEmail, 'Belém Tower', 600)
+  await expect(stopsOn(ada, 1)).toHaveText(['Belém Tower', 'Alfama'])
+  await expect.poll(() => countOperations(ada, tripId, 'operations')).toBeLessThan(20)
+  expect(await countOperations(ada, tripId, 'pending')).toBe(5)
+  expect(link.sentTimes()).toHaveLength(2)
+  await link.cut()
+  await ada.close()
+  await rename(grace, 'Alfama', 'By Grace, later')
+  await expect(connection(grace)).toHaveText('Online')
+  link.restore()
+  const reopened = await lone.context().newPage()
+  await reopened.goto(`/trips/${tripId}`)
+  await expect(connection(reopened)).toHaveText('Online')
+
+  expect(link.sentTimes()).toHaveLength(7)
+  expectSentNow(link)
+  expect(await countOperations(reopened, tripId, 'pending')).toBe(0)
+  // This tab still has the operations with their old timestamps.
+  await addStop(lone, 2, 'Third')
+  goOnline()
+  await expect(connection(lone)).toHaveText('Online')
+  await link.cut()
+  await reopened.reload()
+  for (const page of [grace, lone, reopened]) {
+    await expect(stopsOn(page, 1)).toHaveText(['Belém Tower', 'By Grace, later'])
+    await expect(stopsOn(page, 2)).toHaveText(['First', 'Second', 'Third'])
+  }
+  await expect(reopened.getByRole('alert').filter({ hasText: 'not accepted' })).toHaveCount(0)
+  await expectGapless(server, tripId, link.sent())
 })
 
 test('corrected operations keep their new timestamps after a crash', async ({

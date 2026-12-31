@@ -855,6 +855,8 @@ class ConvergenceMachine(RuleBasedStateMachine):
     @rule(replica_id=replica_ids, source=replica_ids)
     def start_from_both_snapshots(self, replica_id: str, source: str) -> None:
         """Reopen a replica from its snapshot and one that may cover less, more or neither."""
+        if source != replica_id:
+            self.sent.update(operation.id for operation in self.applied(source))
         own, other = self.replicas[replica_id], self.replicas[source]
         combined = self.combine_snapshots(replica_id, own.snapshot(), other.snapshot())
         loaded = self.new_replica(self.replica_ids[replica_id], USERS[replica_id], combined)

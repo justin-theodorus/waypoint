@@ -208,10 +208,11 @@ export class LocalTrip {
    * Replace what is saved by a snapshot of it, once there are many operations that are not pending.
    *
    * It is made from what is saved and not from what this tab has, because another tab may have
-   * saved more (ADR 0023).
+   * saved more (ADR 0025).
    */
   async compact(): Promise<void> {
     await transact('relaxed', async (transaction) => {
+      if (!(await this.isCurrent(transaction))) return
       const trip = keysUnder([this.userId, this.tripId])
       const store = transaction.objectStore('operations')
       const [count, pendingKeys] = await Promise.all([
@@ -225,7 +226,7 @@ export class LocalTrip {
       const pendingIds = new Set(
         pendingKeys.map(([, , replicaId, seq]) => idKey({ replicaId, seq })),
       )
-      const accepted = new Replica(this.replicaId, this.userId, snapshot ?? undefined)
+      const accepted = new Replica(this.loaded.replicaId, this.userId, snapshot ?? undefined)
       accepted.receive(operations.filter(({ id }) => !pendingIds.has(idKey(id))))
       await this.replaceBySnapshot(transaction, accepted.snapshot())
       // Held ones stay, so it would otherwise start again at the next message.
