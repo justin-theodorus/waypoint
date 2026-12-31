@@ -8,6 +8,7 @@ import threading
 import time
 from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
+from typing import Any
 from urllib.parse import urlsplit
 from uuid import uuid4
 
@@ -237,6 +238,11 @@ class _PausableSocket(socket.socket):
         self.may_read.wait()
         time.sleep(self._seconds_per_read)
         return super().recv(bufsize, flags)
+
+    def sendall(self, data: Any, flags: int = 0) -> None:
+        # The server may be gone when this answers, and the client would then forget what it read.
+        with contextlib.suppress(BrokenPipeError, ConnectionResetError):
+            super().sendall(data, flags)
 
 
 @contextlib.contextmanager
