@@ -444,6 +444,40 @@ def test_someone_who_is_not_a_member_cannot_be_changed_or_removed(
     assert client.delete(member).status_code == 404
 
 
+@pytest.mark.parametrize("role", ["owner", "editor", "viewer"])
+def test_every_member_sees_names_but_no_emails(
+    server: Server, create_users: CreateUsers, role: str
+) -> None:
+    [ada, grace] = create_users(2)
+    trip_id = create_trip(server, ada)
+    if role != "owner":
+        add_by_invite(server, ada, trip_id, grace, role)
+    members = [ada] if role == "owner" else [ada, grace]
+
+    response = server.client(members[-1]).get(f"/api/trips/{trip_id}/member-names")
+
+    assert response.status_code == 200
+    assert {member["id"]: member for member in response.json()} == {
+        member.id: {"id": member.id, "name": member.email.split("@")[0]} for member in members
+    }
+
+
+def test_only_members_see_names(server: Server, create_users: CreateUsers) -> None:
+    [ada, grace] = create_users(2)
+    trip_id = create_trip(server, ada)
+    add_by_invite(server, ada, trip_id, grace)
+    names = f"/api/trips/{trip_id}/member-names"
+    assert server.client(grace).get(names).status_code == 200
+
+    remove(server, ada, trip_id, grace)
+
+    former = server.client(grace).get(names)
+    made_up = server.client(grace).get(f"/api/trips/{uuid4().hex}/member-names")
+    assert former.status_code == 404
+    assert (former.status_code, former.json()) == (made_up.status_code, made_up.json())
+    assert server.client(None).get(names).status_code == 401
+
+
 def test_the_owner_sees_who_the_members_are(server: Server, create_users: CreateUsers) -> None:
     [ada, grace] = create_users(2)
     trip_id = create_trip(server, ada)

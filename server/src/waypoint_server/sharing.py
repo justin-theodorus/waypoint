@@ -1,4 +1,4 @@
-"""How an owner decides who is on a trip: invites, roles, removals and deleting the trip."""
+"""Who is on a trip, and how its owner decides that: invites, roles, removals and deletion."""
 
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
@@ -20,7 +20,10 @@ from waypoint_server.invites import (
 from waypoint_server.members import (
     InvitedRole,
     Member,
+    MemberName,
+    Role,
     change_role,
+    find_member_names,
     find_members,
     lock_out,
     lock_role,
@@ -86,6 +89,12 @@ def sharing_routes(
         async with postgres.connection() as connection:
             await _require_owner(connection, trip_id, user)
             return await find_members(connection, trip_id)
+
+    @router.get("/trips/{trip_id}/member-names")
+    async def list_member_names(trip_id: Id, user: Annotated[User, signed_in]) -> list[MemberName]:
+        async with postgres.connection() as connection:
+            await _require_role(connection, trip_id, user)
+            return await find_member_names(connection, trip_id)
 
     @router.patch("/trips/{trip_id}/members/{member_id}", status_code=status.HTTP_204_NO_CONTENT)
     async def give_role(
@@ -155,11 +164,15 @@ def sharing_routes(
     return router
 
 
-async def _require_owner(connection: AsyncConnection, trip_id: str, user: User) -> None:
+async def _require_role(connection: AsyncConnection, trip_id: str, user: User) -> Role:
     role = await lock_role(connection, trip_id, user)
     if role is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, NO_ACCESS)
-    if role != "owner":
+    return role
+
+
+async def _require_owner(connection: AsyncConnection, trip_id: str, user: User) -> None:
+    if await _require_role(connection, trip_id, user) != "owner":
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Only the owner of the trip can do this.")
 
 

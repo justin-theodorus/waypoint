@@ -20,6 +20,13 @@ class Member(BaseModel):
     role: Role
 
 
+class MemberName(BaseModel):
+    """What other members may know about someone, which is not their email."""
+
+    id: str
+    name: str
+
+
 async def add_member(connection: AsyncConnection, trip_id: str, user: User, role: Role) -> None:
     await connection.execute(
         "INSERT INTO members (trip_id, user_id, role) VALUES (%s, %s, %s)",
@@ -63,6 +70,14 @@ async def find_roles(
         "SELECT trip_id, user_id, role FROM members WHERE trip_id = ANY(%s)", [trip_ids]
     )
     return {(trip_id, user_id): role for trip_id, user_id, role in await cursor.fetchall()}
+
+
+async def find_member_names(connection: AsyncConnection, trip_id: str) -> list[MemberName]:
+    """Everyone on the trip, by the part of their email before the @."""
+    return [
+        MemberName(id=member.id, name=member.email.rpartition("@")[0])
+        for member in await find_members(connection, trip_id)
+    ]
 
 
 async def change_role(
