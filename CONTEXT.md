@@ -50,7 +50,7 @@ _Avoid_: Permission level, organizer
 
 **Invite**:
 A link that makes whoever opens it a member with a certain role, until it expires or the owner revokes it.
-_Avoid_: Invitation, share link, token
+_Avoid_: Invitation, share link
 
 **Traveller**:
 A named person on the trip whom expenses can be split between. A traveller may be linked to a member, but need not be, and a member need not be a traveller.

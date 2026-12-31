@@ -1,5 +1,7 @@
 """How an owner decides who is on a trip: invites, roles and removals."""
 
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Path, status
@@ -28,6 +30,7 @@ from waypoint_server.sync import NO_ACCESS, Rooms
 from waypoint_server.users import User
 
 MAX_INVITE_LIFETIME_SECONDS = 30 * 24 * 60 * 60
+MAX_TOKEN_LENGTH = 100
 
 type Id = Annotated[str, Path(pattern=r"^[0-9a-f]{32}$")]
 
@@ -42,7 +45,7 @@ class CreatedInvite(Invite):
 
 
 class InviteToken(BaseModel):
-    token: Annotated[str, StringConstraints(max_length=100)]
+    token: Annotated[str, StringConstraints(max_length=MAX_TOKEN_LENGTH)]
 
 
 class AcceptedInvite(BaseModel):
@@ -69,23 +72,31 @@ def sharing_routes(
     async def give_role(
         trip_id: Id, member_id: Id, body: NewRole, user: Annotated[User, signed_in]
     ) -> None:
-        async with postgres.connection() as connection:
-            await _require_owner(connection, trip_id, user)
-            _require_someone_else(member_id, user)
+        async with _changing_member(trip_id, member_id, user) as connection:
             if not await change_role(connection, trip_id, member_id, body.role):
                 raise _not_a_member()
-        await rooms.recheck_access(trip_id, member_id)
 
     @router.delete("/trips/{trip_id}/members/{member_id}", status_code=status.HTTP_204_NO_CONTENT)
     async def remove(trip_id: Id, member_id: Id, user: Annotated[User, signed_in]) -> None:
-        async with postgres.connection() as connection:
-            await _require_owner(connection, trip_id, user)
-            _require_someone_else(member_id, user)
+        async with _changing_member(trip_id, member_id, user) as connection:
             # Before the member, so that they cannot come back in between with a link they know.
             await revoke_all_invites(connection, trip_id)
             if not await remove_member(connection, trip_id, member_id):
                 raise _not_a_member()
-        await rooms.recheck_access(trip_id, member_id)
+
+    @asynccontextmanager
+    async def _changing_member(
+        trip_id: str, member_id: str, owner: User
+    ) -> AsyncIterator[AsyncConnection]:
+        """Every change of a member's access goes through here, to reach open connections too."""
+        try:
+            async with postgres.connection() as connection:
+                await _require_owner(connection, trip_id, owner)
+                _require_someone_else(member_id, owner)
+                yield connection
+        finally:
+            # Also after a failure, because the change may be stored all the same.
+            await rooms.recheck_access(trip_id, member_id)
 
     @router.get("/trips/{trip_id}/invites")
     async def list_invites(trip_id: Id, user: Annotated[User, signed_in]) -> list[Invite]:

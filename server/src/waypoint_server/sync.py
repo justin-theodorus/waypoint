@@ -135,7 +135,7 @@ class Rooms:
     async def recheck_access(self, trip_id: str, user_id: str) -> None:
         """Apply a changed role or a removal to the user's open connections (ADR 0014).
 
-        Everything that changes a member goes through here, after the change is committed.
+        Call it after the change is committed.
         """
         room = self._rooms.get(trip_id, {})
         connections = [(each, user) for each, user in room.items() if user.id == user_id]

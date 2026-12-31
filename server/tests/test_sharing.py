@@ -1,4 +1,6 @@
+import json
 import time
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict
 from typing import Any
 from uuid import uuid4
@@ -6,9 +8,18 @@ from uuid import uuid4
 import httpx
 import psycopg
 import pytest
+from waypoint_core import Replica
 
 from .conftest import CreateUsers, Server, SignedInUser
-from .sync_client import ack_of, create_trip, join_trip, relay_of
+from .sync_client import (
+    ANSWER_TIMEOUT_SECONDS,
+    Connection,
+    ack_of,
+    create_trip,
+    join_trip,
+    open_socket,
+    relay_of,
+)
 
 DAY_SECONDS = 24 * 60 * 60
 
@@ -26,7 +37,12 @@ def create_invite(
 
 
 def accept(server: Server, user: SignedInUser | None, token: str) -> httpx.Response:
-    return server.client(user).post("/api/invites/accept", json={"token": token})
+    return server.client(user).post(
+        "/api/invites/accept",
+        # Not json=, which cannot send every token that a faulty client can.
+        content=json.dumps({"token": token}),
+        headers={"Content-Type": "application/json"},
+    )
 
 
 def add_by_invite(
@@ -63,11 +79,11 @@ def test_an_invite_link_makes_whoever_opens_it_a_member(
     trip_id = create_trip(server, ada)
     token = create_invite(server, ada, trip_id, role)["token"]
 
-    for guest in (grace, joan):
-        response = accept(server, guest, token)
+    for user in (grace, joan):
+        response = accept(server, user, token)
 
         assert (response.status_code, response.json()) == (200, {"trip_id": trip_id})
-        with join_trip(server, guest, trip_id) as connection:
+        with join_trip(server, user, trip_id) as connection:
             assert connection.role == role
     assert roles(server, ada, trip_id) == {ada.id: "owner", grace.id: role, joan.id: role}
 
@@ -116,7 +132,7 @@ def test_the_owner_sees_open_links_without_their_secret(
     assert listed == [{key: invite[key] for key in ("id", "role", "expires_at")}]
 
 
-@pytest.mark.parametrize("token", ["", "made-up", "\0", "x" * 10_000])
+@pytest.mark.parametrize("token", ["", "made-up", "\0", "\ud800", "x" * 10_000])
 def test_a_made_up_link_does_not_work(
     server: Server, create_users: CreateUsers, token: str
 ) -> None:
@@ -292,9 +308,7 @@ def test_operations_of_a_former_member_are_rejected_when_they_arrive(
     with join_trip(server, ada, trip_id) as watcher, join_trip(server, grace, trip_id) as former:
         # Without telling this server, as if another server had just removed them.
         with psycopg.connect(postgres_url) as postgres:
-            postgres.execute(
-                "DELETE FROM members WHERE trip_id = %s AND user_id = %s", [trip_id, grace.id]
-            )
+            _delete_member(postgres, trip_id, grace)
         refused = former.add_day()
         former.send_operations(refused)
 
@@ -305,13 +319,88 @@ def test_operations_of_a_former_member_are_rejected_when_they_arrive(
         assert watcher.receive() == ack_of(day)
 
 
+def test_a_removal_that_open_connections_missed_can_be_repeated(
+    server: Server, create_users: CreateUsers, postgres_url: str
+) -> None:
+    """Postgres can store a removal and fail before it says so."""
+    [ada, grace] = create_users(2)
+    trip_id = create_trip(server, ada)
+    add_by_invite(server, ada, trip_id, grace)
+
+    with join_trip(server, grace, trip_id) as former:
+        with psycopg.connect(postgres_url) as postgres:
+            _delete_member(postgres, trip_id, grace)
+
+        response = server.client(ada).delete(f"/api/trips/{trip_id}/members/{grace.id}")
+
+        assert response.status_code == 404
+        assert former.receive()["code"] == "no_access"
+        assert former.is_closed_by_server()
+
+
+def test_nobody_joins_the_board_while_they_are_being_removed(
+    server: Server, create_users: CreateUsers, postgres_url: str
+) -> None:
+    [ada, grace] = create_users(2)
+    trip_id = create_trip(server, ada)
+    add_by_invite(server, ada, trip_id, grace)
+
+    with (
+        open_socket(server, grace.session) as socket,
+        psycopg.connect(postgres_url) as postgres,
+        ThreadPoolExecutor() as pool,
+    ):
+        _delete_member(postgres, trip_id, grace)
+        answer = pool.submit(Connection(socket, Replica(uuid4().hex, grace.id)).join, trip_id)
+        _wait_until_blocked_by(postgres)
+        postgres.commit()
+
+        assert answer.result()["code"] == "no_access"
+
+
+def test_nobody_joins_with_a_link_while_it_is_being_revoked(
+    server: Server, create_users: CreateUsers, postgres_url: str
+) -> None:
+    [ada, grace] = create_users(2)
+    trip_id = create_trip(server, ada)
+    token = create_invite(server, ada, trip_id)["token"]
+
+    with psycopg.connect(postgres_url) as postgres, ThreadPoolExecutor() as pool:
+        postgres.execute("DELETE FROM invites WHERE trip_id = %s", [trip_id])
+        answer = pool.submit(accept, server, grace, token)
+        _wait_until_blocked_by(postgres)
+        postgres.commit()
+
+        assert answer.result().status_code == 404
+    assert roles(server, ada, trip_id) == {ada.id: "owner"}
+
+
+def _delete_member(postgres: psycopg.Connection, trip_id: str, user: SignedInUser) -> None:
+    postgres.execute("DELETE FROM members WHERE trip_id = %s AND user_id = %s", [trip_id, user.id])
+
+
+def _wait_until_blocked_by(postgres: psycopg.Connection) -> None:
+    """Wait until the server waits for what this connection has changed."""
+    query = """
+        SELECT FROM pg_stat_activity WHERE pg_backend_pid() = ANY(pg_blocking_pids(pid))
+        """
+    deadline = time.monotonic() + ANSWER_TIMEOUT_SECONDS
+    while time.monotonic() < deadline:
+        # Otherwise the transaction keeps seeing the same activity.
+        postgres.execute("SELECT pg_stat_clear_snapshot()")
+        if postgres.execute(query).fetchone() is not None:
+            return
+        time.sleep(0.01)
+    pytest.fail("the server did not wait")
+
+
 def test_a_change_of_access_leaves_other_connections_alone(
     server: Server, create_users: CreateUsers
 ) -> None:
     [ada, grace, joan] = create_users(3)
     trip_id, other_trip_id = create_trip(server, ada), create_trip(server, ada)
-    for guest in (grace, joan):
-        add_by_invite(server, ada, trip_id, guest)
+    for user in (grace, joan):
+        add_by_invite(server, ada, trip_id, user)
     add_by_invite(server, ada, other_trip_id, grace)
 
     with (
