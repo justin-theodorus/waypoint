@@ -12,6 +12,7 @@ from psycopg_pool import AsyncConnectionPool
 from redis.asyncio import Redis
 from redis.exceptions import RedisError
 
+from waypoint_server.history_routes import history_routes
 from waypoint_server.metrics import serve_metrics
 from waypoint_server.rooms import Rooms
 from waypoint_server.server_link import ServerLink
@@ -73,6 +74,7 @@ def create_app() -> FastAPI:
     app.include_router(sign_in_routes(postgres, redis, settings))
     app.include_router(trip_routes(postgres, require_user))
     app.include_router(sharing_routes(postgres, require_user, rooms))
+    app.include_router(history_routes(postgres, require_user))
     app.include_router(sync_routes(postgres, rooms, snapshots, settings.connections_per_second))
 
     @app.get("/api/me")
