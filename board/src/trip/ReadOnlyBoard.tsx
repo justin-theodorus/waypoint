@@ -7,10 +7,19 @@ import { ReadOnlyStopCard } from '@/trip/StopCard'
 import type { NameOf } from '@/trip/useMemberNames'
 import { VoteTally } from '@/trip/Votes'
 
+interface Props {
+  trip: Trip
+  userId: string
+  nameOf: NameOf
+}
+
 /** Ideas and the days of a trip for someone who may follow it but not change it. */
-export function ReadOnlyBoard({ trip, nameOf }: { trip: Trip; nameOf: NameOf }) {
+export function ReadOnlyBoard({ trip, userId, nameOf }: Props) {
   const renderStop = (stop: Stop) => (
-    <ReadOnlyStopCard stop={stop} votes={<VoteTally stop={stop} nameOf={nameOf} />} />
+    <ReadOnlyStopCard
+      stop={stop}
+      votes={<VoteTally stop={stop} userId={userId} nameOf={nameOf} />}
+    />
   )
   return (
     <DayRow>

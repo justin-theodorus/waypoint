@@ -1,4 +1,5 @@
 import type { Page } from '@playwright/test'
+import { centre, drag, mouseOf } from './pointers.ts'
 import { SyncLink } from './sync-link.ts'
 import { expect, test } from './test.ts'
 import {
@@ -104,7 +105,7 @@ test('a stop keeps its votes when it is scheduled and moved back', async ({ brow
   await voteButton(grace, 'no', 'Sintra').click()
   await expect(tally(ada, 'Sintra')).toHaveText('1 yes, 1 no')
 
-  await moveStop(ada, 'Sintra', 'ArrowRight', 'ArrowRight')
+  await drag(ada, mouseOf(ada), 'Sintra', await centre(day(ada, 2)))
   for (const page of [ada, grace]) {
     await expect(stopsInIdeas(page)).toHaveCount(0)
     await expect(stopsOn(page, 2)).toHaveText(['Sintra1 yes, 1 no'])
@@ -116,6 +117,10 @@ test('a stop keeps its votes when it is scheduled and moved back', async ({ brow
   await moveStop(ada, 'Sintra', 'ArrowLeft', 'ArrowLeft')
   for (const page of [ada, grace]) {
     await expect(stopsInIdeas(page)).toHaveText(['Sintra2 yes, 0 no'])
+  }
+  await moveStop(ada, 'Sintra', 'ArrowRight')
+  for (const page of [ada, grace]) {
+    await expect(stopsOn(page, 1)).toHaveText(['Sintra2 yes, 0 no'])
   }
 })
 
@@ -149,16 +154,19 @@ test('one user who votes from two browsers has one vote, and the later one count
     await page.context().setOffline(true)
     await expect(connection(page)).toHaveText('Offline')
   }
-  await voteButton(laptop, 'no', 'Sintra').click()
-  await expect(tally(laptop, 'Sintra')).toHaveCount(0)
-  await voteButton(phone, 'yes', 'Sintra').click()
-  await expect(tally(phone, 'Sintra')).toHaveText('1 yes, 0 no')
-  for (const page of [phone, laptop]) await page.context().setOffline(false)
+  await voteButton(laptop, 'yes', 'Sintra').click()
+  await expect(tally(laptop, 'Sintra')).toHaveText('1 yes, 0 no')
+  await voteButton(phone, 'no', 'Sintra').click()
+  await expect(tally(phone, 'Sintra')).toHaveCount(0)
+  // The later change arrives first.
   for (const page of [phone, laptop]) {
+    await page.context().setOffline(false)
     await expect(connection(page)).toHaveText('Online')
-    await expect(tally(page, 'Sintra')).toHaveText('1 yes, 0 no')
-    await expectVoters(page, 'Sintra', { yes: ['You'] })
   }
+  await expect(tally(laptop, 'Sintra')).toHaveCount(0)
+  // By now the phone has the vote from the laptop, too.
+  await addIdea(laptop, 'Alfama')
+  await expect(stopsInIdeas(phone)).toHaveText(['Sintra', 'Alfama'])
 })
 
 test('votes made offline survive a reload and count once back online', async ({
@@ -229,9 +237,15 @@ test('someone who joins later is named, and their vote stays when they are remov
   await addIdea(ada, 'Sintra')
   await expect(connection(ada)).toHaveText('Online')
 
+  await ada.route('**/member-names', (route) => route.abort())
   await server.addMember(tripId, graceEmail, 'editor')
   await grace.goto(`/trips/${tripId}`)
   await voteButton(grace, 'yes', 'Sintra').click()
+  await expect(tally(ada, 'Sintra')).toHaveText('1 yes, 0 no')
+  // Until Ada's board has heard who that is, it does not say that they have left.
+  await expectVoters(ada, 'Sintra', { yes: ['Member'] })
+  await ada.unroute('**/member-names')
+  await ada.reload()
   await expect(tally(ada, 'Sintra')).toHaveText('1 yes, 0 no')
   await expectVoters(ada, 'Sintra', { yes: [nameIn(graceEmail)] })
 

@@ -61,7 +61,7 @@ export function Board({ trip, sync, userId, nameOf }: Props) {
 
   async function onMoveStop(stop: OperationId, landing: Landing, by: Means) {
     await changes.move(stop, landing)
-    // Only now is there a card in the other column to focus.
+    // Only now is there a card to focus where it landed.
     if (by === 'keyboard') showChanged(stop, 'handle')
   }
 

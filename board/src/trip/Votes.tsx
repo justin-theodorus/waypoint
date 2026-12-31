@@ -3,15 +3,16 @@ import { ThumbsDown, ThumbsUp } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { stopName } from '@/trip/stopName'
-import { type NameOf, YOU } from '@/trip/useMemberNames'
+import type { NameOf } from '@/trip/useMemberNames'
 
 interface TallyProps {
   stop: Stop
+  /** The user who is signed in. */
+  userId: string
   nameOf: NameOf
 }
 
 interface Props extends TallyProps {
-  userId: string
   /** Called with null to take the vote back. */
   onVote: (value: boolean | null) => void
 }
@@ -42,14 +43,14 @@ export function Votes({ stop, nameOf, userId, onVote }: Props) {
         <ThumbsDown />
       </Button>
       <div className="ml-2">
-        <VoteTally stop={stop} nameOf={nameOf} />
+        <VoteTally stop={stop} userId={userId} nameOf={nameOf} />
       </div>
     </div>
   )
 }
 
 /** How many voted yes and no on a stop, which opens to who they are. Nothing without votes. */
-export function VoteTally({ stop, nameOf }: TallyProps) {
+export function VoteTally({ stop, userId, nameOf }: TallyProps) {
   const { yesVotes, noVotes } = stop
   if (yesVotes.length + noVotes.length === 0) return null
   const tally = `${yesVotes.length} yes, ${noVotes.length} no`
@@ -70,25 +71,24 @@ export function VoteTally({ stop, nameOf }: TallyProps) {
         aria-label={`Votes on ${stopName(stop)}`}
         className="max-h-(--radix-popover-content-available-height) w-56 overflow-y-auto"
       >
-        <Voters answer="Yes" userIds={yesVotes} nameOf={nameOf} />
-        <Voters answer="No" userIds={noVotes} nameOf={nameOf} />
+        <Voters answer="Yes" voterIds={yesVotes} userId={userId} nameOf={nameOf} />
+        <Voters answer="No" voterIds={noVotes} userId={userId} nameOf={nameOf} />
       </PopoverContent>
     </Popover>
   )
 }
 
-interface VotersProps {
+interface VotersProps extends Omit<TallyProps, 'stop'> {
   answer: 'Yes' | 'No'
-  userIds: readonly string[]
-  nameOf: NameOf
+  voterIds: readonly string[]
 }
 
-function Voters({ answer, userIds, nameOf }: VotersProps) {
-  if (userIds.length === 0) return null
-  const voters = userIds
+function Voters({ answer, voterIds, userId, nameOf }: VotersProps) {
+  if (voterIds.length === 0) return null
+  const voters = voterIds
     .map((id) => ({ id, name: nameOf(id) }))
     .toSorted(
-      (a, b) => Number(b.name === YOU) - Number(a.name === YOU) || a.name.localeCompare(b.name),
+      (a, b) => Number(b.id === userId) - Number(a.id === userId) || a.name.localeCompare(b.name),
     )
   return (
     <div>

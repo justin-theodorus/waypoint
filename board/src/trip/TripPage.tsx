@@ -107,7 +107,7 @@ function OpenTrip({
           {canEdit(role) ? (
             <Board trip={trip} sync={sync} userId={user.id} nameOf={nameOf} />
           ) : (
-            <ReadOnlyBoard trip={trip} nameOf={nameOf} />
+            <ReadOnlyBoard trip={trip} userId={user.id} nameOf={nameOf} />
           )}
         </>
       )}

@@ -117,7 +117,7 @@ function Dragged({ trip, stopMove, dayMove }: Omit<Props, 'children'>) {
   return day && <DraggedDay day={day} number={index + 1} />
 }
 
-/** The spot in the column nearest to a point on the screen, below the stops above the point. */
+/** The spot on the day nearest to a point on the screen, or in Ideas, below the stops above it. */
 function stopSpotAt(columns: HTMLElement, moving: Stop, { x, y }: Point): Spot | null {
   const days = [...columns.querySelectorAll('[data-day]')]
   const sections = [...columns.querySelectorAll('[data-ideas]'), ...days]

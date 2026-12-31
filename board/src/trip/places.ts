@@ -95,9 +95,9 @@ export function step(trip: Trip, stop: OperationId, from: Spot, direction: Direc
       return { ...from, index: Math.min(from.index + 1, count(from.dayIndex)) }
     case 'left':
     case 'right': {
-      const column = (from.dayIndex ?? -1) + (direction === 'left' ? -1 : 1)
-      if (column < -1 || column >= trip.days.length) return from
-      const dayIndex = column === -1 ? null : column
+      const inOrder = [null, ...trip.days.keys()]
+      const dayIndex = inOrder[inOrder.indexOf(from.dayIndex) + (direction === 'left' ? -1 : 1)]
+      if (dayIndex === undefined) return from
       return { dayIndex, index: Math.min(from.index, count(dayIndex)) }
     }
   }
@@ -106,6 +106,6 @@ export function step(trip: Trip, stop: OperationId, from: Spot, direction: Direc
 export function describeSpot(trip: Trip, stop: OperationId, spot: Spot): string {
   const { dayIndex, index } = spot
   const count = otherStops(trip, dayIndex, stop).length + 1
-  const column = dayIndex === null ? 'Ideas' : `day ${dayIndex + 1}`
-  return `${column}, position ${index + 1} of ${count}`
+  const where = dayIndex === null ? 'Ideas' : `day ${dayIndex + 1}`
+  return `${where}, position ${index + 1} of ${count}`
 }
