@@ -124,3 +124,22 @@ export async function deleteStop(page: Page, name: string) {
   await editor(page).getByRole('button', { name: 'Delete stop' }).click()
   await expect(page.getByRole('button', { name: 'Undo' })).toBeFocused()
 }
+
+// Text, because these tests are not compiled for a browser.
+const HOLD_STORAGE = `new Promise((resolve) => {
+  const opening = indexedDB.open('waypoint')
+  opening.onsuccess = () => {
+    const transaction = opening.result.transaction('pending', 'readwrite')
+    transaction.oncomplete = () => opening.result.close()
+    window.isHeld = true
+    const keepBusy = () => {
+      if (window.isHeld) transaction.objectStore('pending').count().onsuccess = keepBusy
+    }
+    keepBusy()
+    resolve()
+  }
+})`
+
+/** Make every change in this browser wait before it is saved. */
+export const holdStorage = (page: Page) => page.evaluate(HOLD_STORAGE)
+export const releaseStorage = (page: Page) => page.evaluate('window.isHeld = false')

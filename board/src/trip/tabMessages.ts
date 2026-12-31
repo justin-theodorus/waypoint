@@ -1,0 +1,63 @@
+import {
+  type Operation,
+  operationFromJson,
+  operationToJson,
+  type Snapshot,
+  snapshotFromJson,
+  snapshotToJson,
+} from '@waypoint/core'
+import type { Role } from '@/api'
+import type { VersionVector } from '@/offline/LocalTrip'
+import type { ConnectionStatus } from '@/trip/TripSync'
+
+/** What the tabs that have the same trip open tell each other. */
+export type TabMessage =
+  /** What a tab has, when it may have missed something. */
+  | { type: 'hello'; replicaId: string; versionVector: VersionVector }
+  /** Pending operations that a tab has saved. */
+  | { type: 'made'; replicaId: string; ops: readonly Operation[] }
+  /** Operations from the server, after the snapshot if there is one. */
+  | { type: 'received'; snapshot: Snapshot | null; ops: readonly Operation[] }
+  /** What the server has stored, as the last sequence number of each replica. */
+  | { type: 'stored'; versionVector: VersionVector }
+  /** How the tab with the connection is doing, and the role that it heard. */
+  | { type: 'connection'; connection: ConnectionStatus; role: Role | null }
+  /** The saved copy belongs to this replica now. */
+  | { type: 'replaced'; replicaId: string; isRefused: boolean }
+
+/** Operations go as JSON, because another tab may still run an older version of the app. */
+export function writeTabMessage(message: TabMessage): object {
+  switch (message.type) {
+    case 'made':
+      return { ...message, ops: message.ops.map(operationToJson) }
+    case 'received': {
+      const { snapshot, ops } = message
+      return {
+        ...message,
+        snapshot: snapshot && snapshotToJson(snapshot),
+        ops: ops.map(operationToJson),
+      }
+    }
+    default:
+      return message
+  }
+}
+
+/** Read what writeTabMessage wrote, or throw if this version of the app cannot. */
+export function readTabMessage(data: unknown): TabMessage {
+  const message = data as TabMessage
+  switch (message.type) {
+    case 'made':
+      return { ...message, ops: message.ops.map(operationFromJson) }
+    case 'received': {
+      const { snapshot, ops } = message
+      return {
+        ...message,
+        snapshot: snapshot && snapshotFromJson(snapshot),
+        ops: ops.map(operationFromJson),
+      }
+    }
+    default:
+      return message
+  }
+}
