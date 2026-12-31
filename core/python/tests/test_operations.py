@@ -74,11 +74,18 @@ def test_refuses_a_missing_key(missing: str) -> None:
         {"change": {"type": "set_trip_field", "field": "name", "value": None}},
         # Half of a surrogate pair cannot be written as UTF-8.
         {"change": {"type": "set_trip_field", "field": "name", "value": "\ud83d"}},
+        # Postgres cannot store NUL in text.
+        {"change": {"type": "set_trip_field", "field": "name", "value": "a\0b"}},
     ],
 )
 def test_refuses_a_malformed_value(replacement: dict[str, object]) -> None:
     with pytest.raises(InvalidOperationError):
         operation_from_json({**valid_json(), **replacement})
+
+
+def test_says_an_operation_is_too_new_whatever_its_shape() -> None:
+    with pytest.raises(InvalidOperationError, match="too new"):
+        operation_from_json({"format_version": FORMAT_VERSION + 1, "something": "else"})
 
 
 @pytest.mark.parametrize("value", [None, [], "text", 1])

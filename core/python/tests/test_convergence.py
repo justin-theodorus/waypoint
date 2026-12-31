@@ -25,6 +25,8 @@ REPLICA_IDS = ("a", "b", "c")
 replica_ids = st.sampled_from(REPLICA_IDS)
 # So few times that clocks often tie, and often run backwards.
 times = st.integers(min_value=0, max_value=3)
+# Everything a text field accepts: no NUL and no lone surrogates.
+texts = st.text(st.characters(exclude_characters="\0", exclude_categories=["Cs"]), max_size=3)
 text_fields: st.SearchStrategy[TripField] = st.sampled_from(["name", "destination"])
 
 
@@ -39,7 +41,7 @@ class ConvergenceMachine(RuleBasedStateMachine):
     def choose_final_order(self, seed: int) -> None:
         self.random = Random(seed)
 
-    @rule(replica_id=replica_ids, field=text_fields, value=st.text(max_size=3), now_ms=times)
+    @rule(replica_id=replica_ids, field=text_fields, value=texts, now_ms=times)
     def set_text(self, replica_id: str, field: TripField, value: str, now_ms: int) -> None:
         self.set_trip_field(replica_id, field, value, now_ms)
 

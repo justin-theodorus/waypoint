@@ -12,7 +12,8 @@ MAX_INTEGER = 2**53 - 1
 type TripField = Literal["name", "start_date", "destination"]
 
 _TRIP_FIELDS: tuple[TripField, ...] = get_args(TripField.__value__)
-_SURROGATE = re.compile(r"[\ud800-\udfff]")
+# Postgres cannot store NUL in text, and half of a surrogate pair cannot be written as UTF-8.
+_UNSTORABLE = re.compile(r"[\0\ud800-\udfff]")
 
 
 class InvalidOperationError(ValueError):
@@ -60,12 +61,11 @@ class SetTripField:
 
     def __post_init__(self) -> None:
         if self.field not in _TRIP_FIELDS:
-            raise InvalidOperationError(f"unknown trip field: {self.field!r}")
-        # Half of a surrogate pair cannot be written as UTF-8.
-        if not isinstance(self.value, str) or _SURROGATE.search(self.value):
-            raise InvalidOperationError(f"{self.field} must be well-formed text")
+            raise InvalidOperationError("unknown trip field")
+        if not isinstance(self.value, str) or _UNSTORABLE.search(self.value):
+            raise InvalidOperationError(f"{self.field} must be text without NUL or lone surrogates")
         if self.field == "start_date" and not _is_calendar_date(self.value):
-            raise InvalidOperationError(f"start_date must be a YYYY-MM-DD date: {self.value!r}")
+            raise InvalidOperationError("start_date must be a YYYY-MM-DD date")
 
 
 @dataclass(frozen=True, slots=True)
@@ -80,9 +80,7 @@ class Operation:
 
     def __post_init__(self) -> None:
         _require_hex_id("author", self.author)
-        _require_integer("format_version", self.format_version, minimum=1)
-        if self.format_version > FORMAT_VERSION:
-            raise InvalidOperationError(f"format version {self.format_version} is too new")
+        _require_known_format(self.format_version)
 
 
 def operation_to_json(operation: Operation) -> dict[str, object]:
@@ -105,6 +103,9 @@ def operation_to_json(operation: Operation) -> dict[str, object]:
 
 def operation_from_json(value: object) -> Operation:
     """Read a parsed JSON value, raising InvalidOperationError unless it is a valid operation."""
+    # First, because a newer format may have a different shape.
+    if isinstance(value, dict):
+        _require_known_format(value.get("format_version"))
     operation = _read_object(
         "operation", value, ("format_version", "id", "timestamp", "author", "change")
     )
@@ -112,7 +113,7 @@ def operation_from_json(value: object) -> Operation:
     timestamp = _read_object("timestamp", operation["timestamp"], ("wall_ms", "counter"))
     change = _read_object("change", operation["change"], ("type", "field", "value"))
     if change["type"] != "set_trip_field":
-        raise InvalidOperationError(f"unknown change: {change['type']!r}")
+        raise InvalidOperationError("unknown change type")
     return Operation(
         id=OperationId(operation_id["replica_id"], operation_id["seq"]),
         timestamp=Timestamp(timestamp["wall_ms"], timestamp["counter"]),
@@ -122,7 +123,7 @@ def operation_from_json(value: object) -> Operation:
     )
 
 
-# The values stay Any because the dataclasses check them.
+# The values are Any because the dataclasses check them.
 def _read_object(name: str, value: object, keys: tuple[str, ...]) -> dict[str, Any]:
     if not isinstance(value, dict) or value.keys() != set(keys):
         raise InvalidOperationError(f"{name} must be an object with the keys {', '.join(keys)}")
@@ -131,13 +132,19 @@ def _read_object(name: str, value: object, keys: tuple[str, ...]) -> dict[str, A
 
 def _require_hex_id(name: str, value: object) -> None:
     if not isinstance(value, str) or not is_hex_id(value):
-        raise InvalidOperationError(f"{name} must be lowercase hexadecimal: {value!r}")
+        raise InvalidOperationError(f"{name} must be lowercase hexadecimal")
 
 
 def _require_integer(name: str, value: object, *, minimum: int) -> None:
     # A bool is an int in Python, but not in JSON.
     if type(value) is not int or not minimum <= value <= MAX_INTEGER:
         raise InvalidOperationError(f"{name} must be an integer from {minimum} to {MAX_INTEGER}")
+
+
+def _require_known_format(version: Any) -> None:
+    _require_integer("format_version", version, minimum=1)
+    if version > FORMAT_VERSION:
+        raise InvalidOperationError("format_version is too new")
 
 
 def _is_calendar_date(value: str) -> bool:
