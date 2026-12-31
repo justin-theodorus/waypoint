@@ -12,7 +12,7 @@ import {
 } from '@/components/ui/alert-dialog'
 import { Button } from '@/components/ui/button'
 import { NativeSelect } from '@/components/ui/native-select'
-import { ROLE_NAMES } from '@/roles'
+import { readInvitedRole, ROLE_NAMES } from '@/roles'
 import { RoleOptions } from '@/sharing/RoleOptions'
 
 interface Props {
@@ -34,9 +34,7 @@ export function MemberList({ members, onChangeRole, onRemove }: Props) {
               <NativeSelect
                 aria-label={`Role of ${member.email}`}
                 value={member.role}
-                onChange={(event) =>
-                  onChangeRole(member, event.target.value === 'viewer' ? 'viewer' : 'editor')
-                }
+                onChange={(event) => onChangeRole(member, readInvitedRole(event.target.value))}
               >
                 <RoleOptions />
               </NativeSelect>

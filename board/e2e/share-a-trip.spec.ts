@@ -12,7 +12,7 @@ async function createLink(owner: Page, role: 'Editor' | 'Viewer'): Promise<strin
 
 test('someone signs in from an invite link and follows the trip as a viewer', async ({
   browser,
-  page: guest,
+  page: grace,
   server,
 }) => {
   const ada = await openBrowser(browser, server, newEmail())
@@ -21,19 +21,19 @@ test('someone signs in from an invite link and follows the trip as a viewer', as
   const link = await createLink(ada, 'Viewer')
   const email = newEmail()
 
-  await guest.goto(link)
-  await guest.getByLabel('Email').fill(email)
-  await guest.getByRole('button', { name: 'Send code' }).click()
-  await guest.getByLabel('Code').fill(await server.loggedCode(email))
-  await guest.getByRole('button', { name: 'Sign in' }).click()
+  await grace.goto(link)
+  await grace.getByLabel('Email').fill(email)
+  await grace.getByRole('button', { name: 'Send code' }).click()
+  await grace.getByLabel('Code').fill(await server.loggedCode(email))
+  await grace.getByRole('button', { name: 'Sign in' }).click()
 
-  await expect(guest.getByRole('heading', { name: 'Lisbon with friends' })).toBeVisible()
-  expect(guest.url()).toBe(ada.url())
+  await expect(grace.getByRole('heading', { name: 'Lisbon with friends' })).toBeVisible()
+  expect(grace.url()).toBe(ada.url())
   await addStop(ada, 1, 'Belém Tower')
-  await expect(day(guest, 1).getByRole('listitem')).toHaveText(['Belém Tower'])
-  await expect(guest.getByText('You can follow this trip, but not change it.')).toBeVisible()
-  await expect(guest.getByRole('textbox')).toHaveCount(0)
-  await expect(guest.getByRole('button')).toHaveCount(0)
+  await expect(day(grace, 1).getByRole('listitem')).toHaveText(['Belém Tower'])
+  await expect(grace.getByText('You can follow this trip, but not change it.')).toBeVisible()
+  await expect(grace.getByRole('textbox')).toHaveCount(0)
+  await expect(grace.getByRole('button')).toHaveCount(0)
 })
 
 test('a new role shows at once on an open board', async ({ browser, server }) => {

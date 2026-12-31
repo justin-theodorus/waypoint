@@ -30,6 +30,8 @@ export interface Invite {
   expires_at: string
 }
 
+type Method = 'GET' | 'POST' | 'PATCH' | 'DELETE'
+
 const UNAUTHORIZED = 401
 const INVALID_INPUT = 422
 const NO_CONTENT = 204
@@ -80,7 +82,7 @@ export const revokeInvite = (tripId: string, inviteId: string) =>
 export const acceptInvite = (token: string) =>
   request<{ trip_id: string }>('/api/invites/accept', { token })
 
-async function request<T>(path: string, body?: object, method?: string): Promise<T> {
+async function request<T>(path: string, body?: object, method?: Method): Promise<T> {
   const response = await send(path, body, method)
   if (!response.ok) throw new ApiError(await explain(response), response.status)
   if (response.status === NO_CONTENT) return undefined as T
@@ -94,7 +96,7 @@ async function request<T>(path: string, body?: object, method?: string): Promise
 async function send(
   path: string,
   body?: object,
-  method = body ? 'POST' : 'GET',
+  method: Method = body ? 'POST' : 'GET',
 ): Promise<Response> {
   try {
     if (!body) return await fetch(path, { method })

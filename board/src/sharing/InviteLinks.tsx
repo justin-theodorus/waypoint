@@ -4,17 +4,13 @@ import { Field, FieldDescription, FieldError, FieldLabel } from '@/components/ui
 import { Input } from '@/components/ui/input'
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
 import { formatMoment } from '@/dates'
-import { ROLE_NAMES } from '@/roles'
+import { readInvitedRole, ROLE_NAMES } from '@/roles'
 import { CopyButton } from '@/sharing/CopyButton'
 import { RoleOptions } from '@/sharing/RoleOptions'
+import type { NewLink } from '@/sharing/useSharing'
 import { useSubmit } from '@/useSubmit'
 
 const DAY_SECONDS = 24 * 60 * 60
-
-export interface NewLink {
-  readonly inviteId: string
-  readonly url: string
-}
 
 interface Props {
   invites: readonly Invite[]
@@ -26,7 +22,7 @@ interface Props {
 
 export function InviteLinks({ invites, newLink, onCreate, onRevoke }: Props) {
   const { error, isBusy, onSubmit } = useSubmit((field) =>
-    onCreate(field('role') === 'viewer' ? 'viewer' : 'editor', Number(field('lifetime'))),
+    onCreate(readInvitedRole(field('role')), Number(field('lifetime'))),
   )
 
   return (
