@@ -1,0 +1,6 @@
+packages:
+  - core/typescript
+  - board
+
+catalog:
+  typescript: ~7.1.2

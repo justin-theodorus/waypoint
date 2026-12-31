@@ -1,0 +1,28 @@
+[tool.uv.workspace]
+members = ["core/python", "server"]
+
+[dependency-groups]
+dev = [
+  "httpx>=0.29",
+  "mypy>=2.5",
+  "pytest>=9.2",
+  "ruff>=0.17",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["core/python/tests", "server/tests"]
+addopts = ["--import-mode=importlib", "--strict-markers"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py313"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "SIM", "RUF", "PT", "N", "ASYNC"]
+
+[tool.mypy]
+strict = true
+files = ["core/python", "server"]
+mypy_path = ["core/python/src", "server/src"]
+# Both projects have a tests directory, so module names must include the path.
+explicit_package_bases = true
