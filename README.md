@@ -186,7 +186,7 @@ This starts two sync servers with Postgres, Redis and the proxy, puts load on th
 
 Latency runs from when an operation was due, by a schedule fixed before the run, until the last of the other members has received it. Both times come from the clock of the load generator. An operation that did not arrive counts as infinitely slow. The report has the machine, the settings, the processors that each container used and how many connections were closed. It also says when the load generator itself was too slow, because then the run says nothing about the servers. [ADR 0028](docs/adr/0028-the-load-test-measures-from-a-fixed-schedule.md) has the reasons.
 
-Everything shares one machine, so close other apps before you measure, and give the machine with every number. The command fails if an acknowledged operation is missing from Postgres, if a server refuses one, or if one of the headline run does not reach everyone. Being slow is a result and not a failure.
+Everything shares one machine, so close other apps before you measure, and give the machine with every number. On a Mac, Docker Desktop passes on every message between the load generator and the proxy. That takes processor time too, which the report does not show. The command fails if an acknowledged operation is missing from Postgres, if a server refuses one, or if one of the headline run does not reach everyone. Being slow is a result and not a failure.
 
 To measure servers that are already running, give their address and database. The users and trips of the test stay there, so do not use a database that you want to keep:
 

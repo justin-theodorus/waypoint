@@ -56,7 +56,7 @@ export WAYPOINT_DATABASE_URL
 run uv run python -m server.loadtest \
   --url "http://$(docker compose port proxy 80)" \
   --project "$COMPOSE_PROJECT_NAME" \
-  --setting "Command=scripts/load-test.sh $*" \
+  --setting "Command=scripts/load-test.sh${*:+ $*}" \
   --setting "Sync servers=$WAYPOINT_SERVERS, behind Caddy in Docker Compose, on this machine" \
   --setting "WAYPOINT_COMPARE_INTERVAL_SECONDS=$WAYPOINT_COMPARE_INTERVAL_SECONDS" \
   --setting "WAYPOINT_CONNECTIONS_PER_SECOND=$WAYPOINT_CONNECTIONS_PER_SECOND" \
