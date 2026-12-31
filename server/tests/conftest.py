@@ -25,6 +25,13 @@ _client_numbers = count(1)
 
 
 @dataclass(frozen=True)
+class SignedInUser:
+    id: str
+    email: str
+    session: str
+
+
+@dataclass(frozen=True)
 class Server:
     url: str
     log: Path
@@ -35,11 +42,13 @@ class Server:
         self.process.kill()
         self.process.wait()
 
-    def client(self) -> httpx.Client:
+    def client(self, user: SignedInUser | None = None) -> httpx.Client:
         """A new browser, at an address of its own so that tests do not share rate limits."""
         number = next(_client_numbers)
         address = f"10.0.{number // 256}.{number % 256}"
-        return httpx.Client(base_url=self.url, headers={"X-Forwarded-For": address})
+        cookies = {"waypoint_session": user.session} if user else {}
+        headers = {"X-Forwarded-For": address}
+        return httpx.Client(base_url=self.url, headers=headers, cookies=cookies)
 
     def logged_code(self, email: str) -> str:
         """The newest sign-in code in the log for this email."""
@@ -50,13 +59,6 @@ class Server:
                 return str(codes[-1])
             time.sleep(0.05)
         pytest.fail(f"no sign-in code for {email} in the log")
-
-
-@dataclass(frozen=True)
-class SignedInUser:
-    id: str
-    email: str
-    session: str
 
 
 type StartServer = Callable[..., Server]

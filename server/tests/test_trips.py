@@ -58,8 +58,7 @@ def test_the_list_follows_changes_to_a_trip(server: Server, create_users: Create
         )
         connection.receive()
 
-    client = server.client()
-    client.cookies.set("waypoint_session", ada.session)
+    client = server.client(ada)
 
     assert client.get("/api/trips").json() == [
         {

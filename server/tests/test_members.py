@@ -16,8 +16,7 @@ def test_an_added_member_sees_and_opens_the_trip(
 
     run_command(server_env, "add-member", trip_id, grace.email)
 
-    client = server.client()
-    client.cookies.set("waypoint_session", grace.session)
+    client = server.client(grace)
     [listed] = client.get("/api/trips").json()
     assert (listed["id"], listed["role"]) == (trip_id, "editor")
     with join_trip(server, grace, trip_id) as connection:
@@ -53,8 +52,7 @@ def test_adding_the_owner_again_leaves_them_the_owner(
 
     assert _failure(server_env, trip_id, ada.email) == f"{ada.email} is already a member\n"
 
-    client = server.client()
-    client.cookies.set("waypoint_session", ada.session)
+    client = server.client(ada)
     assert client.get("/api/trips").json()[0]["role"] == "owner"
 
 

@@ -8,10 +8,10 @@ from dataclasses import asdict, dataclass
 from typing import Any
 from uuid import uuid4
 
-import httpx
 from waypoint_core import FORMAT_VERSION, Operation, Replica, operation_from_json, operation_to_json
 from websockets.exceptions import ConnectionClosed
 from websockets.sync.client import ClientConnection, connect
+from websockets.typing import Origin
 
 from .conftest import Server, SignedInUser
 
@@ -30,11 +30,7 @@ def now_ms() -> int:
 
 
 def create_trip(server: Server, owner: SignedInUser) -> str:
-    response = httpx.post(
-        f"{server.url}/api/trips",
-        json=TRIP,
-        headers={"Cookie": f"waypoint_session={owner.session}"},
-    )
+    response = server.client(owner).post("/api/trips", json=TRIP)
     assert response.status_code == 201, response.text
     return str(response.json()["id"])
 
@@ -86,10 +82,13 @@ class Connection:
 
 
 @contextlib.contextmanager
-def open_socket(server: Server, session: str | None) -> Iterator[ClientConnection]:
+def open_socket(
+    server: Server, session: str | None, origin: str | None = None
+) -> Iterator[ClientConnection]:
     with connect(
         f"{server.url.replace('http', 'ws', 1)}/api/sync",
         additional_headers={} if session is None else {"Cookie": f"waypoint_session={session}"},
+        origin=None if origin is None else Origin(origin),
         proxy=None,
         max_size=None,
     ) as socket:

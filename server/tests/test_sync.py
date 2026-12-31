@@ -1,10 +1,12 @@
 import json
+import time
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, replace
 from typing import Any
 from uuid import uuid4
 
+import psycopg
 import pytest
 from waypoint_core import (
     AddDay,
@@ -16,9 +18,11 @@ from waypoint_core import (
     Timestamp,
     operation_to_json,
 )
+from websockets.exceptions import InvalidStatus
 
 from .conftest import CreateUsers, Server, SignedInUser, run_command
 from .sync_client import (
+    ANSWER_TIMEOUT_SECONDS,
     Connection,
     ack_of,
     create_trip,
@@ -183,6 +187,63 @@ def test_nobody_connects_without_signing_in(server: Server, session: str | None)
 
         assert connection.receive()["code"] == "signed_out"
         assert connection.is_closed_by_server()
+
+
+def test_only_our_own_page_can_connect_from_a_browser(
+    server: Server, create_users: CreateUsers
+) -> None:
+    [ada] = create_users(1)
+    trip_id = create_trip(server, ada)
+
+    # Another port on the same host is the same site, so the browser sends the cookie.
+    with (
+        pytest.raises(InvalidStatus),
+        open_socket(server, ada.session, origin="http://127.0.0.1:1"),
+    ):
+        pass
+    with open_socket(server, ada.session, origin=server.url) as socket:
+        answer = Connection(socket, Replica(uuid4().hex, ada.id)).join(trip_id)
+        assert answer["type"] == "catchup"
+
+
+def test_everyone_catches_up_again_when_storing_fails(
+    server: Server, create_users: CreateUsers, postgres_url: str
+) -> None:
+    """The operation may be stored all the same, and nobody would be told about it later."""
+    [ada] = create_users(1)
+    trip_id = create_trip(server, ada)
+    with (
+        join_trip(server, ada, trip_id) as author,
+        join_trip(server, ada, trip_id) as other,
+        psycopg.connect(postgres_url, autocommit=True) as postgres,
+    ):
+        with postgres.transaction():
+            postgres.execute("SELECT FROM members WHERE trip_id = %s FOR UPDATE", [trip_id])
+            day = author.add_day()
+            author.send_operations(day)
+            _end_blocked_connection(postgres)
+
+        assert author.is_closed_by_server()
+        assert other.is_closed_by_server()
+    with join_trip(server, ada, trip_id, author.replica) as again:
+        again.send_operations(day)
+        assert again.receive() == ack_of(day)
+
+
+def _end_blocked_connection(postgres: psycopg.Connection) -> None:
+    """End the server's connection that is waiting for this one."""
+    deadline = time.monotonic() + ANSWER_TIMEOUT_SECONDS
+    while time.monotonic() < deadline:
+        ended = postgres.execute(
+            """
+            SELECT pg_terminate_backend(pid) FROM pg_stat_activity
+            WHERE pg_backend_pid() = ANY(pg_blocking_pids(pid))
+            """
+        ).fetchall()
+        if ended:
+            return
+        time.sleep(0.01)
+    pytest.fail("the server did not wait for the lock")
 
 
 @pytest.mark.parametrize("is_real_trip", [True, False])

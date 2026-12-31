@@ -1,8 +1,9 @@
 import asyncio
-import time
 from collections.abc import Sequence
 from datetime import date, timedelta
-from typing import Annotated, Any
+from itertools import groupby
+from operator import itemgetter
+from typing import Annotated
 
 from fastapi import APIRouter, Depends, status
 from psycopg import AsyncConnection
@@ -10,7 +11,7 @@ from psycopg_pool import AsyncConnectionPool
 from pydantic import BaseModel, Field, StringConstraints
 from waypoint_core import Operation, OperationId, Replica, operation_from_json
 
-from waypoint_server.history import append_operations
+from waypoint_server.history import append_operations, now_ms
 from waypoint_server.members import Role, add_member
 from waypoint_server.sessions import RequireUser
 from waypoint_server.users import User, new_id
@@ -67,27 +68,27 @@ def trip_routes(postgres: AsyncConnectionPool, require_user: RequireUser) -> API
     return router
 
 
-async def _find_trips(
-    connection: AsyncConnection, user: User
-) -> list[tuple[str, Role, list[object]]]:
-    """Each trip of the user, with their role on it and its operations."""
+async def _find_trips(connection: AsyncConnection, user: User) -> list[tuple[str, Role, object]]:
+    """Every operation on every trip of the user, with their role on it. Trips stay together."""
     cursor = await connection.execute(
         """
-        SELECT trips.id, members.role, jsonb_agg(operation ORDER BY position)
+        SELECT trips.id, members.role, operation
         FROM members
         JOIN trips ON trips.id = members.trip_id
         JOIN operations ON operations.trip_id = trips.id
         WHERE members.user_id = %s
-        GROUP BY trips.id, members.role
-        ORDER BY trips.created_at, trips.id
+        ORDER BY trips.created_at, trips.id, position
         """,
         [user.id],
     )
     return await cursor.fetchall()
 
 
-def _read_trips(rows: Sequence[tuple[str, Role, list[object]]], reader: User) -> list[Trip]:
-    trips = [_read_trip(trip_id, role, operations, reader) for trip_id, role, operations in rows]
+def _read_trips(rows: Sequence[tuple[str, Role, object]], reader: User) -> list[Trip]:
+    trips = [
+        _read_trip(trip_id, role, [operation for *_, operation in trip_rows], reader)
+        for (trip_id, role), trip_rows in groupby(rows, key=itemgetter(0, 1))
+    ]
     return sorted(trips, key=lambda trip: trip.start_date)
 
 
@@ -95,12 +96,16 @@ def _read_trip(trip_id: str, role: Role, operations: Sequence[object], reader: U
     replica = Replica(new_id(), reader.id)
     replica.receive(map(operation_from_json, operations))
     trip = replica.trip()
-    fields: dict[str, Any] = {
-        "name": trip.name,
-        "destination": trip.destination,
-        "start_date": trip.start_date,
-    }
-    return Trip(id=trip_id, role=role, day_count=len(trip.days), **fields)
+    return Trip.model_validate(
+        {
+            "id": trip_id,
+            "name": trip.name,
+            "destination": trip.destination,
+            "start_date": trip.start_date,
+            "day_count": len(trip.days),
+            "role": role,
+        }
+    )
 
 
 async def _save_trip(connection: AsyncConnection, trip: Trip, creator: User) -> None:
@@ -116,11 +121,11 @@ async def _save_trip(connection: AsyncConnection, trip: Trip, creator: User) -> 
 def _first_operations(trip: Trip, creator: User) -> list[Operation]:
     """What a new trip says, as made by a replica that nobody uses again."""
     replica = Replica(new_id(), creator.id)
-    now_ms = time.time_ns() // 1_000_000
-    replica.set_trip_field("name", trip.name, now_ms=now_ms)
-    replica.set_trip_field("destination", trip.destination, now_ms=now_ms)
-    replica.set_trip_field("start_date", trip.start_date.isoformat(), now_ms=now_ms)
+    created_ms = now_ms()
+    replica.set_trip_field("name", trip.name, now_ms=created_ms)
+    replica.set_trip_field("destination", trip.destination, now_ms=created_ms)
+    replica.set_trip_field("start_date", trip.start_date.isoformat(), now_ms=created_ms)
     last_day: OperationId | None = None
     for _ in range(trip.day_count):
-        last_day = replica.add_day(after=last_day, now_ms=now_ms).id
+        last_day = replica.add_day(after=last_day, now_ms=created_ms).id
     return replica.missing_from({})

@@ -1,6 +1,7 @@
 """The operations of each trip. They are checked, kept forever and never merged here."""
 
 import json
+import time
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
@@ -43,7 +44,12 @@ class Appended:
     refusal: Refusal | None
 
 
-def read_operation(value: object, author: User, now_ms: int) -> Operation:
+def now_ms() -> int:
+    """The wall clock, as operations write it."""
+    return time.time_ns() // 1_000_000
+
+
+def read_operation(value: object, author: User, received_ms: int) -> Operation:
     """Check everything about an operation that does not depend on the trip, or raise a Refusal."""
     try:
         operation = operation_from_json(value)
@@ -56,7 +62,7 @@ def read_operation(value: object, author: User, now_ms: int) -> Operation:
     text = json.dumps(operation_to_json(operation), ensure_ascii=False)
     if len(text.encode()) > MAX_OPERATION_BYTES:
         raise RefusedError("The operation is too large.")
-    if operation.timestamp.wall_ms > now_ms + MAX_CLOCK_LEAD_MS:
+    if operation.timestamp.wall_ms > received_ms + MAX_CLOCK_LEAD_MS:
         raise RefusedError("The operation is from the future.")
     return operation
 

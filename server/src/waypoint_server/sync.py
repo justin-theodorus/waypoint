@@ -3,11 +3,11 @@
 import asyncio
 import json
 import logging
-import time
 from collections.abc import Mapping, Sequence
 from contextlib import suppress
 from dataclasses import asdict
 from typing import Annotated, Any
+from urllib.parse import urlsplit
 
 import psycopg
 from fastapi import APIRouter, Cookie, WebSocket, WebSocketDisconnect
@@ -29,6 +29,7 @@ from waypoint_server.history import (
     RejectedError,
     append_operations,
     find_missing_operations,
+    now_ms,
     read_operation,
 )
 from waypoint_server.members import is_member
@@ -60,7 +61,9 @@ class Connection:
         self.send_text(json.dumps(message))
 
     def send_text(self, text: str) -> None:
-        self._outbox.put_nowait(text)
+        # Once the connection is closing, the replica gets this when it comes back.
+        with suppress(asyncio.QueueShutDown):
+            self._outbox.put_nowait(text)
 
     async def receive(self) -> dict[str, Any]:
         """The next message, which has a type. Raises WebSocketDisconnect when there is none."""
@@ -106,6 +109,10 @@ class Rooms:
         if not room:
             del self._rooms[trip_id]
 
+    def close(self, trip_id: str) -> None:
+        for connection in self._rooms[trip_id]:
+            connection.finish()
+
     def relay(self, trip_id: str, sender: Connection, operations: Sequence[Operation]) -> None:
         others = self._rooms[trip_id] - {sender}
         if not others or not operations:
@@ -124,7 +131,10 @@ def sync_routes(postgres: AsyncConnectionPool) -> APIRouter:
         websocket: WebSocket,
         waypoint_session: Annotated[str | None, Cookie(alias=SESSION_COOKIE)] = None,
     ) -> None:
-        # Accepted first, because a browser cannot read why a connection was refused.
+        if not _is_from_own_site(websocket):
+            await websocket.close()
+            return
+        # Accepted before the other checks, because a browser cannot read why it was refused.
         await websocket.accept()
         connection = Connection(websocket)
         async with asyncio.TaskGroup() as tasks:
@@ -153,7 +163,7 @@ def sync_routes(postgres: AsyncConnectionPool) -> APIRouter:
         try:
             async with postgres.connection() as database:
                 missing = await find_missing_operations(database, trip_id, version_vector)
-            connection.send({"type": "catchup", "ops": missing, "server_time": _now_ms()})
+            connection.send({"type": "catchup", "ops": missing, "server_time": now_ms()})
             while True:
                 values = _read_ops(await connection.receive())
                 await _accept(connection, trip_id, user, values)
@@ -164,9 +174,14 @@ def sync_routes(postgres: AsyncConnectionPool) -> APIRouter:
         connection: Connection, trip_id: str, user: User, values: list[object]
     ) -> None:
         operations, refusal = _read_operations(values, user)
-        async with postgres.connection() as database:
-            appended = await append_operations(database, trip_id, user, operations)
-        # Nothing may wait between storing and relaying, or the others could miss it.
+        try:
+            async with postgres.connection() as database:
+                appended = await append_operations(database, trip_id, user, operations)
+        except psycopg.Error:
+            # They may be stored all the same. When the author sends them again they are no longer
+            # new, so the others would never get them. Everyone has to catch up instead.
+            rooms.close(trip_id)
+            raise
         rooms.relay(trip_id, connection, appended.new)
         _answer(connection, values, operations, appended, appended.refusal or refusal)
 
@@ -183,6 +198,8 @@ def _answer(
     stored = operations[: appended.stored_count]
     if stored:
         connection.send({"type": "ack", "op_ids": [asdict(each.id) for each in stored]})
+    if isinstance(refusal, RefusedError):
+        logger.warning("Refused an operation, so a replica is faulty: %s", refusal)
     if refusal:
         connection.send(
             {
@@ -192,6 +209,15 @@ def _answer(
                 "op_ids": _readable_ids(values[appended.stored_count :]),
             }
         )
+
+
+def _is_from_own_site(websocket: WebSocket) -> bool:
+    """Whether our own page, or something other than a browser, opened the connection.
+
+    The browser sends the session cookie for any page of the same site, whatever its port.
+    """
+    origin = websocket.headers.get("origin")
+    return origin is None or urlsplit(origin).netloc == websocket.headers.get("host")
 
 
 async def _authenticate(postgres: AsyncConnectionPool, session: str | None) -> User:
@@ -232,10 +258,10 @@ def _read_ops(message: dict[str, Any]) -> list[object]:
 def _read_operations(values: list[object], author: User) -> tuple[list[Operation], Refusal | None]:
     """The operations before the first bad one, and what is wrong with that."""
     operations: list[Operation] = []
-    now_ms = _now_ms()
+    received_ms = now_ms()
     for value in values:
         try:
-            operations.append(read_operation(value, author, now_ms))
+            operations.append(read_operation(value, author, received_ms))
         except (RejectedError, RefusedError) as refusal:
             return operations, refusal
     return operations, None
@@ -251,7 +277,3 @@ def _readable_ids(values: list[object]) -> list[dict[str, Any]]:
 
 def _malformed(message: str) -> ClosingError:
     return ClosingError("malformed", message)
-
-
-def _now_ms() -> int:
-    return time.time_ns() // 1_000_000
