@@ -10,6 +10,7 @@ dependencies = [
   "redis>=8.2",
   "uvicorn>=0.58",
   "waypoint-core",
+  "websockets>=15",
 ]
 
 [project.scripts]

@@ -12,14 +12,15 @@ export interface RunningServer {
   url: string
   /** The newest sign-in code in the log for this email. */
   loggedCode(email: string): Promise<string>
+  /** Create a user without a code, and return the value of their session cookie. */
+  createUser(email: string): Promise<string>
+  addMember(tripId: string, email: string, role: 'editor' | 'viewer'): Promise<void>
   stop(): Promise<void>
 }
 
 /** Start a real server on the database in WAYPOINT_DATABASE_URL, and serve the built board. */
 export async function startServer(): Promise<RunningServer> {
-  const migration = run('waypoint-server', 'migrate')
-  const [status] = await once(migration.process, 'exit')
-  if (status !== 0) throw new Error(`migrating failed:\n${migration.log()}`)
+  await runCommand('migrate')
 
   const server = run('uvicorn', '--factory', 'waypoint_server.app:create_app', '--port', '0')
   const stopServer = async () => {
@@ -33,7 +34,7 @@ export async function startServer(): Promise<RunningServer> {
     const board = await preview({
       root: fileURLToPath(new URL('..', import.meta.url)),
       logLevel: 'warn',
-      preview: { host: '127.0.0.1', port: 0, proxy: { '/api': target } },
+      preview: { host: '127.0.0.1', port: 0, proxy: { '/api': { target, ws: true } } },
     })
     const url = board.resolvedUrls?.local[0]
     if (!url) throw new Error('the board has no URL')
@@ -41,6 +42,14 @@ export async function startServer(): Promise<RunningServer> {
       url,
       loggedCode: (email) =>
         waitForLog(server, new RegExp(`.*Sign-in code for ${email}: (\\d+)`, 's'), LOG_TIMEOUT_MS),
+      createUser: async (email) => {
+        const session = /"session": "([^"]+)"/.exec(await runCommand('create-user', email))?.[1]
+        if (!session) throw new Error('create-user printed no session')
+        return session
+      },
+      addMember: async (tripId, email, role) => {
+        await runCommand('add-member', tripId, email, '--role', role)
+      },
       stop: async () => {
         await board.close()
         await stopServer()
@@ -55,6 +64,14 @@ export async function startServer(): Promise<RunningServer> {
 interface Running {
   process: ChildProcess
   log(): string
+}
+
+/** Run the waypoint-server command line to its end, and return what it printed. */
+async function runCommand(...args: string[]): Promise<string> {
+  const running = run('waypoint-server', ...args)
+  const [status] = await once(running.process, 'close')
+  if (status !== 0) throw new Error(`${args[0]} failed:\n${running.log()}`)
+  return running.log()
 }
 
 function run(...command: string[]): Running {

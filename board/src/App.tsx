@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useState } from 'react'
+import { Navigate, Route, Routes } from 'react-router'
 import { ApiError, getMe, type User } from '@/api'
 import { LoadError } from '@/LoadError'
 import { SignIn } from '@/sign-in/SignIn'
+import { TripPage } from '@/trip/TripPage'
 import { Trips } from '@/trips/Trips'
 
 type Session =
@@ -21,7 +23,7 @@ export function App() {
   }, [session.status])
 
   return (
-    <main className="mx-auto flex min-h-svh w-full max-w-2xl flex-col gap-6 px-4 py-8">
+    <main className="mx-auto flex min-h-svh w-full max-w-2xl flex-col gap-6 px-4 py-8 has-data-wide:max-w-none">
       <h1 className="text-2xl font-semibold tracking-tight">Waypoint</h1>
       {session.status === 'failed' && (
         <LoadError message={session.message} onRetry={() => setSession({ status: 'loading' })} />
@@ -29,7 +31,16 @@ export function App() {
       {session.status === 'signed-out' && (
         <SignIn onSignedIn={(user) => setSession({ status: 'signed-in', user })} />
       )}
-      {session.status === 'signed-in' && <Trips user={session.user} onSignedOut={signOut} />}
+      {session.status === 'signed-in' && (
+        <Routes>
+          <Route path="/" element={<Trips user={session.user} onSignedOut={signOut} />} />
+          <Route
+            path="/trips/:tripId"
+            element={<TripPage user={session.user} onSignedOut={signOut} />}
+          />
+          <Route path="*" element={<Navigate to="/" replace />} />
+        </Routes>
+      )}
     </main>
   )
 }

@@ -5,6 +5,8 @@ from psycopg import AsyncConnection
 from psycopg.rows import class_row
 from pydantic import AfterValidator, BaseModel, EmailStr
 
+ID_LENGTH = 32
+
 type Email = Annotated[EmailStr, AfterValidator(str.lower)]
 
 
@@ -14,7 +16,7 @@ class User(BaseModel):
 
 
 def new_id() -> str:
-    return secrets.token_hex(16)
+    return secrets.token_hex(ID_LENGTH // 2)
 
 
 async def find_or_create_user(connection: AsyncConnection, email: str) -> User:
