@@ -1,5 +1,4 @@
-import type { OperationId, Trip } from '@waypoint/core'
-import { idKey } from '@waypoint/core'
+import type { Trip } from '@waypoint/core'
 import { ArrowLeft } from 'lucide-react'
 import { useEffect } from 'react'
 import { Link, useParams } from 'react-router'
@@ -7,7 +6,7 @@ import type { User } from '@/api'
 import { Alert, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { formatDates } from '@/dates'
-import { DayColumn } from '@/trip/DayColumn'
+import { Board } from '@/trip/Board'
 import type { TripStatus } from '@/trip/TripSync'
 import { useTripSync } from '@/trip/useTripSync'
 
@@ -30,13 +29,6 @@ function OpenTrip({ tripId, user, onSignedOut }: Props & { tripId: string }) {
     if (status === 'signed-out') onSignedOut()
   }, [status, onSignedOut])
 
-  function addStop(day: OperationId, after: OperationId | null, name: string) {
-    sync.change((replica, nowMs) => {
-      const stop = replica.addStop({ day, after, nowMs })
-      replica.setStopField(stop.id, 'name', name, { nowMs })
-    })
-  }
-
   return (
     <div data-wide className="flex flex-col gap-4">
       <Button asChild variant="link" className="self-start px-0">
@@ -49,16 +41,7 @@ function OpenTrip({ tripId, user, onSignedOut }: Props & { tripId: string }) {
       {trip && isOpen && (
         <>
           <TripHeader trip={trip} />
-          <div className="-mx-4 flex items-start gap-4 overflow-x-auto px-4 pt-px pb-4">
-            {trip.days.map((day, index) => (
-              <DayColumn
-                key={idKey(day.id)}
-                day={day}
-                number={index + 1}
-                onAddStop={(name) => addStop(day.id, day.stops.at(-1)?.id ?? null, name)}
-              />
-            ))}
-          </div>
+          <Board trip={trip} sync={sync} />
         </>
       )}
     </div>

@@ -1,38 +1,6 @@
-import { randomUUID } from 'node:crypto'
-import type { Browser, Page, WebSocketRoute } from '@playwright/test'
+import type { WebSocketRoute } from '@playwright/test'
 import { expect, test } from './test.ts'
-import type { RunningServer } from './server.ts'
-
-/** A new browser in which this person is signed in. */
-async function openBrowser(browser: Browser, server: RunningServer, email: string): Promise<Page> {
-  const context = await browser.newContext({ baseURL: server.url })
-  const session = await server.createUser(email)
-  await context.addCookies([{ name: 'waypoint_session', value: session, url: server.url }])
-  return context.newPage()
-}
-
-async function createTrip(page: Page): Promise<string> {
-  const response = await page.request.post('/api/trips', {
-    data: {
-      name: 'Lisbon with friends',
-      destination: 'Lisbon',
-      start_date: '2027-05-01',
-      day_count: 3,
-    },
-  })
-  const { id } = (await response.json()) as { id: string }
-  return id
-}
-
-const newEmail = () => `${randomUUID()}@example.com`
-
-const day = (page: Page, number: number) => page.getByRole('region', { name: `Day ${number}` })
-
-async function addStop(page: Page, dayNumber: number, name: string) {
-  const input = page.getByLabel(`New stop on day ${dayNumber}`)
-  await input.fill(name)
-  await input.press('Enter')
-}
+import { addStop, createTrip, day, newEmail, openBrowser } from './trips.ts'
 
 test('two members see each other add stops', async ({ browser, server }) => {
   const ada = await openBrowser(browser, server, newEmail())

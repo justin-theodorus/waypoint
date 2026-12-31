@@ -9,6 +9,8 @@
     "test:browser": "vite build && playwright test"
   },
   "dependencies": {
+    "@dnd-kit/dom": "^0.5.4",
+    "@dnd-kit/react": "^0.5.4",
     "@fontsource-variable/geist": "^6.0.1",
     "@tailwindcss/vite": "^4.3.5",
     "@waypoint/core": "workspace:*",
