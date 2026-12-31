@@ -72,6 +72,7 @@ def revision_to_json(revision: Revision) -> dict[str, object]:
         ]
         split = {"type": "exact", "shares": shares}
     return {
+        "description": revision.description,
         "amount": revision.amount,
         "currency": revision.currency,
         "payer": id_to_json(revision.payer),

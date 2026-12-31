@@ -1,4 +1,5 @@
 from collections.abc import Callable
+from dataclasses import replace
 
 import pytest
 from waypoint_core import (
@@ -36,7 +37,9 @@ class Group:
 
     def dinner(self, amount: int = 9000, currency: str = "EUR") -> Revision:
         """Paid by Ada for all three."""
-        return Revision(amount, currency, self.ada, EqualSplit((self.ada, self.ben, self.cleo)))
+        return Revision(
+            "Dinner", amount, currency, self.ada, EqualSplit((self.ada, self.ben, self.cleo))
+        )
 
     def balances(self, currency: str = "EUR") -> list[int]:
         """Those of Ada, Ben and Cleo, in both copies."""
@@ -64,7 +67,7 @@ def test_an_expense_can_be_split_by_exact_amounts() -> None:
     group = Group()
     split = ExactSplit((Share(group.cleo, 700), Share(group.ben, 300)))
 
-    group.alice.add_expense(Revision(1000, "EUR", group.ada, split), now_ms=1)
+    group.alice.add_expense(Revision("Dinner", 1000, "EUR", group.ada, split), now_ms=1)
     group.exchange()
 
     assert group.balances() == [1000, -300, -700]
@@ -79,7 +82,7 @@ def test_leftover_units_go_to_the_lowest_ids_in_whatever_order_travellers_are_li
     group = Group()
     split = EqualSplit((group.cleo, group.ada, group.ben))
 
-    group.alice.add_expense(Revision(amount, "EUR", group.cleo, split), now_ms=1)
+    group.alice.add_expense(Revision("Dinner", amount, "EUR", group.cleo, split), now_ms=1)
     group.exchange()
 
     assert group.balances() == [-shares[0], -shares[1], amount - shares[2]]
@@ -100,7 +103,7 @@ def test_balances_are_separate_for_each_currency() -> None:
 def test_correcting_an_expense_replaces_all_of_it() -> None:
     group = Group()
     expense = group.alice.add_expense(group.dinner(), now_ms=1).id
-    corrected = Revision(500, "JPY", group.ben, EqualSplit((group.cleo,)))
+    corrected = Revision("Lunch", 500, "JPY", group.ben, EqualSplit((group.cleo,)))
 
     group.alice.correct_expense(expense, corrected, now_ms=1)
 
@@ -111,6 +114,19 @@ def test_correcting_an_expense_replaces_all_of_it() -> None:
     )
 
 
+def test_correcting_only_the_description_leaves_the_balances() -> None:
+    group = Group()
+    expense = group.alice.add_expense(group.dinner(), now_ms=1).id
+    before = group.alice.trip().balances
+
+    for description in ("Dinner in Kyoto", ""):
+        corrected = replace(group.dinner(), description=description)
+        group.alice.correct_expense(expense, corrected, now_ms=1)
+
+        assert group.alice.trip().expenses == (Expense(expense, corrected),)
+        assert group.alice.trip().balances == before
+
+
 @pytest.mark.parametrize(("bob_ms", "is_bobs"), [(1000, False), (9000, True)])
 def test_of_two_concurrent_corrections_exactly_the_later_one_counts(
     bob_ms: int, is_bobs: bool
@@ -118,9 +134,9 @@ def test_of_two_concurrent_corrections_exactly_the_later_one_counts(
     group = Group()
     expense = group.alice.add_expense(group.dinner(), now_ms=1).id
     group.exchange()
-    of_alice = Revision(1200, "EUR", group.ada, EqualSplit((group.ada, group.ben)))
+    of_alice = Revision("Sushi", 1200, "EUR", group.ada, EqualSplit((group.ada, group.ben)))
     shares = (Share(group.ada, 900), Share(group.cleo, 100))
-    of_bob = Revision(1000, "EUR", group.ben, ExactSplit(shares))
+    of_bob = Revision("Ramen", 1000, "EUR", group.ben, ExactSplit(shares))
 
     group.alice.correct_expense(expense, of_alice, now_ms=5000)
     group.bob.correct_expense(expense, of_bob, now_ms=bob_ms)
@@ -158,14 +174,16 @@ def test_a_removed_traveller_still_counts_while_part_of_an_expense() -> None:
     assert group.alice.trip().removed_travellers == (Traveller(group.ben, "Ben", None),)
     assert group.balances() == [6000, -3000, -3000]
 
-    without_ben = Revision(9000, "EUR", group.ada, EqualSplit((group.ada, group.cleo)))
+    without_ben = Revision("Dinner", 9000, "EUR", group.ada, EqualSplit((group.ada, group.cleo)))
     group.alice.correct_expense(expense, without_ben, now_ms=1)
     assert group.alice.trip().removed_travellers == ()
 
 
 def test_a_removed_payer_still_counts() -> None:
     group = Group()
-    group.alice.add_expense(Revision(100, "EUR", group.ada, EqualSplit((group.ben,))), now_ms=1)
+    group.alice.add_expense(
+        Revision("Dinner", 100, "EUR", group.ada, EqualSplit((group.ben,))), now_ms=1
+    )
 
     group.alice.delete_traveller(group.ada, now_ms=1)
 
@@ -178,7 +196,9 @@ def test_a_repayment_settles_a_balance_also_of_a_removed_traveller() -> None:
     group.alice.add_expense(group.dinner(), now_ms=1)
     group.alice.delete_traveller(group.ben, now_ms=1)
 
-    group.alice.add_expense(Revision(3000, "EUR", group.ben, EqualSplit((group.ada,))), now_ms=1)
+    group.alice.add_expense(
+        Revision("", 3000, "EUR", group.ben, EqualSplit((group.ada,))), now_ms=1
+    )
     group.exchange()
 
     assert group.balances() == [3000, 0, -3000]
@@ -188,11 +208,12 @@ def test_a_repayment_is_paid_by_one_traveller_entirely_for_another() -> None:
     group = Group()
     ada, ben, cleo = group.ada, group.ben, group.cleo
 
-    assert Revision(5, "EUR", ada, EqualSplit((ben,))).is_repayment
-    assert Revision(5, "EUR", ada, ExactSplit((Share(ben, 5),))).is_repayment
-    assert not Revision(5, "EUR", ada, EqualSplit((ada,))).is_repayment
-    assert not Revision(5, "EUR", ada, EqualSplit((ada, ben))).is_repayment
-    assert not Revision(5, "EUR", ada, EqualSplit((ben, cleo))).is_repayment
+    for description in ("", "Dinner", "Repayment"):
+        assert Revision(description, 5, "EUR", ada, EqualSplit((ben,))).is_repayment
+        assert not Revision(description, 5, "EUR", ada, EqualSplit((ada, ben))).is_repayment
+    assert Revision("Dinner", 5, "EUR", ada, ExactSplit((Share(ben, 5),))).is_repayment
+    assert not Revision("Dinner", 5, "EUR", ada, EqualSplit((ada,))).is_repayment
+    assert not Revision("Dinner", 5, "EUR", ada, EqualSplit((ben, cleo))).is_repayment
 
 
 def test_expenses_show_in_the_order_they_were_added() -> None:
@@ -212,17 +233,25 @@ def test_expenses_show_in_the_order_they_were_added() -> None:
 @pytest.mark.parametrize(
     "make",
     [
-        lambda ada, ben: Revision(0, "EUR", ada, EqualSplit((ben,))),
-        lambda ada, ben: Revision(MAX_AMOUNT + 1, "EUR", ada, EqualSplit((ben,))),
-        lambda ada, ben: Revision(10, "eur", ada, EqualSplit((ben,))),
-        lambda ada, ben: Revision(10, "EUR", ada, EqualSplit(())),
-        lambda ada, ben: Revision(10, "EUR", ada, EqualSplit((ben, ben))),
-        lambda ada, ben: Revision(10, "EUR", ada, ExactSplit(())),
-        lambda ada, ben: Revision(10, "EUR", ada, ExactSplit((Share(ben, 5), Share(ben, 5)))),
-        lambda ada, ben: Revision(10, "EUR", ada, ExactSplit((Share(ben, 10), Share(ada, 0)))),
-        lambda ada, ben: Revision(10, "EUR", ada, ExactSplit((Share(ben, 5), Share(ada, 4)))),
+        lambda ada, ben: Revision("a\0b", 10, "EUR", ada, EqualSplit((ben,))),
+        lambda ada, ben: Revision("Dinner", 0, "EUR", ada, EqualSplit((ben,))),
+        lambda ada, ben: Revision("Dinner", MAX_AMOUNT + 1, "EUR", ada, EqualSplit((ben,))),
+        lambda ada, ben: Revision("Dinner", 10, "eur", ada, EqualSplit((ben,))),
+        lambda ada, ben: Revision("Dinner", 10, "EUR", ada, EqualSplit(())),
+        lambda ada, ben: Revision("Dinner", 10, "EUR", ada, EqualSplit((ben, ben))),
+        lambda ada, ben: Revision("Dinner", 10, "EUR", ada, ExactSplit(())),
+        lambda ada, ben: Revision(
+            "Dinner", 10, "EUR", ada, ExactSplit((Share(ben, 5), Share(ben, 5)))
+        ),
+        lambda ada, ben: Revision(
+            "Dinner", 10, "EUR", ada, ExactSplit((Share(ben, 10), Share(ada, 0)))
+        ),
+        lambda ada, ben: Revision(
+            "Dinner", 10, "EUR", ada, ExactSplit((Share(ben, 5), Share(ada, 4)))
+        ),
     ],
     ids=[
+        "a description with NUL",
         "no amount",
         "too large",
         "lowercase currency",
@@ -260,8 +289,8 @@ def test_refuses_an_expense_with_someone_who_was_never_a_traveller() -> None:
     before = group.alice.version_vector()
 
     for revision in (
-        Revision(10, "EUR", UNKNOWN, EqualSplit((group.ada,))),
-        Revision(10, "EUR", group.ada, EqualSplit((expense,))),
+        Revision("Dinner", 10, "EUR", UNKNOWN, EqualSplit((group.ada,))),
+        Revision("Dinner", 10, "EUR", group.ada, EqualSplit((expense,))),
     ):
         with pytest.raises(ValueError, match="not a traveller"):
             group.alice.add_expense(revision, now_ms=1)

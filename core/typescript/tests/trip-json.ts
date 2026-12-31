@@ -55,8 +55,8 @@ function travellerToJson({ id, name, member }: Traveller) {
   return { id: idToJson(id), name, member }
 }
 
-function revisionToJson({ amount, currency, payer, split }: Revision) {
-  return { amount, currency, payer: idToJson(payer), split: splitToJson(split) }
+function revisionToJson({ description, amount, currency, payer, split }: Revision) {
+  return { description, amount, currency, payer: idToJson(payer), split: splitToJson(split) }
 }
 
 function splitToJson(split: Split) {

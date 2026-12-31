@@ -1,8 +1,10 @@
 # Expenses are whole revisions, and balances are derived
 
-A correction of an expense carries all of it: amount, currency, payer and split. The latest revision counts, as one last-writer-wins value. Fields that merge separately, as those of a stop do, would let the amount of one correction meet the split of another, and shares that add up in both corrections would no longer add up in the result.
+A correction of an expense carries all of it: description, amount, currency, payer and split. The latest revision counts, as one last-writer-wins value. Fields that merge separately, as those of a stop do, would let the amount of one correction meet the split of another, and shares that add up in both corrections would no longer add up in the result.
 
 Balances are worked out from the counting revisions whenever the trip is read, and never sent. An equal split says only between whom, so each replica divides the amount itself. When that leaves minor units over, they go one each to the travellers in the split with the lowest IDs, compared by replica ID and then by sequence number. The order in which the split lists them does not matter.
+
+The description says what the expense was for, and may be empty. Nothing is derived from it, so it changes no balance, and a repayment is recognised by its payer and split alone.
 
 ## Consequences
 

@@ -32,6 +32,7 @@
           "change": {
             "type": "add_expense",
             "revision": {
+              "description": "Museum",
               "amount": 9000,
               "currency": "EUR",
               "payer": { "replica_id": "a", "seq": 1 },
@@ -62,6 +63,7 @@
             "type": "correct_expense",
             "expense": { "replica_id": "a", "seq": 4 },
             "revision": {
+              "description": "Museum tickets",
               "amount": 6000,
               "currency": "EUR",
               "payer": { "replica_id": "a", "seq": 2 },
@@ -119,6 +121,7 @@
           {
             "id": { "replica_id": "a", "seq": 4 },
             "revision": {
+              "description": "Museum tickets",
               "amount": 6000,
               "currency": "EUR",
               "payer": { "replica_id": "a", "seq": 2 },
@@ -166,6 +169,7 @@
           {
             "id": { "replica_id": "a", "seq": 4 },
             "revision": {
+              "description": "Museum tickets",
               "amount": 6000,
               "currency": "EUR",
               "payer": { "replica_id": "a", "seq": 2 },

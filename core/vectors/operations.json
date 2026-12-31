@@ -171,15 +171,15 @@
     },
     {
       "description": "an expense split equally",
-      "text": "{\"format_version\":1,\"id\":{\"replica_id\":\"a1\",\"seq\":3},\"timestamp\":{\"wall_ms\":1767225600000,\"counter\":2},\"author\":\"c0ffee\",\"change\":{\"type\":\"add_expense\",\"revision\":{\"amount\":12050,\"currency\":\"EUR\",\"payer\":{\"replica_id\":\"c3\",\"seq\":1},\"split\":{\"type\":\"equal\",\"travellers\":[{\"replica_id\":\"d4\",\"seq\":2},{\"replica_id\":\"c3\",\"seq\":1}]}}}}"
+      "text": "{\"format_version\":1,\"id\":{\"replica_id\":\"a1\",\"seq\":3},\"timestamp\":{\"wall_ms\":1767225600000,\"counter\":2},\"author\":\"c0ffee\",\"change\":{\"type\":\"add_expense\",\"revision\":{\"description\":\"Dinner in Kyoto\",\"amount\":12050,\"currency\":\"EUR\",\"payer\":{\"replica_id\":\"c3\",\"seq\":1},\"split\":{\"type\":\"equal\",\"travellers\":[{\"replica_id\":\"d4\",\"seq\":2},{\"replica_id\":\"c3\",\"seq\":1}]}}}}"
     },
     {
-      "description": "an expense of the largest amount",
-      "text": "{\"format_version\":1,\"id\":{\"replica_id\":\"a1\",\"seq\":3},\"timestamp\":{\"wall_ms\":1767225600000,\"counter\":2},\"author\":\"c0ffee\",\"change\":{\"type\":\"add_expense\",\"revision\":{\"amount\":1000000000000,\"currency\":\"VND\",\"payer\":{\"replica_id\":\"c3\",\"seq\":1},\"split\":{\"type\":\"equal\",\"travellers\":[{\"replica_id\":\"d4\",\"seq\":2}]}}}}"
+      "description": "an expense of the largest amount, with an empty description",
+      "text": "{\"format_version\":1,\"id\":{\"replica_id\":\"a1\",\"seq\":3},\"timestamp\":{\"wall_ms\":1767225600000,\"counter\":2},\"author\":\"c0ffee\",\"change\":{\"type\":\"add_expense\",\"revision\":{\"description\":\"\",\"amount\":1000000000000,\"currency\":\"VND\",\"payer\":{\"replica_id\":\"c3\",\"seq\":1},\"split\":{\"type\":\"equal\",\"travellers\":[{\"replica_id\":\"d4\",\"seq\":2}]}}}}"
     },
     {
       "description": "a correction with exact shares",
-      "text": "{\"format_version\":1,\"id\":{\"replica_id\":\"a1\",\"seq\":3},\"timestamp\":{\"wall_ms\":1767225600000,\"counter\":2},\"author\":\"c0ffee\",\"change\":{\"type\":\"correct_expense\",\"expense\":{\"replica_id\":\"e5\",\"seq\":7},\"revision\":{\"amount\":3,\"currency\":\"JPY\",\"payer\":{\"replica_id\":\"c3\",\"seq\":1},\"split\":{\"type\":\"exact\",\"shares\":[{\"traveller\":{\"replica_id\":\"d4\",\"seq\":2},\"amount\":1},{\"traveller\":{\"replica_id\":\"c3\",\"seq\":1},\"amount\":2}]}}}}"
+      "text": "{\"format_version\":1,\"id\":{\"replica_id\":\"a1\",\"seq\":3},\"timestamp\":{\"wall_ms\":1767225600000,\"counter\":2},\"author\":\"c0ffee\",\"change\":{\"type\":\"correct_expense\",\"expense\":{\"replica_id\":\"e5\",\"seq\":7},\"revision\":{\"description\":\"Kyōto 京都 🗾\\nCash only\",\"amount\":3,\"currency\":\"JPY\",\"payer\":{\"replica_id\":\"c3\",\"seq\":1},\"split\":{\"type\":\"exact\",\"shares\":[{\"traveller\":{\"replica_id\":\"d4\",\"seq\":2},\"amount\":1},{\"traveller\":{\"replica_id\":\"c3\",\"seq\":1},\"amount\":2}]}}}}"
     },
     {
       "description": "a deleted expense",

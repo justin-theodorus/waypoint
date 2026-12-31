@@ -661,11 +661,32 @@
       "replace": { "change": { "type": "add_expense", "revision": null } }
     },
     {
+      "description": "a revision without a description",
+      "replace": {
+        "change": {
+          "type": "add_expense",
+          "revision": {
+            "amount": 1000,
+            "currency": "EUR",
+            "payer": { "replica_id": "c3", "seq": 1 },
+            "split": {
+              "type": "equal",
+              "travellers": [
+                { "replica_id": "c3", "seq": 1 },
+                { "replica_id": "d4", "seq": 2 }
+              ]
+            }
+          }
+        }
+      }
+    },
+    {
       "description": "a revision without an amount",
       "replace": {
         "change": {
           "type": "add_expense",
           "revision": {
+            "description": "Dinner",
             "currency": "EUR",
             "payer": { "replica_id": "c3", "seq": 1 },
             "split": {
@@ -685,6 +706,7 @@
         "change": {
           "type": "add_expense",
           "revision": {
+            "description": "Dinner",
             "amount": 1000,
             "payer": { "replica_id": "c3", "seq": 1 },
             "split": {
@@ -704,6 +726,7 @@
         "change": {
           "type": "add_expense",
           "revision": {
+            "description": "Dinner",
             "amount": 1000,
             "currency": "EUR",
             "split": {
@@ -723,6 +746,7 @@
         "change": {
           "type": "add_expense",
           "revision": {
+            "description": "Dinner",
             "amount": 1000,
             "currency": "EUR",
             "payer": { "replica_id": "c3", "seq": 1 }
@@ -736,6 +760,7 @@
         "change": {
           "type": "add_expense",
           "revision": {
+            "description": "Dinner",
             "amount": 1000,
             "currency": "EUR",
             "payer": { "replica_id": "c3", "seq": 1 },
@@ -752,11 +777,96 @@
       }
     },
     {
+      "description": "a description that is null",
+      "replace": {
+        "change": {
+          "type": "add_expense",
+          "revision": {
+            "description": null,
+            "amount": 1000,
+            "currency": "EUR",
+            "payer": { "replica_id": "c3", "seq": 1 },
+            "split": {
+              "type": "equal",
+              "travellers": [
+                { "replica_id": "c3", "seq": 1 },
+                { "replica_id": "d4", "seq": 2 }
+              ]
+            }
+          }
+        }
+      }
+    },
+    {
+      "description": "a description that is a number",
+      "replace": {
+        "change": {
+          "type": "add_expense",
+          "revision": {
+            "description": 1,
+            "amount": 1000,
+            "currency": "EUR",
+            "payer": { "replica_id": "c3", "seq": 1 },
+            "split": {
+              "type": "equal",
+              "travellers": [
+                { "replica_id": "c3", "seq": 1 },
+                { "replica_id": "d4", "seq": 2 }
+              ]
+            }
+          }
+        }
+      }
+    },
+    {
+      "description": "a description with NUL",
+      "replace": {
+        "change": {
+          "type": "add_expense",
+          "revision": {
+            "description": "a\u0000b",
+            "amount": 1000,
+            "currency": "EUR",
+            "payer": { "replica_id": "c3", "seq": 1 },
+            "split": {
+              "type": "equal",
+              "travellers": [
+                { "replica_id": "c3", "seq": 1 },
+                { "replica_id": "d4", "seq": 2 }
+              ]
+            }
+          }
+        }
+      }
+    },
+    {
+      "description": "a description with half a surrogate pair",
+      "replace": {
+        "change": {
+          "type": "add_expense",
+          "revision": {
+            "description": "a\ud83d",
+            "amount": 1000,
+            "currency": "EUR",
+            "payer": { "replica_id": "c3", "seq": 1 },
+            "split": {
+              "type": "equal",
+              "travellers": [
+                { "replica_id": "c3", "seq": 1 },
+                { "replica_id": "d4", "seq": 2 }
+              ]
+            }
+          }
+        }
+      }
+    },
+    {
       "description": "an amount of zero",
       "replace": {
         "change": {
           "type": "add_expense",
           "revision": {
+            "description": "Dinner",
             "amount": 0,
             "currency": "EUR",
             "payer": { "replica_id": "c3", "seq": 1 },
@@ -777,6 +887,7 @@
         "change": {
           "type": "add_expense",
           "revision": {
+            "description": "Dinner",
             "amount": -1000,
             "currency": "EUR",
             "payer": { "replica_id": "c3", "seq": 1 },
@@ -797,6 +908,7 @@
         "change": {
           "type": "add_expense",
           "revision": {
+            "description": "Dinner",
             "amount": 10.5,
             "currency": "EUR",
             "payer": { "replica_id": "c3", "seq": 1 },
@@ -817,6 +929,7 @@
         "change": {
           "type": "add_expense",
           "revision": {
+            "description": "Dinner",
             "amount": "1000",
             "currency": "EUR",
             "payer": { "replica_id": "c3", "seq": 1 },
@@ -837,6 +950,7 @@
         "change": {
           "type": "add_expense",
           "revision": {
+            "description": "Dinner",
             "amount": 1000000000001,
             "currency": "EUR",
             "payer": { "replica_id": "c3", "seq": 1 },
@@ -857,6 +971,7 @@
         "change": {
           "type": "add_expense",
           "revision": {
+            "description": "Dinner",
             "amount": 1000,
             "currency": "eur",
             "payer": { "replica_id": "c3", "seq": 1 },
@@ -877,6 +992,7 @@
         "change": {
           "type": "add_expense",
           "revision": {
+            "description": "Dinner",
             "amount": 1000,
             "currency": "€",
             "payer": { "replica_id": "c3", "seq": 1 },
@@ -897,6 +1013,7 @@
         "change": {
           "type": "add_expense",
           "revision": {
+            "description": "Dinner",
             "amount": 1000,
             "currency": "EURO",
             "payer": { "replica_id": "c3", "seq": 1 },
@@ -917,6 +1034,7 @@
         "change": {
           "type": "add_expense",
           "revision": {
+            "description": "Dinner",
             "amount": 1000,
             "currency": "EUR\n",
             "payer": { "replica_id": "c3", "seq": 1 },
@@ -937,6 +1055,7 @@
         "change": {
           "type": "add_expense",
           "revision": {
+            "description": "Dinner",
             "amount": 1000,
             "currency": "ＥＵＲ",
             "payer": { "replica_id": "c3", "seq": 1 },
@@ -957,6 +1076,7 @@
         "change": {
           "type": "add_expense",
           "revision": {
+            "description": "Dinner",
             "amount": 1000,
             "currency": ["EUR"],
             "payer": { "replica_id": "c3", "seq": 1 },
@@ -977,6 +1097,7 @@
         "change": {
           "type": "add_expense",
           "revision": {
+            "description": "Dinner",
             "amount": 1000,
             "currency": "EUR",
             "payer": null,
@@ -997,6 +1118,7 @@
         "change": {
           "type": "add_expense",
           "revision": {
+            "description": "Dinner",
             "amount": 1000,
             "currency": "EUR",
             "payer": { "replica_id": "a1", "seq": 4 },
@@ -1017,6 +1139,7 @@
         "change": {
           "type": "add_expense",
           "revision": {
+            "description": "Dinner",
             "amount": 1000,
             "currency": "EUR",
             "payer": { "replica_id": "c3", "seq": 1 },
@@ -1031,6 +1154,7 @@
         "change": {
           "type": "add_expense",
           "revision": {
+            "description": "Dinner",
             "amount": 1000,
             "currency": "EUR",
             "payer": { "replica_id": "c3", "seq": 1 },
@@ -1045,6 +1169,7 @@
         "change": {
           "type": "add_expense",
           "revision": {
+            "description": "Dinner",
             "amount": 1000,
             "currency": "EUR",
             "payer": { "replica_id": "c3", "seq": 1 },
@@ -1059,6 +1184,7 @@
         "change": {
           "type": "add_expense",
           "revision": {
+            "description": "Dinner",
             "amount": 1000,
             "currency": "EUR",
             "payer": { "replica_id": "c3", "seq": 1 },
@@ -1080,6 +1206,7 @@
         "change": {
           "type": "add_expense",
           "revision": {
+            "description": "Dinner",
             "amount": 1000,
             "currency": "EUR",
             "payer": { "replica_id": "c3", "seq": 1 },
@@ -1094,6 +1221,7 @@
         "change": {
           "type": "add_expense",
           "revision": {
+            "description": "Dinner",
             "amount": 1000,
             "currency": "EUR",
             "payer": { "replica_id": "c3", "seq": 1 },
@@ -1108,6 +1236,7 @@
         "change": {
           "type": "add_expense",
           "revision": {
+            "description": "Dinner",
             "amount": 1000,
             "currency": "EUR",
             "payer": { "replica_id": "c3", "seq": 1 },
@@ -1126,6 +1255,7 @@
         "change": {
           "type": "add_expense",
           "revision": {
+            "description": "Dinner",
             "amount": 1000,
             "currency": "EUR",
             "payer": { "replica_id": "c3", "seq": 1 },
@@ -1140,6 +1270,7 @@
         "change": {
           "type": "add_expense",
           "revision": {
+            "description": "Dinner",
             "amount": 1000,
             "currency": "EUR",
             "payer": { "replica_id": "c3", "seq": 1 },
@@ -1154,6 +1285,7 @@
         "change": {
           "type": "add_expense",
           "revision": {
+            "description": "Dinner",
             "amount": 1000,
             "currency": "EUR",
             "payer": { "replica_id": "c3", "seq": 1 },
@@ -1168,6 +1300,7 @@
         "change": {
           "type": "add_expense",
           "revision": {
+            "description": "Dinner",
             "amount": 1000,
             "currency": "EUR",
             "payer": { "replica_id": "c3", "seq": 1 },
@@ -1188,6 +1321,7 @@
         "change": {
           "type": "add_expense",
           "revision": {
+            "description": "Dinner",
             "amount": 1000,
             "currency": "EUR",
             "payer": { "replica_id": "c3", "seq": 1 },
@@ -1208,6 +1342,7 @@
         "change": {
           "type": "add_expense",
           "revision": {
+            "description": "Dinner",
             "amount": 1000,
             "currency": "EUR",
             "payer": { "replica_id": "c3", "seq": 1 },
@@ -1228,6 +1363,7 @@
         "change": {
           "type": "add_expense",
           "revision": {
+            "description": "Dinner",
             "amount": 1000,
             "currency": "EUR",
             "payer": { "replica_id": "c3", "seq": 1 },
@@ -1248,6 +1384,7 @@
         "change": {
           "type": "add_expense",
           "revision": {
+            "description": "Dinner",
             "amount": 1000,
             "currency": "EUR",
             "payer": { "replica_id": "c3", "seq": 1 },
@@ -1268,6 +1405,7 @@
         "change": {
           "type": "add_expense",
           "revision": {
+            "description": "Dinner",
             "amount": 1000,
             "currency": "EUR",
             "payer": { "replica_id": "c3", "seq": 1 },
@@ -1288,6 +1426,7 @@
         "change": {
           "type": "add_expense",
           "revision": {
+            "description": "Dinner",
             "amount": 1000,
             "currency": "EUR",
             "payer": { "replica_id": "c3", "seq": 1 },
@@ -1305,6 +1444,7 @@
         "change": {
           "type": "add_expense",
           "revision": {
+            "description": "Dinner",
             "amount": 1000,
             "currency": "EUR",
             "payer": { "replica_id": "c3", "seq": 1 },
@@ -1320,6 +1460,7 @@
           "type": "correct_expense",
           "expense": null,
           "revision": {
+            "description": "Dinner",
             "amount": 1000,
             "currency": "EUR",
             "payer": { "replica_id": "c3", "seq": 1 },
@@ -1347,6 +1488,7 @@
           "type": "correct_expense",
           "expense": { "replica_id": "a1", "seq": 4 },
           "revision": {
+            "description": "Dinner",
             "amount": 1000,
             "currency": "EUR",
             "payer": { "replica_id": "c3", "seq": 1 },

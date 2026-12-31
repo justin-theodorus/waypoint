@@ -186,6 +186,7 @@ export type Split = EqualSplit | ExactSplit
 
 /** A complete statement of an expense, in whole minor units of a currency such as EUR. */
 export interface Revision {
+  readonly description: string
   readonly amount: number
   readonly currency: string
   readonly payer: OperationId

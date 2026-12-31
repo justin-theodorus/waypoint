@@ -32,6 +32,7 @@
           "change": {
             "type": "add_expense",
             "revision": {
+              "description": "Dinner",
               "amount": 9000,
               "currency": "EUR",
               "payer": { "replica_id": "a", "seq": 1 },
@@ -55,6 +56,7 @@
             "type": "correct_expense",
             "expense": { "replica_id": "a", "seq": 4 },
             "revision": {
+              "description": "Dinner in Kyoto",
               "amount": 1000,
               "currency": "JPY",
               "payer": { "replica_id": "a", "seq": 3 },
@@ -77,6 +79,7 @@
             "type": "correct_expense",
             "expense": { "replica_id": "a", "seq": 4 },
             "revision": {
+              "description": "Sushi",
               "amount": 6000,
               "currency": "EUR",
               "payer": { "replica_id": "a", "seq": 2 },
@@ -107,6 +110,7 @@
           {
             "id": { "replica_id": "a", "seq": 4 },
             "revision": {
+              "description": "Dinner in Kyoto",
               "amount": 1000,
               "currency": "JPY",
               "payer": { "replica_id": "a", "seq": 3 },

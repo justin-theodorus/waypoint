@@ -374,12 +374,14 @@ type Split = EqualSplit | ExactSplit
 class Revision:
     """A complete statement of an expense, in whole minor units of a currency such as EUR."""
 
+    description: str
     amount: int
     currency: str
     payer: OperationId
     split: Split
 
     def __post_init__(self) -> None:
+        _require_text("description", self.description)
         _require_integer("amount", self.amount, minimum=1, maximum=MAX_AMOUNT)
         if not isinstance(self.currency, str) or not _CURRENCY.fullmatch(self.currency):
             raise InvalidOperationError("currency must be three capital letters")

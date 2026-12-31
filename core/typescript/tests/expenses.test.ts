@@ -24,7 +24,8 @@ function makeReplicas() {
 }
 
 function paid(payer: OperationId, amount: number, ...travellers: OperationId[]): Revision {
-  return { amount, currency: 'EUR', payer, split: { type: 'equal', travellers } }
+  const split = { type: 'equal', travellers } as const
+  return { description: 'Dinner', amount, currency: 'EUR', payer, split }
 }
 
 function amounts(replica: Replica) {
@@ -50,6 +51,7 @@ describe('expenses', () => {
     const id = a.addExpense(dinner, { nowMs: 1 }).id
     exchange(a, b)
     const later: Revision = {
+      description: 'Lunch',
       amount: 900,
       currency: 'JPY',
       payer: ben,
@@ -73,6 +75,19 @@ describe('expenses', () => {
       ['JPY', -200],
     ])
     expect(b.trip()).toStrictEqual(a.trip())
+  })
+
+  it('keep their balances when only the description is corrected', () => {
+    const { a, dinner } = makeReplicas()
+    const id = a.addExpense(dinner, { nowMs: 1 }).id
+    const before = a.trip().balances
+
+    for (const description of ['Dinner in Kyoto', '']) {
+      a.correctExpense(id, { ...dinner, description }, { nowMs: 1 })
+
+      expect(a.trip().expenses).toStrictEqual([{ id, revision: { ...dinner, description } }])
+      expect(a.trip().balances).toStrictEqual(before)
+    }
   })
 
   it('can be deleted and restored, with the correction made meanwhile', () => {
@@ -114,10 +129,12 @@ describe('expenses', () => {
     const { ada, ben, cleo } = makeReplicas()
     const shares = [{ traveller: ben, amount: 5 }]
 
-    expect(isRepayment(paid(ada, 5, ben))).toBe(true)
+    for (const description of ['', 'Dinner', 'Repayment']) {
+      expect(isRepayment({ ...paid(ada, 5, ben), description })).toBe(true)
+      expect(isRepayment({ ...paid(ada, 5, ben, cleo), description })).toBe(false)
+    }
     expect(isRepayment({ ...paid(ada, 5), split: { type: 'exact', shares } })).toBe(true)
     expect(isRepayment(paid(ada, 5, { ...ada }))).toBe(false)
-    expect(isRepayment(paid(ada, 5, ben, cleo))).toBe(false)
   })
 
   it('are refused when they make no sense, and use no sequence number', () => {
@@ -130,6 +147,7 @@ describe('expenses', () => {
       paid(ada, 10),
       paid(ada, 10, ben, ben),
       { ...paid(ada, 10, ben), currency: 'eur' },
+      { ...paid(ada, 10, ben), description: 'a\0b' },
     ]) {
       expect(() => a.addExpense(revision, { nowMs: 1 })).toThrow(InvalidOperationError)
     }
