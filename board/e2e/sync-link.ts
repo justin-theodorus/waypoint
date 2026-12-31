@@ -45,6 +45,7 @@ export class SyncLink {
   received = () => this.operations('server').map(({ id }) => asText(id))
   /** The IDs of the operations that the board sent, as text. */
   sent = () => this.operations('board').map(({ id }) => asText(id))
+  catchUpCount = () => this.messages.filter(({ message }) => message.type === 'catchup').length
   /** When the operations that the board sent were made. */
   sentTimes = () => this.operations('board').map(({ timestamp }) => timestamp.wall_ms)
   /** The IDs of the operations that the server acknowledged, also if that got lost. */

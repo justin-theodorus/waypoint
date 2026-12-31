@@ -1,5 +1,5 @@
 import { useEffect } from 'react'
-import { findPendingTrips } from '@/offline/LocalTrip'
+import { startAsUser } from '@/offline/LocalTrip'
 import { TripSync } from '@/trip/TripSync'
 
 /** Send what is pending in the user's other trips, which no page keeps in step. */
@@ -7,7 +7,7 @@ export function useSendPending(userId: string, openTripId: string | undefined): 
   useEffect(() => {
     let isOver = false
     const disconnects: (() => void)[] = []
-    findPendingTrips(userId)
+    startAsUser(userId)
       .then((tripIds) => {
         if (isOver) return
         for (const tripId of tripIds)

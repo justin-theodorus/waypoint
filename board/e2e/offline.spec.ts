@@ -286,9 +286,8 @@ test('an open trip carries on after its replica was retired', async ({ browser, 
 
   await signIn(context, server, await server.createUser(newEmail()))
   const grace = await context.newPage()
-  const otherTripId = await createTrip(grace)
-  await grace.goto(`/trips/${otherTripId}`)
-  await expect(connection(grace)).toHaveText('Online')
+  await grace.goto('/')
+  await expect(grace.getByText('You have no trips yet')).toBeVisible()
   await context.addCookies(adaCookies)
   link.clear()
   await addStop(ada, 1, 'Belém')
@@ -322,4 +321,54 @@ test('a change refused while its trip is closed is reported when it is opened', 
 
   await expect(viewer.getByRole('alert').filter({ hasText: 'not accepted' })).toBeVisible()
   await expect(stopsOn(viewer, 1)).toHaveCount(0)
+})
+
+// Text, because these tests are not compiled for a browser.
+const HOLD_STORAGE = `new Promise((resolve) => {
+  const opening = indexedDB.open('waypoint')
+  opening.onsuccess = () => {
+    const transaction = opening.result.transaction('pending', 'readwrite')
+    transaction.oncomplete = () => opening.result.close()
+    window.isHeld = true
+    const keepBusy = () => {
+      if (window.isHeld) transaction.objectStore('pending').count().onsuccess = keepBusy
+    }
+    keepBusy()
+    resolve()
+  }
+})`
+
+test('a connection lost in the middle of a catch-up shows as offline', async ({
+  browser,
+  server,
+}) => {
+  const ada = await openBrowser(browser, server, newEmail())
+  const tripId = await createTrip(ada)
+  const link = await SyncLink.of(ada.context())
+  await ada.goto(`/trips/${tripId}`)
+  await expect(connection(ada)).toHaveText('Online')
+  link.losesAcks = true
+  await addStop(ada, 1, 'Alfama')
+  await expect.poll(link.acknowledged).toHaveLength(2)
+  await link.cut()
+  await expect(connection(ada)).toHaveText('Offline')
+
+  await ada.evaluate(HOLD_STORAGE)
+  link.clear()
+  link.losesAcks = false
+  link.restore()
+  await expect.poll(link.catchUpCount).toBe(1)
+  // Time to start on the catch-up, which now waits for the storage.
+  await ada.waitForTimeout(200)
+  await link.cut()
+  await expect(connection(ada)).toHaveText('Offline')
+  await ada.evaluate('window.isHeld = false')
+  await ada.waitForTimeout(200)
+
+  // Not retried, because the next attempt to connect would hide a mistake.
+  expect(await connection(ada).textContent()).toBe('Offline')
+  await addStop(ada, 1, 'Belém')
+  await expect(stopsOn(ada, 1)).toHaveText(['Alfama', 'Belém'])
+  link.restore()
+  await expect(connection(ada)).toHaveText('Online')
 })

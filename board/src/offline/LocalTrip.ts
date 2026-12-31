@@ -178,24 +178,31 @@ export class LocalTrip {
   }
 }
 
-/** The user's trips that have pending operations in this browser. */
-export async function findPendingTrips(userId: string): Promise<string[]> {
-  return transact('relaxed', async (transaction) => {
+/** Start using this browser as this user, and find their trips that have pending operations. */
+export async function startAsUser(userId: string): Promise<string[]> {
+  return transact('strict', async (transaction) => {
+    // Now and not only once they open a trip, because anyone else's replica is retired.
+    await claimReplica(transaction, userId)
     const keys = await transaction.objectStore('pending').getAllKeys(keysUnder([userId]))
     return [...new Set(keys.map(([, tripId]) => tripId))]
   })
 }
 
 async function load(transaction: Transaction, tripId: string, userId: string): Promise<Loaded> {
-  const replicas = transaction.objectStore('replica')
-  const saved = await replicas.get(CURRENT)
-  const isOwn = saved?.userId === userId
-  const replicaId = isOwn ? saved.id : newReplicaId()
-  if (!isOwn) await replicas.put({ id: replicaId, userId }, CURRENT)
-
+  const replicaId = await claimReplica(transaction, userId)
   const replica = new Replica(replicaId, userId)
   replica.receive(await readOperations(transaction.objectStore('operations'), tripId, userId))
   return { replicaId, replica, pending: await readPending(transaction, tripId, userId) }
+}
+
+/** The ID of this browser's replica, which is a new one unless the user had it last. */
+async function claimReplica(transaction: Transaction, userId: string): Promise<string> {
+  const store = transaction.objectStore('replica')
+  const saved = await store.get(CURRENT)
+  if (saved?.userId === userId) return saved.id
+  const id = newReplicaId()
+  await store.put({ id, userId }, CURRENT)
+  return id
 }
 
 /** The pending operations by time. A retired replica may have some, and later ones need those. */
