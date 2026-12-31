@@ -1,14 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { type Operation, type OperationId, Replica } from '../src/index.ts'
+import { ALICE, BOB, exchange } from './exchange.ts'
 
-const ALICE = 'a11ce0'
-const BOB = 'b0b000'
 const UNKNOWN: OperationId = { replicaId: 'c', seq: 1 }
-
-function exchange(first: Replica, second: Replica) {
-  second.receive(first.missingFrom(second.versionVector()))
-  first.receive(second.missingFrom(first.versionVector()))
-}
 
 /** Two replicas that both have the same three days. */
 function makeReplicas() {

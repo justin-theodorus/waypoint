@@ -87,12 +87,12 @@ export class Replica {
   }
 
   moveDay(day: OperationId, { after, nowMs }: DayPlacement): Operation {
-    this.positionOf(day)
+    this.requireDay(day)
     return this.change({ type: 'move_day', day, place: this.placeAfter(after) }, nowMs)
   }
 
   deleteDay(day: OperationId, { nowMs }: ChangeTime): Operation {
-    this.positionOf(day)
+    this.requireDay(day)
     return this.change({ type: 'delete_day', day }, nowMs)
   }
 
@@ -106,7 +106,7 @@ export class Replica {
    * Take in operations from elsewhere, in any order and any number of times.
    *
    * An operation is held, and does not show, until the earlier ones of its replica and the ones it
-   * refers to are here.
+   * refers to are here. It is not checked again: operationFromJson does that.
    */
   receive(operations: Iterable<Operation>): void {
     for (const operation of operations) {
@@ -232,8 +232,8 @@ export class Replica {
     return [...this.dayPlaces].flatMap((place) => dayIn.get(idKey(place)) ?? [])
   }
 
-  /** The place of a day, which must be on the trip. */
-  private positionOf(day: OperationId): OperationId {
+  /** Throw unless the day is on the trip, and return its place. */
+  private requireDay(day: OperationId): OperationId {
     const position = this.dayPositions.get(idKey(day))
     if (!position || this.dayDeletions.get(idKey(day))) {
       throw new Error('the day is not on the trip')
@@ -242,6 +242,6 @@ export class Replica {
   }
 
   private placeAfter(day: OperationId | null): Place {
-    return this.dayPlaces.placeAfter(day && this.positionOf(day))
+    return this.dayPlaces.placeAfter(day && this.requireDay(day))
   }
 }

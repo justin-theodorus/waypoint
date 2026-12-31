@@ -1,17 +1,11 @@
 import { describe, expect, it } from 'vitest'
 import { InvalidOperationError, type Operation, Replica, type Trip } from '../src/index.ts'
+import { ALICE, BOB, exchange } from './exchange.ts'
 
-const ALICE = 'a11ce0'
-const BOB = 'b0b000'
 const EMPTY: Trip = { name: null, startDate: null, destination: null, days: [] }
 
 function makeReplicas() {
   return { a: new Replica('a', ALICE), b: new Replica('b', BOB) }
-}
-
-function exchange(first: Replica, second: Replica) {
-  second.receive(first.missingFrom(second.versionVector()))
-  first.receive(second.missingFrom(first.versionVector()))
 }
 
 describe('a replica', () => {

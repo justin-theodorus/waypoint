@@ -20,4 +20,4 @@ Each file is one scenario with a `description` and `steps`. One replica takes th
 
 Work out the expected trip from the rules in [docs/adr](../../docs/adr), not by copying what a core returns.
 
-Python refuses `1.0` where an integer belongs, and JavaScript cannot tell it from `1`, so no vector has one.
+Python refuses integers written as `1.0` or `1e3`. JavaScript cannot tell them from `1` and `1000`, so no vector has them.
