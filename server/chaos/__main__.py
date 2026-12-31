@@ -81,7 +81,8 @@ def main() -> int:
 def _choose[S: Stack](
     scenarios: Mapping[str, Scenario[S]], names: Sequence[str]
 ) -> list[Scenario[S]]:
-    return [scenarios[name] for name in dict.fromkeys(names)]
+    """Those with these names, or all."""
+    return [scenarios[name] for name in dict.fromkeys(names or scenarios)]
 
 
 async def _run[S: Stack](
@@ -143,7 +144,6 @@ def _read_arguments() -> argparse.Namespace:
     scenarios = list(CLUSTER_SCENARIOS if arguments.kubernetes else SCENARIOS)
     if unknown := [each for each in arguments.scenarios if each not in scenarios]:
         parser.error(f"unknown scenario {unknown[0]}. Choose from {', '.join(scenarios)}")
-    arguments.scenarios = arguments.scenarios or scenarios
     if arguments.members < MIN_MEMBERS_PER_SERVER * arguments.servers:
         parser.error(f"there must be at least {MIN_MEMBERS_PER_SERVER} members for each server")
     return arguments

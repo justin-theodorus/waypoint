@@ -3,6 +3,7 @@
 import asyncio
 import json
 import os
+import re
 import subprocess
 import time
 from base64 import b64decode
@@ -50,7 +51,7 @@ cd /var/log/waypoint
 
 
 class ClusterStack(Stack):
-    """Use it with running_cluster(). A container is a pod here, by its name."""
+    """Use it with running_cluster(). Its containers are pods, each with one container."""
 
     def __init__(self, env: dict[str, str], server_count: int) -> None:
         super().__init__(env)
@@ -68,15 +69,16 @@ class ClusterStack(Stack):
 
     async def database_url(self) -> str:
         if self._to_postgres is None:
-            self._to_postgres = await asyncio.to_thread(self._forward_to_postgres)
+            self._to_postgres = self._forward_to_postgres()
             assert self._to_postgres.stdout is not None
-            # Forwarding from 127.0.0.1:61234 -> 5432
-            words = (await asyncio.to_thread(self._to_postgres.stdout.readline)).split()
-            if len(words) != 5:
-                raise StackError("Postgres cannot be reached from outside the cluster")
+            answer = await asyncio.to_thread(self._to_postgres.stdout.readline)
+            address = re.match(r"Forwarding from (\S+)", answer)
+            if address is None:
+                self.close()
+                raise StackError(f"Postgres cannot be reached from here: {answer.strip()}")
             secret = await self._kubectl("get", "secret", "postgres", "--output", "json")
             password = b64decode(json.loads(secret)["data"]["password"]).decode()
-            self._database_url = f"postgresql://waypoint:{password}@{words[2]}/waypoint"
+            self._database_url = f"postgresql://waypoint:{password}@{address[1]}/waypoint"
         return self._database_url
 
     async def containers(self, service: Service) -> list[str]:
@@ -142,7 +144,7 @@ class ClusterStack(Stack):
             env=self._env,
             stdin=subprocess.DEVNULL,
             stdout=subprocess.PIPE,
-            stderr=subprocess.DEVNULL,
+            stderr=subprocess.STDOUT,
             text=True,
             # Ctrl+C is for the test, which ends this itself.
             start_new_session=True,
