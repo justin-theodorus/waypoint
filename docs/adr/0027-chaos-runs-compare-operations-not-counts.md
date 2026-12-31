@@ -6,7 +6,7 @@ At the end, everyone comes back and has to get everything. Then every operation 
 
 A run also fails if a fault did not strike. Each must leave its sign: members lost connections, servers logged that messages to each other got lost, or a member waited longer for an answer. Somebody must have edited meanwhile, and somebody offline. Otherwise a scenario that has stopped breaking anything would pass forever. Unexpected errors in the logs of the servers fail it too.
 
-Toxiproxy sits on all three routes: from members to the servers, and from the servers to Postgres and to Redis. Lost answers of Postgres are the hardest case, because an operation may then be stored although storing seemed to fail (ADR 0012).
+With Docker Compose, Toxiproxy sits on all three routes (ADR 0029 has the runs on Kubernetes): from members to the servers, and from the servers to Postgres and to Redis. Lost answers of Postgres are the hardest case, because an operation may then be stored although storing seemed to fail (ADR 0012).
 
 ## Consequences
 
