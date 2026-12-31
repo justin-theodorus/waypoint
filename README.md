@@ -2,7 +2,7 @@
 
 Waypoint is a shared trip board that a group edits together, online or offline. Everyone's changes merge when they reconnect, with no conflict dialogs. Underneath is a custom CRDT with a Python reference and a TypeScript port.
 
-It is at an early stage: you can sign in and create trips, but not plan them yet. The Python and TypeScript cores merge changes to a trip's name, start date, destination and days, the Python one also merges stops and votes and can save a trip as a snapshot, and the server and the board do not use them yet.
+It is at an early stage: you can sign in and create trips, but not plan them yet. The Python and TypeScript cores merge changes to a trip, its days, stops and votes, and can save it as a snapshot, but the server and the board do not use them yet.
 
 [CONTEXT.md](CONTEXT.md) defines the words used here, and [docs/adr](docs/adr) records the technical decisions and their reasons.
 
@@ -47,7 +47,7 @@ To run one check at a time:
 
 `scripts/with-services.sh` starts Postgres and Redis from `compose.yaml` for one command, on free ports, and removes them afterwards. The cores' tests need neither: `uv run pytest core/python` and `pnpm --filter @waypoint/core test`.
 
-The Python core's convergence test makes random changes on several replicas and delivers them in random orders with duplicates. It does a quick 200 runs by default, in CI too. To do a very large number of runs, on half of the processors, and report how many converged:
+The convergence tests make random changes on several replicas and deliver them in random orders with duplicates. In one test all replicas are Python, and in the other Python and TypeScript replicas exchange operations and snapshots, which needs Node.js. Each does a quick 200 runs by default, in CI too, or as many as `WAYPOINT_CONVERGENCE_RUNS` says. To do a very large number of runs in Python, on half of the processors, and report how many converged:
 
 ```sh
 uv run python core/python/tests/converge.py 100000
