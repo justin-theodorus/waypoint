@@ -19,7 +19,7 @@ from waypoint_core import (
 )
 from websockets.exceptions import InvalidStatus
 
-from .conftest import AddMember, CreateUsers, Server
+from .conftest import AddMember, CreateUsers, Server, SignedInUser, StartServer, sign_in
 from .sync_client import (
     ANSWER_TIMEOUT_SECONDS,
     Connection,
@@ -213,6 +213,20 @@ def test_nobody_connects_without_signing_in(server: Server, session: str | None)
     with open_socket(server, session) as socket:
         connection = Connection(socket, Replica(uuid4().hex, uuid4().hex))
 
+        assert connection.receive()["code"] == "signed_out"
+        assert connection.is_closed_by_server()
+
+
+def test_an_open_connection_ends_when_the_session_expires(start_server: StartServer) -> None:
+    server = start_server(WAYPOINT_SESSION_LIFETIME_SECONDS="2")
+    client = sign_in(server, f"{uuid4().hex}@example.com")
+    ada = SignedInUser(**client.get("/api/me").json(), session=client.cookies["waypoint_session"])
+
+    with join_trip(server, ada, create_trip(server, ada)) as connection:
+        added = connection.add_day()
+        connection.send_operations(added)
+
+        assert connection.receive() == ack_of(added)
         assert connection.receive()["code"] == "signed_out"
         assert connection.is_closed_by_server()
 

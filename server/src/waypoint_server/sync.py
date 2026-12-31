@@ -4,7 +4,8 @@ import asyncio
 import json
 import logging
 import time
-from contextlib import suppress
+from collections.abc import Iterator
+from contextlib import contextmanager, suppress
 from dataclasses import asdict, dataclass
 from typing import Annotated, Any
 from urllib.parse import urlsplit
@@ -41,7 +42,7 @@ from waypoint_server.rooms import (
     malformed,
     no_access,
 )
-from waypoint_server.sessions import SESSION_COOKIE, find_user_by_session
+from waypoint_server.sessions import SESSION_COOKIE, Session, find_session
 from waypoint_server.snapshots import CatchUp, SnapshotBuilder, read_catch_up
 from waypoint_server.users import User
 
@@ -77,8 +78,9 @@ def sync_routes(
             async with asyncio.TaskGroup() as tasks:
                 tasks.create_task(connection.write())
                 try:
-                    user = await _authenticate(postgres, waypoint_session)
-                    await _serve(connection, user)
+                    session = await _authenticate(postgres, waypoint_session)
+                    with _ending_with(session, connection):
+                        await _serve(connection, session.user)
                 except WebSocketDisconnect:
                     pass
                 except ClosingError as error:
@@ -208,12 +210,27 @@ def _is_from_own_site(websocket: WebSocket) -> bool:
     return origin is None or urlsplit(origin).netloc == websocket.headers.get("host")
 
 
-async def _authenticate(postgres: AsyncConnectionPool, session: str | None) -> User:
-    if session:
+async def _authenticate(postgres: AsyncConnectionPool, token: str | None) -> Session:
+    if token:
         async with postgres.connection() as database:
-            if user := await find_user_by_session(database, session):
-                return user
+            if session := await find_session(database, token):
+                return session
     raise ClosingError("signed_out", "Sign in first.")
+
+
+@contextmanager
+def _ending_with(session: Session, connection: Connection) -> Iterator[None]:
+    """Close the connection once the session expires, without interrupting what it is storing."""
+
+    def end() -> None:
+        connection.send_error(ClosingError("signed_out", "Your sign-in has expired."))
+        connection.finish()
+
+    timer = asyncio.get_running_loop().call_later(session.seconds_left, end)
+    try:
+        yield
+    finally:
+        timer.cancel()
 
 
 def _read_hello(message: dict[str, Any]) -> Hello:
