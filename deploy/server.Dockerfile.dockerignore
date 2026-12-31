@@ -1,0 +1,9 @@
+*
+!pyproject.toml
+!uv.lock
+!core/python/pyproject.toml
+!core/python/src
+!server/pyproject.toml
+!server/src
+**/__pycache__
+**/.env*

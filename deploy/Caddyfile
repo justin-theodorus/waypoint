@@ -1,0 +1,16 @@
+# One address in front of every sync server. Caddy passes WebSockets and the Host header on.
+{
+	admin off
+}
+
+:80 {
+	reverse_proxy {
+		# Asks Docker's DNS, which knows the servers that are running.
+		dynamic a server 8000 {
+			refresh 1s
+		}
+		# Whoever reaches a server that has just died is sent to another.
+		lb_try_duration 5s
+		fail_duration 5s
+	}
+}

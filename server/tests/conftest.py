@@ -32,15 +32,10 @@ class SignedInUser:
 
 
 @dataclass(frozen=True)
-class Server:
-    url: str
-    log: Path
-    process: subprocess.Popen[bytes]
+class Address:
+    """Where one or more servers answer."""
 
-    def kill(self) -> None:
-        """End the server at once, as a crash does."""
-        self.process.kill()
-        self.process.wait()
+    url: str
 
     def client(self, user: SignedInUser | None = None) -> httpx.Client:
         """A new browser, at an address of its own so that tests do not share rate limits."""
@@ -49,6 +44,17 @@ class Server:
         cookies = {"waypoint_session": user.session} if user else {}
         headers = {"X-Forwarded-For": address}
         return httpx.Client(base_url=self.url, headers=headers, cookies=cookies)
+
+
+@dataclass(frozen=True)
+class Server(Address):
+    log: Path
+    process: subprocess.Popen[bytes]
+
+    def kill(self) -> None:
+        """End the server at once, as a crash does."""
+        self.process.kill()
+        self.process.wait()
 
     def logged_code(self, email: str) -> str:
         """The newest sign-in code in the log for this email."""
@@ -136,13 +142,7 @@ def server(
 @pytest.fixture
 def create_users(server_env: dict[str, str], migrated: None) -> CreateUsers:
     """Create this many users with a session each, without using up sign-in codes."""
-
-    def create(count: int) -> list[SignedInUser]:
-        emails = [f"{uuid4().hex}@example.com" for _ in range(count)]
-        printed = run_command(server_env, "create-user", *emails)
-        return [SignedInUser(**json.loads(line)) for line in printed.splitlines()]
-
-    return create
+    return lambda count: create_signed_in_users(server_env, count)
 
 
 @pytest.fixture
@@ -153,6 +153,12 @@ def add_member(server_env: dict[str, str]) -> AddMember:
         run_command(server_env, "add-member", trip_id, user.email, "--role", role)
 
     return add
+
+
+def create_signed_in_users(env: dict[str, str], count: int) -> list[SignedInUser]:
+    emails = [f"{uuid4().hex}@example.com" for _ in range(count)]
+    printed = run_command(env, "create-user", *emails)
+    return [SignedInUser(**json.loads(line)) for line in printed.splitlines()]
 
 
 def run_command(env: dict[str, str], *args: str) -> str:
