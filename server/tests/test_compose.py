@@ -118,24 +118,29 @@ def test_the_dashboards_show_every_metric_and_a_full_trace(stack: Stack) -> None
     trip_id = create_trip(stack, ada)
 
     with (
-        _join_on_every_server(stack, ada, trip_id) as [author, *others],
+        _join_on_every_server(stack, ada, trip_id) as connections,
         join_trip(stack, ada, trip_id) as lagging,
     ):
         deadline = time.monotonic() + DASHBOARD_TIMEOUT_SECONDS
         while missing := [each for each in queries if not _has_values(grafana, each)]:
             assert time.monotonic() < deadline, f"there is nothing to show for {missing}"
-            # Again each time, because an increase shows only from the second reading on.
-            _check_edit_reaches(others, author)
-            with join_trip(stack, ada, trip_id, is_reconnect=True):
+            # Everything again each time, because an increase shows only from the second reading on.
+            # The edits come from each in turn: the proxy may have given each its own server, and
+            # then only one of them is on the same server as the connection that is lagging.
+            for author in connections:
+                _check_edit_reaches([each for each in connections if each is not author], author)
+            for is_reconnect in (False, True):
+                with join_trip(stack, ada, trip_id, is_reconnect=is_reconnect):
+                    pass
+            # Once it is told what is stored, it asks as if messages between servers had been lost.
+            while lagging.receive_any()["type"] != "vector":
                 pass
-            # As if messages between servers had been lost. It counts after each comparison.
             lagging.send({"type": "vector", "version_vector": {}})
-            time.sleep(1)
 
         for name in ("waypoint_rooms", "waypoint_connections"):
             assert len(_query(grafana, name)) == SERVERS
 
-        while not _has_full_trace(grafana, traces, connections=len(others) + 1):
+        while not _has_full_trace(grafana, traces, connections=len(connections)):
             assert time.monotonic() < deadline, "no trace shows every step"
             time.sleep(1)
 
@@ -219,9 +224,12 @@ def _query(grafana: httpx.Client, query: str) -> list[float]:
 def _check_edit_reaches(others: list[Connection], author: Connection) -> None:
     day = author.add_day()
     author.send_operations(day)
-    assert author.receive() == ack_of(day)
+    # An earlier edit may come twice, if a comparison found it before Redis had passed it on.
+    while author.receive() != ack_of(day):
+        pass
     for other in others:
-        assert other.receive() == relay_of(day)
+        while other.receive() != relay_of(day):
+            pass
 
 
 @contextlib.contextmanager
