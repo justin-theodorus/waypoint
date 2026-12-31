@@ -3,21 +3,22 @@
 import asyncio
 import logging
 import time
-from collections.abc import AsyncIterator, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
 from contextlib import asynccontextmanager, suppress
 from random import Random
 
 from waypoint_core import Trip
 
-from ..simulation.edits import RandomEdits
+from ..simulation.changes import RandomChanges
 from ..simulation.member import Member, MemberError
 from ..simulation.trips import SharedTrip
 from .checks import MemberRecord
 
 # Every third member loses the network now and then.
-MEMBERS_PER_TRAVELLER = 3
+GOES_OFFLINE_EVERY_NTH = 3
 ONLINE_SECONDS = (1, 4)
 OFFLINE_SECONDS = (2, 6)
+MOVE_TIMEOUT_SECONDS = 5
 POLL_SECONDS = 0.05
 
 logger = logging.getLogger(__name__)
@@ -26,14 +27,12 @@ logger = logging.getLogger(__name__)
 class Group:
     """Everyone is active while running() is open, until settled() is called."""
 
-    def __init__(self, url: str, trip: SharedTrip, edits_per_second: float, rng: Random) -> None:
+    def __init__(self, url: str, trip: SharedTrip, changes_per_second: float, rng: Random) -> None:
         self._url = url
         self._trip = trip
-        self._edits_per_second = edits_per_second
+        self._changes_per_second = changes_per_second
         self._rng = rng
-        self._members = [
-            Member(url, account, trip.id, Random(rng.random())) for account in trip.accounts
-        ]
+        self._members = [Member(url, user, trip.id, Random(rng.random())) for user in trip.users]
         self._is_done = asyncio.Event()
         self.problems: list[str] = []
         self.made_offline = 0
@@ -63,7 +62,7 @@ class Group:
         member = self._rng.choice([each for each in self._members if each.is_online])
         member.go_offline()
         member.go_online()
-        await self.recovered(OFFLINE_SECONDS[1])
+        await self.recovered(MOVE_TIMEOUT_SECONDS)
 
     async def recovered(self, timeout_seconds: float) -> bool:
         """Until every member who is online has caught up, and has sent what is pending now."""
@@ -93,13 +92,13 @@ class Group:
 
     async def read_as_new_replica(self, timeout_seconds: float) -> Trip | None:
         """The trip as someone reads it who opens it for the first time."""
-        newcomer = Member(self._url, self._trip.accounts[0], self._trip.id)
-        joining = asyncio.create_task(self._sync("a new replica", newcomer))
+        newcomer = Member(self._url, self._trip.users[0], self._trip.id)
+        joining = asyncio.create_task(self._keep_going("a new replica", newcomer.run()))
         try:
             has_joined = await self._until(lambda: newcomer.is_caught_up, timeout_seconds)
             return newcomer.replica.trip() if has_joined else None
         finally:
-            joining.cancel()
+            await _cancel(joining)
 
     async def _until(self, is_so: Callable[[], bool], timeout_seconds: float) -> bool:
         """Whether this came true in time. A member who had to stop never comes back."""
@@ -110,9 +109,10 @@ class Group:
             await asyncio.sleep(POLL_SECONDS)
         return False
 
-    async def _sync(self, name: str, member: Member) -> None:
+    async def _keep_going(self, name: str, activity: Awaitable[None]) -> None:
+        """Whatever stops this member is a finding, and must not stop the run."""
         try:
-            await member.run()
+            await activity
         except MemberError as error:
             self.problems.append(f"{name}: {error}")
         except Exception as error:
@@ -120,18 +120,25 @@ class Group:
             logger.exception("%s could not go on", name)
             self.problems.append(f"{name}: {error!r}")
 
-    async def _edit(self, member: Member) -> None:
-        change = RandomEdits(Random(self._rng.random()))
-        while not await self._is_done_within(self._rng.expovariate(self._edits_per_second)):
+    async def _edit(self, member: Member, rng: Random) -> None:
+        change = RandomChanges(rng)
+        while not await self._is_done_within(rng.expovariate(self._changes_per_second)):
             self.made_offline += not member.is_online
             await member.edit(change)
 
-    async def _come_and_go(self, member: Member) -> None:
-        while not await self._is_done_within(self._rng.uniform(*ONLINE_SECONDS)):
+    async def _come_and_go(self, member: Member, rng: Random) -> None:
+        while not await self._is_done_within(rng.uniform(*ONLINE_SECONDS)):
             member.go_offline()
-            await self._is_done_within(self._rng.uniform(*OFFLINE_SECONDS))
+            await self._is_done_within(rng.uniform(*OFFLINE_SECONDS))
             member.go_online()
             self.returns += 1
+
+    def _activities(self, index: int, member: Member) -> Sequence[Awaitable[None]]:
+        """Each with random choices of its own, or the timing of one would change the others."""
+        activities = [member.run(), self._edit(member, Random(self._rng.random()))]
+        if index % GOES_OFFLINE_EVERY_NTH == 0:
+            activities.append(self._come_and_go(member, Random(self._rng.random())))
+        return activities
 
     async def _is_done_within(self, seconds: float) -> bool:
         with suppress(TimeoutError):
@@ -141,18 +148,19 @@ class Group:
 
     @asynccontextmanager
     async def running(self) -> AsyncIterator[None]:
-        async with asyncio.TaskGroup() as tasks:
-            background = [
-                *(
-                    tasks.create_task(self._sync(f"member {number}", member))
-                    for number, member in enumerate(self._members, 1)
-                ),
-                *(tasks.create_task(self._edit(member)) for member in self._members),
-                *(
-                    tasks.create_task(self._come_and_go(member))
-                    for member in self._members[::MEMBERS_PER_TRAVELLER]
-                ),
-            ]
+        tasks = [
+            asyncio.create_task(self._keep_going(f"member {index + 1}", activity))
+            for index, member in enumerate(self._members)
+            for activity in self._activities(index, member)
+        ]
+        # Not a task group, which would hide what went wrong with the stack in an exception group.
+        try:
             yield
-            for task in background:
-                task.cancel()
+        finally:
+            await _cancel(*tasks)
+
+
+async def _cancel(*tasks: asyncio.Task[None]) -> None:
+    for task in tasks:
+        task.cancel()
+    await asyncio.gather(*tasks, return_exceptions=True)

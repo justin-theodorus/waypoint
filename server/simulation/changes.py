@@ -21,19 +21,21 @@ MAX_DAYS = 10
 MAX_STOPS = 60
 MAX_TRAVELLERS = 6
 MAX_EXPENSES = 20
+# How often a change to a detail of a stop clears it.
+CLEARED_SHARE = 0.1
 
-type _Edit = Callable[[Trip, Replica, int], Operation | None]
+type _Kind = Callable[[Trip, Replica, int], Operation | None]
 """Makes one kind of change, or none if the trip has nothing to make it to."""
 
 
-class RandomEdits:
+class RandomChanges:
     """What one person does to a trip. Use it as the change of Member.edit."""
 
     def __init__(self, rng: Random) -> None:
         self._rng = rng
         self._deleted_stops: list[OperationId] = []
         self._deleted_days: list[OperationId] = []
-        self._weights: dict[_Edit, int] = {
+        self._weights: dict[_Kind, int] = {
             self._add_stop: 6,
             self._move_stop: 6,
             self._set_stop_field: 6,
@@ -53,10 +55,10 @@ class RandomEdits:
 
     def __call__(self, replica: Replica, now_ms: int) -> Operation:
         trip = replica.trip()
-        edits, weights = list(self._weights), list(self._weights.values())
+        kinds, weights = list(self._weights), list(self._weights.values())
         while True:
-            [edit] = self._rng.choices(edits, weights)
-            if operation := edit(trip, replica, now_ms):
+            [kind] = self._rng.choices(kinds, weights)
+            if operation := kind(trip, replica, now_ms):
                 return operation
 
     def _add_stop(self, trip: Trip, replica: Replica, now_ms: int) -> Operation | None:
@@ -84,7 +86,7 @@ class RandomEdits:
             "link": f"https://example.com/{self._rng.randrange(1_000_000)}",
         }
         field = self._rng.choice(list(values))
-        value = None if self._rng.random() < 0.1 else values[field]
+        value = None if self._rng.random() < CLEARED_SHARE else values[field]
         return replica.set_stop_field(self._rng.choice(stops).id, field, value, now_ms=now_ms)
 
     def _set_stop_location(self, trip: Trip, replica: Replica, now_ms: int) -> Operation | None:

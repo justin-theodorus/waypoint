@@ -10,7 +10,7 @@ from pathlib import Path
 class Settings:
     servers: int
     members: int
-    edits_per_second: float
+    changes_per_second: float
     rounds: int
     fault_seconds: float
     seed: int
@@ -77,8 +77,8 @@ def render(report: Report) -> str:
         "",
         f"**{_verdict(report.passed)}.** {report.started_at}, commit {report.commit}.",
         "",
-        f"{settings.members} members made {settings.edits_per_second:g} edits per second each on "
-        f"{settings.servers} servers. Rounds: {settings.rounds}. Each fault lasted "
+        f"{settings.members} members made {settings.changes_per_second:g} changes per second each "
+        f"on {settings.servers} servers. Rounds: {settings.rounds}. Each fault lasted "
         f"{settings.fault_seconds:g} seconds or longer. Seed: {settings.seed}.",
         "",
         "| Scenario | Result | Operations made | Made offline | Acknowledged | Returns |",

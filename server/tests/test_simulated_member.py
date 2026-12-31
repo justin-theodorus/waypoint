@@ -11,15 +11,15 @@ import pytest
 from waypoint_core import Operation, Replica
 from websockets.asyncio.server import ServerConnection, serve
 
-from ..simulation.edits import RandomEdits
-from ..simulation.member import Account, Member, MemberError
+from ..simulation.changes import RandomChanges
+from ..simulation.member import Member, MemberError, SignedInUser
 from ..simulation.trips import create_shared_trip
 from .conftest import Server
 
 TIMEOUT_SECONDS = 20
 MEMBERS = 4
-EDITS = 40
-ADA = Account(user_id="ada0" * 8, session="secret")
+CHANGES = 40
+ADA = SignedInUser(id="ada0" * 8, session="secret")
 TRIP_ID = "0" * 32
 
 type Answer = Callable[[ServerConnection, list[dict[str, Any]]], Awaitable[None]]
@@ -28,16 +28,16 @@ type Answer = Callable[[ServerConnection, list[dict[str, Any]]], Awaitable[None]
 def test_members_who_edit_at_once_all_read_the_same_trip(server: Server, postgres_url: str) -> None:
     async def scenario() -> None:
         trip = await create_shared_trip(server.url, postgres_url, MEMBERS)
-        members = [Member(server.url, account, trip.id) for account in trip.accounts]
+        members = [Member(server.url, user, trip.id) for user in trip.users]
         async with _running(*members):
-            edits = [RandomEdits(Random(seed)) for seed in range(MEMBERS)]
-            for _ in range(EDITS):
+            changes = [RandomChanges(Random(seed)) for seed in range(MEMBERS)]
+            for _ in range(CHANGES):
                 await asyncio.gather(
-                    *(member.edit(change) for member, change in zip(members, edits, strict=True))
+                    *(member.edit(change) for member, change in zip(members, changes, strict=True))
                 )
             await _until(lambda: _agree(members))
 
-        assert all(len(member.acknowledged) == EDITS for member in members)
+        assert all(len(member.acknowledged) == CHANGES for member in members)
         [first, *others] = [member.replica.trip() for member in members]
         assert all(other == first for other in others)
 
@@ -49,7 +49,7 @@ def test_what_a_member_does_offline_reaches_the_others_when_it_returns(
 ) -> None:
     async def scenario() -> None:
         trip = await create_shared_trip(server.url, postgres_url, 2)
-        [away, home] = [Member(server.url, account, trip.id) for account in trip.accounts]
+        [away, home] = [Member(server.url, user, trip.id) for user in trip.users]
         async with _running(away, home):
             await _until(lambda: away.is_caught_up and home.is_caught_up)
             away.go_offline()

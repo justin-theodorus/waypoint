@@ -12,6 +12,6 @@ Toxiproxy sits on all three routes: from members to the servers, and from the se
 
 Servers and databases are ended with SIGKILL, as in a crash of the process. The machine goes on, so this does not show that data survives a power failure. For that we rely on Postgres, which flushes each commit to the disk by default.
 
-The seed repeats the random edits of each member, but not the timing, so a failure may need several runs to show again. The logs of all containers are kept next to the report.
+The seed repeats the random changes of each member, but not the timing, so a failure may need several runs to show again. The logs of all containers are kept next to the report.
 
 The runs need a whole stack, so they are not part of `scripts/check.sh`. CI does a short one in a job of its own.

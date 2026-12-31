@@ -23,6 +23,8 @@ from waypoint_core import (
     operation_to_json,
     snapshot_from_json,
 )
+from waypoint_server.history import now_ms
+from waypoint_server.sessions import SESSION_COOKIE
 from websockets.asyncio.client import ClientConnection, connect
 from websockets.exceptions import ConnectionClosed, InvalidHandshake
 
@@ -31,6 +33,8 @@ MAX_OPERATIONS_PER_MESSAGE = 100
 FIRST_LIMIT_SECONDS = 2
 LAST_LIMIT_SECONDS = 30
 STEADY_SECONDS = 10
+# For the closing handshake, which a server that is gone never answers.
+CLOSE_TIMEOUT_SECONDS = 1
 
 type Change = Callable[[Replica, int], Operation]
 """Makes one change on a replica at this time by the wall clock, in milliseconds."""
@@ -41,10 +45,8 @@ class MemberError(Exception):
 
 
 @dataclass(frozen=True)
-class Account:
-    """A user who is signed in."""
-
-    user_id: str
+class SignedInUser:
+    id: str
     session: str
 
 
@@ -65,9 +67,11 @@ class _Link:
 class Member:
     """One replica of one trip, and the user behind it. Keep run() going to have it sync."""
 
-    def __init__(self, url: str, account: Account, trip_id: str, rng: Random | None = None) -> None:
+    def __init__(
+        self, url: str, user: SignedInUser, trip_id: str, rng: Random | None = None
+    ) -> None:
         self._address = f"{url.replace('http', 'ws', 1)}/api/sync"
-        self._account = account
+        self._user = user
         self._trip_id = trip_id
         self.replica_id = uuid4().hex
         self._backoff = _Backoff(rng or Random())
@@ -76,7 +80,7 @@ class Member:
         self._online = asyncio.Event()
         self._online.set()
         self._stop_waiting = asyncio.Event()
-        self.replica = Replica(self.replica_id, account.user_id)
+        self.replica = Replica(self.replica_id, user.id)
         # Every operation made here, in order.
         self.made: list[Operation] = []
         # How many of those the server said it has stored, counting from the first.
@@ -102,7 +106,7 @@ class Member:
 
     async def edit(self, change: Change) -> Operation:
         """Make a change here, and send it if there is a connection."""
-        operation = change(self.replica, _now_ms())
+        operation = change(self.replica, now_ms())
         self.made.append(operation)
         if self._link and self._link.is_caught_up:
             # If the connection closes, it stays pending and run() connects again.
@@ -113,8 +117,11 @@ class Member:
     def go_offline(self) -> None:
         """Lose the network. What is on its way may or may not arrive."""
         self._online.clear()
-        if self._link:
-            self._link.socket.transport.abort()
+        if link := self._link:
+            self._link = None
+            self._has_lost_connection |= link.is_caught_up
+            link.is_caught_up = False
+            link.socket.transport.abort()
 
     def go_online(self) -> None:
         """Get the network back, and connect at once, as a browser does."""
@@ -148,12 +155,12 @@ class Member:
     async def _sync(self) -> None:
         async with connect(
             self._address,
-            additional_headers={"Cookie": f"waypoint_session={self._account.session}"},
+            additional_headers={"Cookie": f"{SESSION_COOKIE}={self._user.session}"},
             proxy=None,
             max_size=None,
             # A browser sends no pings either.
             ping_interval=None,
-            close_timeout=1,
+            close_timeout=CLOSE_TIMEOUT_SECONDS,
         ) as socket:
             # It may have gone offline meanwhile.
             if not self.is_online:
@@ -162,19 +169,22 @@ class Member:
             try:
                 await socket.send(self._hello())
                 async for text in socket:
+                    # Some of it may have come before it went offline.
+                    if self._link is not link:
+                        break
                     await self._handle(json.loads(text), link)
             finally:
                 self._link = None
                 if link.is_caught_up:
                     self._has_lost_connection = True
-                    self.lost_connections += self.is_online
+                    self.lost_connections += 1
 
     def _hello(self) -> str:
         return json.dumps(
             {
                 "type": "hello",
                 "trip_id": self._trip_id,
-                "user_id": self._account.user_id,
+                "user_id": self._user.id,
                 "version_vector": self.replica.version_vector(),
                 "format_version": FORMAT_VERSION,
                 "is_reconnect": self._has_lost_connection,
@@ -208,7 +218,7 @@ class Member:
         if "snapshot" in message:
             snapshot = snapshot_from_json(message["snapshot"])
             only_here = self.replica.missing_from(snapshot.version_vector)
-            self.replica = Replica(self.replica_id, self._account.user_id, snapshot)
+            self.replica = Replica(self.replica_id, self._user.id, snapshot)
             self.replica.receive(only_here)
         self.replica.receive(operation_from_json(each) for each in message["ops"])
         self.replica.receive(link.early)
@@ -266,7 +276,3 @@ class _Backoff:
 
     def reset(self) -> None:
         self._failures = 0
-
-
-def _now_ms() -> int:
-    return time.time_ns() // 1_000_000

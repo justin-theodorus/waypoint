@@ -224,7 +224,7 @@ By default each fault lasts 10 seconds and comes in 3 rounds, with 8 members on 
 uv run python -m server.chaos --rounds 20 --fault-seconds 30 --members 20 --servers 3
 ```
 
-`--edits-per-second` is for each member, and `--seed` repeats the random choices of an earlier run, but not its timing. CI runs every scenario once with short faults, in a job of its own. [ADR 0027](docs/adr/0027-chaos-runs-compare-operations-not-counts.md) has the reasons.
+`--changes-per-second` is for each member, and `--seed` repeats the random choices of an earlier run, but not its timing. CI runs every scenario once with short faults, in a job of its own. [ADR 0027](docs/adr/0027-chaos-runs-compare-operations-not-counts.md) has the reasons.
 
 ### Server settings
 

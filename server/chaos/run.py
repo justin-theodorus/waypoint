@@ -26,7 +26,7 @@ async def run_scenario(
     trip = await create_shared_trip(url, await stack.database_url(), settings.members)
     existing = await read_stored_operations(await stack.database_url(), trip.id)
     errors_before = count_unexpected_errors(await stack.server_log())
-    group = Group(url, trip, settings.edits_per_second, rng)
+    group = Group(url, trip, settings.changes_per_second, rng)
     faults: list[FaultResult] = []
     problems: list[str] = []
 

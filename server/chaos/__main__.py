@@ -31,7 +31,7 @@ def main() -> int:
     settings = Settings(
         servers=arguments.servers,
         members=arguments.members,
-        edits_per_second=arguments.edits_per_second,
+        changes_per_second=arguments.changes_per_second,
         rounds=arguments.rounds,
         fault_seconds=arguments.fault_seconds,
         seed=arguments.seed,
@@ -72,9 +72,10 @@ async def _run(
     stack: Stack, scenarios: Sequence[Scenario], settings: Settings, results: list[ScenarioResult]
 ) -> None:
     """Add each result when it is there, so that a run that ends early still reports them."""
-    rng = Random(settings.seed)
     for scenario in scenarios:
         print(scenario.name, flush=True)
+        # So that a scenario makes the same choices when it runs alone.
+        rng = Random(f"{settings.seed} {scenario.name}")
         result = await run_scenario(stack, scenario, settings, rng)
         results.append(result)
         print(f"  {'passed' if result.passed else 'FAILED'}", flush=True)
@@ -100,7 +101,10 @@ def _read_arguments() -> argparse.Namespace:
     parser.add_argument("--servers", type=_positive_integer, default=2, help="2 by default")
     parser.add_argument("--members", type=_positive_integer, default=8, help="8 by default")
     parser.add_argument(
-        "--edits-per-second", type=_positive_number, default=2, help="of each member, 2 by default"
+        "--changes-per-second",
+        type=_positive_number,
+        default=2,
+        help="of each member, 2 by default",
     )
     parser.add_argument(
         "--seed",

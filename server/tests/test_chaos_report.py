@@ -29,7 +29,9 @@ PASSED = ScenarioResult(
 REPORT = Report(
     started_at="2027-01-01 12:00:00 UTC",
     commit="abc1234",
-    settings=Settings(servers=2, members=8, edits_per_second=2, rounds=1, fault_seconds=5, seed=7),
+    settings=Settings(
+        servers=2, members=8, changes_per_second=2, rounds=1, fault_seconds=5, seed=7
+    ),
     scenarios=[PASSED],
 )
 

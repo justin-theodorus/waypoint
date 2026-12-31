@@ -15,6 +15,7 @@ import httpx
 ROOT = Path(__file__).parents[2]
 START_TIMEOUT_SECONDS = 180
 COMMAND_TIMEOUT_SECONDS = 60
+STOP_SECONDS = "1"
 TOXIPROXY_API_PORT = "8474"
 MEMBERS_PORT = "8080"
 READ_METRICS = (
@@ -145,7 +146,7 @@ def running_stack(server_count: int, log: Path) -> Iterator[Stack]:
         for each in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
             signal.signal(each, signal.SIG_IGN)
         log.write_text(_compose(env, "logs", "--no-color", "--timestamps").stdout)
-        removed = _compose(env, "down", "--volumes", "--rmi", "local", "--timeout", "1")
+        removed = _compose(env, "down", "--volumes", "--rmi", "local", "--timeout", STOP_SECONDS)
         if removed.returncode != 0:
             print(f"could not remove {env['COMPOSE_PROJECT_NAME']}: {removed.stdout}")
 
