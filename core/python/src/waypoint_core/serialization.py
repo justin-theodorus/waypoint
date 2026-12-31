@@ -190,6 +190,7 @@ def _location_to_json(location: Location) -> dict[str, object]:
 
 def _revision_to_json(revision: Revision) -> dict[str, object]:
     return {
+        "description": revision.description,
         "amount": revision.amount,
         "currency": revision.currency,
         "payer": _id_to_json(revision.payer),
@@ -315,8 +316,10 @@ def _read_location(value: object) -> Location | None:
 
 
 def _read_revision(value: object) -> Revision:
-    revision = _read_object("revision", value, ("amount", "currency", "payer", "split"))
+    keys = ("description", "amount", "currency", "payer", "split")
+    revision = _read_object("revision", value, keys)
     return Revision(
+        description=revision["description"],
         amount=revision["amount"],
         currency=revision["currency"],
         payer=_read_id("payer", revision["payer"]),

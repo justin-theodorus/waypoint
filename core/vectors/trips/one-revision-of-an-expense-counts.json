@@ -1,5 +1,5 @@
 {
-  "description": "Two concurrent corrections change the amount, the currency, the payer and the split. Only the later revision counts, as a whole. A correction made after both counts instead.",
+  "description": "Two concurrent corrections change the description, the amount, the currency, the payer and the split. Only the later revision counts, as a whole. A correction made after both counts instead, and so does one that then changes only the description.",
   "steps": [
     {
       "receive": [
@@ -32,6 +32,7 @@
           "change": {
             "type": "add_expense",
             "revision": {
+              "description": "Dinner",
               "amount": 9000,
               "currency": "EUR",
               "payer": { "replica_id": "a", "seq": 1 },
@@ -63,6 +64,7 @@
           {
             "id": { "replica_id": "a", "seq": 4 },
             "revision": {
+              "description": "Dinner",
               "amount": 9000,
               "currency": "EUR",
               "payer": { "replica_id": "a", "seq": 1 },
@@ -97,6 +99,7 @@
             "type": "correct_expense",
             "expense": { "replica_id": "a", "seq": 4 },
             "revision": {
+              "description": "Dinner in Kyoto",
               "amount": 1000,
               "currency": "JPY",
               "payer": { "replica_id": "a", "seq": 3 },
@@ -119,6 +122,7 @@
             "type": "correct_expense",
             "expense": { "replica_id": "a", "seq": 4 },
             "revision": {
+              "description": "Sushi",
               "amount": 6000,
               "currency": "EUR",
               "payer": { "replica_id": "a", "seq": 2 },
@@ -149,6 +153,7 @@
           {
             "id": { "replica_id": "a", "seq": 4 },
             "revision": {
+              "description": "Dinner in Kyoto",
               "amount": 1000,
               "currency": "JPY",
               "payer": { "replica_id": "a", "seq": 3 },
@@ -181,6 +186,7 @@
             "type": "correct_expense",
             "expense": { "replica_id": "a", "seq": 4 },
             "revision": {
+              "description": "Sushi with Ben",
               "amount": 6000,
               "currency": "EUR",
               "payer": { "replica_id": "a", "seq": 2 },
@@ -211,6 +217,7 @@
           {
             "id": { "replica_id": "a", "seq": 4 },
             "revision": {
+              "description": "Sushi with Ben",
               "amount": 6000,
               "currency": "EUR",
               "payer": { "replica_id": "a", "seq": 2 },
@@ -231,6 +238,70 @@
         ]
       },
       "version_vector": { "a": 6, "b": 1 }
+    },
+    {
+      "receive": [
+        {
+          "format_version": 1,
+          "id": { "replica_id": "b", "seq": 2 },
+          "timestamp": { "wall_ms": 5000, "counter": 2 },
+          "author": "b0b000",
+          "change": {
+            "type": "correct_expense",
+            "expense": { "replica_id": "a", "seq": 4 },
+            "revision": {
+              "description": "",
+              "amount": 6000,
+              "currency": "EUR",
+              "payer": { "replica_id": "a", "seq": 2 },
+              "split": {
+                "type": "equal",
+                "travellers": [
+                  { "replica_id": "a", "seq": 1 },
+                  { "replica_id": "a", "seq": 2 }
+                ]
+              }
+            }
+          }
+        }
+      ],
+      "trip": {
+        "name": null,
+        "start_date": null,
+        "destination": null,
+        "days": [],
+        "ideas": [],
+        "travellers": [
+          { "id": { "replica_id": "a", "seq": 1 }, "name": "Ada", "member": null },
+          { "id": { "replica_id": "a", "seq": 2 }, "name": "Ben", "member": null },
+          { "id": { "replica_id": "a", "seq": 3 }, "name": "Cleo", "member": null }
+        ],
+        "removed_travellers": [],
+        "expenses": [
+          {
+            "id": { "replica_id": "a", "seq": 4 },
+            "revision": {
+              "description": "",
+              "amount": 6000,
+              "currency": "EUR",
+              "payer": { "replica_id": "a", "seq": 2 },
+              "split": {
+                "type": "equal",
+                "travellers": [
+                  { "replica_id": "a", "seq": 1 },
+                  { "replica_id": "a", "seq": 2 }
+                ]
+              }
+            },
+            "is_repayment": false
+          }
+        ],
+        "balances": [
+          { "currency": "EUR", "traveller": { "replica_id": "a", "seq": 1 }, "amount": -3000 },
+          { "currency": "EUR", "traveller": { "replica_id": "a", "seq": 2 }, "amount": 3000 }
+        ]
+      },
+      "version_vector": { "a": 6, "b": 2 }
     }
   ]
 }

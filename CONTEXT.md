@@ -63,7 +63,7 @@ _Avoid_: Status, activity
 ### Money
 
 **Expense**:
-A cost in one currency that one traveller paid on behalf of one or more travellers.
+A cost in one currency that one traveller paid on behalf of one or more travellers, with a description of what it was for.
 _Avoid_: Bill, transaction, entry
 
 **Revision**:

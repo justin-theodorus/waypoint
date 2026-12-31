@@ -143,6 +143,7 @@ function locationToJson(location: Location): Record<string, unknown> {
 
 function revisionToJson(revision: Revision): Record<string, unknown> {
   return {
+    description: revision.description,
     amount: revision.amount,
     currency: revision.currency,
     payer: idToJson(revision.payer),
@@ -404,7 +405,9 @@ function readLocation(value: unknown): Location {
 }
 
 function readRevision(value: unknown): Revision {
-  const json = readObject('revision', value, ['amount', 'currency', 'payer', 'split'])
+  const keys = ['description', 'amount', 'currency', 'payer', 'split'] as const
+  const json = readObject('revision', value, keys)
+  const description = readText('description', json.description)
   const amount = readInteger('amount', json.amount, 1, MAX_AMOUNT)
   if (typeof json.currency !== 'string' || !CURRENCY.test(json.currency)) {
     throw new InvalidOperationError('currency must be three capital letters')
@@ -416,7 +419,8 @@ function readRevision(value: unknown): Revision {
   ) {
     throw new InvalidOperationError('shares must add up to the amount')
   }
-  return { amount, currency: json.currency, payer: readId('payer', json.payer), split }
+  const payer = readId('payer', json.payer)
+  return { description, amount, currency: json.currency, payer, split }
 }
 
 function readSplit(value: unknown): Split {

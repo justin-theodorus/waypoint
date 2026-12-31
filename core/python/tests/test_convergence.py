@@ -95,14 +95,16 @@ currencies = st.sampled_from(["EUR", "JPY"])
 @st.composite
 def revisions(draw: st.DrawFn, travellers: list[OperationId]) -> Revision:
     split_between = draw(st.lists(st.sampled_from(travellers), min_size=1, unique=True))
-    payer, currency = draw(st.sampled_from(travellers)), draw(currencies)
+    description, currency = draw(texts), draw(currencies)
+    payer = draw(st.sampled_from(travellers))
     if draw(st.booleans()):
         # So small that some travellers often carry nothing.
         amount = draw(st.integers(min_value=1, max_value=20))
-        return Revision(amount, currency, payer, EqualSplit(tuple(split_between)))
+        return Revision(description, amount, currency, payer, EqualSplit(tuple(split_between)))
     amounts = st.integers(min_value=1, max_value=9)
     shares = tuple(Share(traveller, draw(amounts)) for traveller in split_between)
-    return Revision(sum(share.amount for share in shares), currency, payer, ExactSplit(shares))
+    amount = sum(share.amount for share in shares)
+    return Revision(description, amount, currency, payer, ExactSplit(shares))
 
 
 # The stops of each day, and of Ideas under None.
@@ -199,7 +201,8 @@ def revision_from_json(value: dict[str, Any]) -> Revision:
                 for share in value["split"]["shares"]
             )
         )
-    return Revision(value["amount"], value["currency"], id_from_json(value["payer"]), split)
+    payer = id_from_json(value["payer"])
+    return Revision(value["description"], value["amount"], value["currency"], payer, split)
 
 
 def revision_to_typescript(revision: Revision) -> dict[str, object]:
@@ -218,6 +221,7 @@ def revision_to_typescript(revision: Revision) -> dict[str, object]:
                 ],
             }
     return {
+        "description": revision.description,
         "amount": revision.amount,
         "currency": revision.currency,
         "payer": id_to_typescript(revision.payer),

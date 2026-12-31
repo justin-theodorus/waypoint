@@ -91,6 +91,7 @@ CHANGES: list[tuple[Change, str]] = [
 STOP_JSON = {"replica_id": "c3", "seq": 1}
 SET_LOCATION = {"type": "set_stop_location", "stop": STOP_JSON, "location": None}
 REVISION = {
+    "description": "Dinner",
     "amount": 1000,
     "currency": "EUR",
     "payer": STOP_JSON,
