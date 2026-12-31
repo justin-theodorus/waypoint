@@ -20,6 +20,7 @@ export type ServerMessage =
       versionVector: Record<string, number>
     }
   | { type: 'ops'; ops: Operation[] }
+  | { type: 'vector'; versionVector: Record<string, number> }
   | { type: 'role'; role: Role }
   | { type: 'ack'; opIds: OperationId[] }
   | { type: 'error'; code: string; message: string }
@@ -39,6 +40,8 @@ export function readServerMessage(data: unknown): ServerMessage {
       }
     case 'ops':
       return { type: 'ops', ops: readList(message.ops).map(operationFromJson) }
+    case 'vector':
+      return { type: 'vector', versionVector: readVersionVector(message.version_vector) }
     case 'role':
       return { type: 'role', role: readRole(message.role) }
     case 'ack':
@@ -66,6 +69,11 @@ export function helloMessage(
 
 export function opsMessage(operations: readonly Operation[]): string {
   return JSON.stringify({ type: 'ops', ops: operations.map(operationToJson) })
+}
+
+/** Ask for everything that a replica with this version vector lacks. */
+export function vectorMessage(versionVector: Record<string, number>): string {
+  return JSON.stringify({ type: 'vector', version_vector: versionVector })
 }
 
 function readId(value: unknown): OperationId {

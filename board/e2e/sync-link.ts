@@ -18,6 +18,8 @@ export class SyncLink {
   losesAcks = false
   /** Whether news of a changed role gets lost on the way. */
   losesRoles = false
+  /** Whether the next operations from the server get lost, as between two servers. */
+  losesNextOperations = false
   private isCut = false
   private open: WebSocketRoute[] = []
   private messages: { from: 'server' | 'board'; message: Message }[] = []
@@ -78,6 +80,10 @@ export class SyncLink {
       this.messages.push({ from: 'server', message })
       if (message.type === 'ack' && this.losesAcks) return
       if (message.type === 'role' && this.losesRoles) return
+      if (message.type === 'ops' && this.losesNextOperations) {
+        this.losesNextOperations = false
+        return
+      }
       socket.send(data)
     })
   }

@@ -145,7 +145,7 @@ async function finish(...command: string[]): Promise<string> {
 function run(...command: string[]): Running {
   const child = spawn('uv', ['run', '--no-sync', ...command], {
     cwd: root,
-    env: { ...process.env, WAYPOINT_LOCAL: '1' },
+    env: { ...process.env, WAYPOINT_LOCAL: '1', WAYPOINT_COMPARE_INTERVAL_SECONDS: '1' },
     stdio: ['ignore', 'pipe', 'pipe'],
   })
   const chunks: string[] = []

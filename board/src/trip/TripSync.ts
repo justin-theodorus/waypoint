@@ -8,7 +8,13 @@ import {
 } from '@waypoint/core'
 import type { Role } from '@/api'
 import { LocalTrip } from '@/offline/LocalTrip'
-import { helloMessage, opsMessage, readServerMessage, type ServerMessage } from '@/trip/messages'
+import {
+  helloMessage,
+  opsMessage,
+  readServerMessage,
+  type ServerMessage,
+  vectorMessage,
+} from '@/trip/messages'
 
 const RECONNECT_DELAY_MS = 1_000
 // The server refuses longer messages.
@@ -233,6 +239,13 @@ export class TripSync {
         if (this.isCaughtUp) await this.receive(message.ops, local)
         else this.early = [...this.early, ...message.ops]
         break
+      case 'vector': {
+        const own = local.versionVector()
+        // A message between servers may have been lost (ADR 0007).
+        if (Object.entries(message.versionVector).some(([id, seq]) => seq > (own[id] ?? 0)))
+          this.socket?.send(vectorMessage(own))
+        break
+      }
       case 'role':
         await this.setRole(message.role, local)
         break
