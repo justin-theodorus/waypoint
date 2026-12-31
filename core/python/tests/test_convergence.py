@@ -1,13 +1,21 @@
 """Random changes on random replicas, delivered in random orders with duplicates.
 
-A new kind of change needs one more rule here. Everything else applies to it as it is.
+One test has only Python replicas. The other also has TypeScript ones, which run in Node and are
+driven over pipes. A new kind of change needs one more rule here, and one more method in
+TypeScriptReplica. Everything else applies to it as it is.
 """
 
+import atexit
 import json
 import os
-from collections.abc import Iterable
+import subprocess
+from collections.abc import Iterable, Mapping
 from dataclasses import replace
+from functools import cache
+from itertools import count
+from pathlib import Path
 from random import Random
+from typing import Any
 
 from hypothesis import settings
 from hypothesis import strategies as st
@@ -15,6 +23,7 @@ from hypothesis.stateful import RuleBasedStateMachine, initialize, precondition,
 from waypoint_core import (
     AddDay,
     AddStop,
+    Day,
     DeleteDay,
     DeleteStop,
     Location,
@@ -27,8 +36,10 @@ from waypoint_core import (
     SetStopField,
     SetStopLocation,
     SetVote,
+    Snapshot,
     Stop,
     StopField,
+    Trip,
     TripField,
     operation_from_json,
     operation_to_json,
@@ -39,6 +50,8 @@ from waypoint_core import (
 QUICK_RUNS = 200
 # The user of each replica. One user has two.
 USERS = {"a": "f00d", "b": "f00d", "c": "beef"}
+NAMES = count()
+REPLICA_PROCESS = Path(__file__).parents[2] / "typescript/tests/replica-process.ts"
 
 # A replica that is replaced gets a new ID, but keeps its key in USERS.
 replica_ids = st.sampled_from(list(USERS))
@@ -60,6 +73,181 @@ locations = st.none() | st.builds(
 
 # The stops of each day, and of Ideas under None.
 type Layout = dict[OperationId | None, list[Stop]]
+
+
+@cache
+def typescript_process() -> subprocess.Popen[str]:
+    # Node 22 before 22.18 needs the flag. Later versions accept it.
+    process = subprocess.Popen(
+        ["node", "--experimental-strip-types", "--no-warnings", str(REPLICA_PROCESS)],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        text=True,
+        encoding="utf-8",
+    )
+    atexit.register(process.communicate)
+    return process
+
+
+def call_typescript(name: str, method: str, *arguments: object) -> Any:
+    """Call a method of a TypeScript replica, as replica-process.ts describes."""
+    process = typescript_process()
+    assert process.stdin is not None
+    assert process.stdout is not None
+    # In ASCII, because Node also ends a line at U+2028.
+    process.stdin.write(json.dumps([name, method, arguments]) + "\n")
+    process.stdin.flush()
+    answer = json.loads(process.stdout.readline())
+    if "error" in answer:
+        raise RuntimeError(answer["error"])
+    return answer["result"]
+
+
+def id_to_typescript(operation_id: OperationId | None) -> dict[str, object] | None:
+    if operation_id is None:
+        return None
+    return {"replicaId": operation_id.replica_id, "seq": operation_id.seq}
+
+
+def id_from_json(value: dict[str, Any]) -> OperationId:
+    return OperationId(value["replica_id"], value["seq"])
+
+
+def stop_from_json(value: dict[str, Any]) -> Stop:
+    location = value["location"]
+    return Stop(
+        id=id_from_json(value["id"]),
+        name=value["name"],
+        time=value["time"],
+        notes=value["notes"],
+        link=value["link"],
+        location=None if location is None else Location(**location),
+        yes_votes=tuple(value["yes_votes"]),
+        no_votes=tuple(value["no_votes"]),
+    )
+
+
+def trip_from_json(value: dict[str, Any]) -> Trip:
+    return Trip(
+        name=value["name"],
+        start_date=value["start_date"],
+        destination=value["destination"],
+        days=tuple(
+            Day(id_from_json(day["id"]), day["date"], tuple(map(stop_from_json, day["stops"])))
+            for day in value["days"]
+        ),
+        ideas=tuple(map(stop_from_json, value["ideas"])),
+    )
+
+
+class TypeScriptReplica:
+    """A replica of the TypeScript core, with the interface of the Python one."""
+
+    def __init__(self, replica_id: str, author: str, snapshot: Snapshot | None = None) -> None:
+        # Not the replica ID, which a reopened replica shares with the one it replaces.
+        self._name = str(next(NAMES))
+        start = None if snapshot is None else snapshot_to_json(snapshot)
+        call_typescript(self._name, "start", replica_id, author, start)
+        # Kept until the next change, because the rules read the trip very often.
+        self._trip: Trip | None = None
+
+    def set_trip_field(self, field: TripField, value: str, *, now_ms: int) -> Operation:
+        return self._change("setTripField", field, value, now_ms=now_ms)
+
+    def add_day(self, *, after: OperationId | None, now_ms: int) -> Operation:
+        return self._change("addDay", after=id_to_typescript(after), now_ms=now_ms)
+
+    def move_day(self, day: OperationId, *, after: OperationId | None, now_ms: int) -> Operation:
+        return self._change(
+            "moveDay", id_to_typescript(day), after=id_to_typescript(after), now_ms=now_ms
+        )
+
+    def delete_day(self, day: OperationId, *, now_ms: int) -> Operation:
+        return self._change("deleteDay", id_to_typescript(day), now_ms=now_ms)
+
+    def restore_day(self, day: OperationId, *, now_ms: int) -> Operation:
+        return self._change("restoreDay", id_to_typescript(day), now_ms=now_ms)
+
+    def add_stop(
+        self, *, day: OperationId | None, after: OperationId | None, now_ms: int
+    ) -> Operation:
+        return self._change(
+            "addStop", day=id_to_typescript(day), after=id_to_typescript(after), now_ms=now_ms
+        )
+
+    def move_stop(
+        self,
+        stop: OperationId,
+        *,
+        day: OperationId | None,
+        after: OperationId | None,
+        now_ms: int,
+    ) -> Operation:
+        return self._change(
+            "moveStop",
+            id_to_typescript(stop),
+            day=id_to_typescript(day),
+            after=id_to_typescript(after),
+            now_ms=now_ms,
+        )
+
+    def set_stop_field(
+        self, stop: OperationId, field: StopField, value: str | None, *, now_ms: int
+    ) -> Operation:
+        return self._change("setStopField", id_to_typescript(stop), field, value, now_ms=now_ms)
+
+    def set_stop_location(
+        self, stop: OperationId, location: Location | None, *, now_ms: int
+    ) -> Operation:
+        point = location and {
+            "latitudeE6": location.latitude_e6,
+            "longitudeE6": location.longitude_e6,
+        }
+        return self._change("setStopLocation", id_to_typescript(stop), point, now_ms=now_ms)
+
+    def set_vote(self, stop: OperationId, value: bool | None, *, now_ms: int) -> Operation:
+        return self._change("setVote", id_to_typescript(stop), value, now_ms=now_ms)
+
+    def delete_stop(self, stop: OperationId, *, now_ms: int) -> Operation:
+        return self._change("deleteStop", id_to_typescript(stop), now_ms=now_ms)
+
+    def restore_stop(self, stop: OperationId, *, now_ms: int) -> Operation:
+        return self._change("restoreStop", id_to_typescript(stop), now_ms=now_ms)
+
+    def receive(self, operations: Iterable[Operation]) -> None:
+        self._trip = None
+        call_typescript(self._name, "receive", list(map(operation_to_json, operations)))
+
+    def trip(self) -> Trip:
+        if self._trip is None:
+            self._trip = trip_from_json(call_typescript(self._name, "trip"))
+        return self._trip
+
+    def version_vector(self) -> dict[str, int]:
+        vector: dict[str, int] = call_typescript(self._name, "versionVector")
+        return vector
+
+    def missing_from(self, version_vector: Mapping[str, int]) -> list[Operation]:
+        try:
+            missing = call_typescript(self._name, "missingFrom", dict(version_vector))
+        except RuntimeError as error:
+            if "before the snapshot" in str(error):
+                raise ValueError(str(error)) from error
+            raise
+        return list(map(operation_from_json, missing))
+
+    def snapshot(self) -> Snapshot:
+        return snapshot_from_json(call_typescript(self._name, "snapshot"))
+
+    def _change(
+        self, method: str, *arguments: object, now_ms: int, **placement: object
+    ) -> Operation:
+        self._trip = None
+        when = {**placement, "nowMs": now_ms}
+        return operation_from_json(call_typescript(self._name, method, *arguments, when))
+
+
+type AnyReplica = Replica | TypeScriptReplica
 
 
 def with_added_after[Item](items: list[Item], added: Item, after: Item | None) -> list[Item]:
@@ -160,9 +348,12 @@ def with_vote(stop: Stop, user: str, vote: bool | None) -> Stop:
 
 
 class ConvergenceMachine(RuleBasedStateMachine):
+    # The first letters of the IDs of TypeScript replicas.
+    typescript_ids = ""
+
     def __init__(self) -> None:
         super().__init__()
-        self.replicas = {key: Replica(key, user) for key, user in USERS.items()}
+        self.replicas = {key: self.new_replica(key, user) for key, user in USERS.items()}
         self.replica_ids = {key: key for key in USERS}
         self.operations: list[Operation] = []
         self.random = Random(0)
@@ -385,13 +576,22 @@ class ConvergenceMachine(RuleBasedStateMachine):
         text = json.dumps([operation_to_json(operation) for operation in operations])
         self.replicas[replica_id].receive(operation_from_json(value) for value in json.loads(text))
 
-    def load_snapshot(self, original: Replica, replica_id: str, user: str) -> Replica:
+    def load_snapshot(self, original: AnyReplica, replica_id: str, user: str) -> AnyReplica:
         text = json.dumps(snapshot_to_json(original.snapshot()))
-        return Replica(replica_id, user, snapshot_from_json(json.loads(text)))
+        return self.new_replica(replica_id, user, snapshot_from_json(json.loads(text)))
+
+    def new_replica(
+        self, replica_id: str, user: str, snapshot: Snapshot | None = None
+    ) -> AnyReplica:
+        if replica_id[0] in self.typescript_ids:
+            return TypeScriptReplica(replica_id, user, snapshot)
+        return (
+            Replica(replica_id, user) if snapshot is None else Replica(replica_id, user, snapshot)
+        )
 
     def teardown(self) -> None:
         # This one makes no changes, so it sees every operation in a random order.
-        self.replicas["d"] = Replica("d", "f00d")
+        self.replicas["d"] = self.new_replica("d", "f00d")
         for replica_id in self.replicas:
             duplicates = self.random.choices(self.operations, k=len(self.operations) // 2)
             order = [*self.operations, *duplicates]
@@ -416,11 +616,24 @@ class ConvergenceMachine(RuleBasedStateMachine):
         assert self.load_snapshot(reader, "e", "f00d").trip() == reader.trip()
 
 
-TestConvergence = ConvergenceMachine.TestCase
-TestConvergence.settings = settings(
+class CrossLanguageMachine(ConvergenceMachine):
+    # The user with two replicas has one in each language.
+    typescript_ids = "bce"
+
+    def __init__(self) -> None:
+        call_typescript("", "reset")
+        super().__init__()
+
+
+SETTINGS = settings(
     max_examples=int(os.environ.get("WAYPOINT_CONVERGENCE_RUNS", QUICK_RUNS)),
     deadline=None,
     # Hypothesis repeats the same runs when it detects CI. New ones there can find new bugs.
     derandomize=False,
     print_blob=True,
 )
+
+TestConvergence = ConvergenceMachine.TestCase
+TestConvergence.settings = SETTINGS
+TestCrossLanguageConvergence = CrossLanguageMachine.TestCase
+TestCrossLanguageConvergence.settings = SETTINGS
