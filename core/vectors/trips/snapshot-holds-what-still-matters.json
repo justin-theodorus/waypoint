@@ -184,7 +184,11 @@
             ]
           }
         ],
-        "ideas": []
+        "ideas": [],
+        "travellers": [],
+        "removed_travellers": [],
+        "expenses": [],
+        "balances": []
       },
       "version_vector": { "a": 15, "b": 2 },
       "snapshot": {
@@ -334,7 +338,11 @@
             ]
           }
         ],
-        "ideas": []
+        "ideas": [],
+        "travellers": [],
+        "removed_travellers": [],
+        "expenses": [],
+        "balances": []
       },
       "version_vector": { "a": 15, "b": 3 },
       "snapshot": {

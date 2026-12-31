@@ -37,7 +37,11 @@
         "start_date": "2026-04-03",
         "destination": "Kyōto 🗾",
         "days": [],
-        "ideas": []
+        "ideas": [],
+        "travellers": [],
+        "removed_travellers": [],
+        "expenses": [],
+        "balances": []
       },
       "version_vector": { "a": 2, "b": 2 }
     }

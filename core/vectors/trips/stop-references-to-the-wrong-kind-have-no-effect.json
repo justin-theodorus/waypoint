@@ -253,7 +253,11 @@
             "yes_votes": [],
             "no_votes": []
           }
-        ]
+        ],
+        "travellers": [],
+        "removed_travellers": [],
+        "expenses": [],
+        "balances": []
       },
       "version_vector": { "a": 5, "b": 16 }
     }

@@ -3,14 +3,20 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from datetime import date, timedelta
 
+from waypoint_core.balances import Balance, balances
 from waypoint_core.fugue import FugueList
 from waypoint_core.ids import is_hex_id
 from waypoint_core.operations import (
     AddDay,
+    AddExpense,
     AddStop,
+    AddTraveller,
     Change,
+    CorrectExpense,
     DeleteDay,
+    DeleteExpense,
     DeleteStop,
+    DeleteTraveller,
     Location,
     MoveDay,
     MoveStop,
@@ -18,9 +24,14 @@ from waypoint_core.operations import (
     OperationId,
     Place,
     RestoreDay,
+    RestoreExpense,
     RestoreStop,
+    RestoreTraveller,
+    Revision,
     SetStopField,
     SetStopLocation,
+    SetTravellerMember,
+    SetTravellerName,
     SetTripField,
     SetVote,
     Snapshot,
@@ -61,10 +72,30 @@ class Day:
 
 
 @dataclass(frozen=True, slots=True)
+class Traveller:
+    """A traveller, and the ID of the user they are linked to as a member, if any."""
+
+    id: OperationId
+    name: str
+    member: str | None
+
+
+@dataclass(frozen=True, slots=True)
+class Expense:
+    """An expense that is on the trip, with the only revision that counts."""
+
+    id: OperationId
+    revision: Revision
+
+
+@dataclass(frozen=True, slots=True)
 class Trip:
     """What a trip says now, with its days in order. A field is None until someone sets it.
 
     Ideas end with the stops of deleted days, in the order those days had before any moves.
+
+    Travellers and expenses are in the order they were added. Removed travellers are only those who
+    are still part of an expense, and so of the balances.
     """
 
     name: str | None
@@ -72,6 +103,10 @@ class Trip:
     destination: str | None
     days: tuple[Day, ...]
     ideas: tuple[Stop, ...]
+    travellers: tuple[Traveller, ...] = ()
+    removed_travellers: tuple[Traveller, ...] = ()
+    expenses: tuple[Expense, ...] = ()
+    balances: tuple[Balance, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -123,6 +158,14 @@ class Replica:
         self._stop_locations = Registers[OperationId, Location | None]()
         # The vote of each user on each stop.
         self._votes = defaultdict[OperationId, Registers[str, bool | None]](Registers)
+        # When each traveller and expense was added, also those that are deleted.
+        self._travellers: dict[OperationId, Timestamp] = {}
+        self._traveller_names = Registers[OperationId, str]()
+        self._traveller_members = Registers[OperationId, str | None]()
+        self._traveller_deletions = Registers[OperationId, bool]()
+        self._expenses: dict[OperationId, Timestamp] = {}
+        self._revisions = Registers[OperationId, Revision]()
+        self._expense_deletions = Registers[OperationId, bool]()
         for operation in snapshot.operations:
             self._merge(operation)
 
@@ -206,6 +249,59 @@ class Replica:
             raise ValueError("the stop is not deleted")
         return self._change(RestoreStop(stop), now_ms)
 
+    def add_traveller(self, name: str, *, now_ms: int) -> Operation:
+        """Add a traveller. The ID of the returned operation is the ID of the traveller."""
+        return self._change(AddTraveller(name), now_ms)
+
+    def set_traveller_name(self, traveller: OperationId, name: str, *, now_ms: int) -> Operation:
+        self._require_traveller(traveller)
+        return self._change(SetTravellerName(traveller, name), now_ms)
+
+    def set_traveller_member(
+        self, traveller: OperationId, member: str | None, *, now_ms: int
+    ) -> Operation:
+        """Link a traveller to a member, by the ID of that user, or to nobody with None."""
+        self._require_traveller(traveller)
+        return self._change(SetTravellerMember(traveller, member), now_ms)
+
+    def delete_traveller(self, traveller: OperationId, *, now_ms: int) -> Operation:
+        """Take a traveller off the trip. Their expenses stay and still count."""
+        self._require_traveller(traveller)
+        return self._change(DeleteTraveller(traveller), now_ms)
+
+    def restore_traveller(self, traveller: OperationId, *, now_ms: int) -> Operation:
+        """Bring back a deleted traveller, with the changes made to them meanwhile."""
+        if not self._traveller_deletions.get(traveller):
+            raise ValueError("the traveller is not deleted")
+        return self._change(RestoreTraveller(traveller), now_ms)
+
+    def add_expense(self, revision: Revision, *, now_ms: int) -> Operation:
+        """Add an expense. The ID of the returned operation is the ID of the expense.
+
+        A repayment is an expense paid by one traveller entirely for another. Deleted travellers
+        can be part of an expense, so that they can settle what they owe.
+        """
+        self._require_known_travellers(revision)
+        return self._change(AddExpense(revision), now_ms)
+
+    def correct_expense(
+        self, expense: OperationId, revision: Revision, *, now_ms: int
+    ) -> Operation:
+        """Replace everything that an expense says."""
+        self._require_expense(expense)
+        self._require_known_travellers(revision)
+        return self._change(CorrectExpense(expense, revision), now_ms)
+
+    def delete_expense(self, expense: OperationId, *, now_ms: int) -> Operation:
+        self._require_expense(expense)
+        return self._change(DeleteExpense(expense), now_ms)
+
+    def restore_expense(self, expense: OperationId, *, now_ms: int) -> Operation:
+        """Bring back a deleted expense, with the latest revision added to it meanwhile."""
+        if not self._expense_deletions.get(expense):
+            raise ValueError("the expense is not deleted")
+        return self._change(RestoreExpense(expense), now_ms)
+
     def receive(self, operations: Iterable[Operation]) -> None:
         """Take in operations from elsewhere, in any order and any number of times.
 
@@ -228,6 +324,9 @@ class Replica:
     def trip(self) -> Trip:
         start_date = self._fields.get("start_date")
         stops = self._shown_stops()
+        expenses = self._shown_expenses()
+        involved = {each for expense in expenses for each in expense.revision.travellers}
+        travellers = self._read_travellers()
         return Trip(
             name=self._fields.get("name"),
             start_date=start_date,
@@ -237,6 +336,16 @@ class Replica:
                 for index, day in enumerate(self._shown_days())
             ),
             ideas=stops[None],
+            travellers=tuple(
+                each for each in travellers if not self._traveller_deletions.get(each.id)
+            ),
+            removed_travellers=tuple(
+                each
+                for each in travellers
+                if self._traveller_deletions.get(each.id) and each.id in involved
+            ),
+            expenses=expenses,
+            balances=balances(expense.revision for expense in expenses),
         )
 
     def version_vector(self) -> dict[str, int]:
@@ -271,6 +380,13 @@ class Replica:
             *self._stop_fields.winner_ids(),
             *self._stop_locations.winner_ids(),
             *(winner for votes in self._votes.values() for winner in votes.winner_ids()),
+            *self._travellers,
+            *self._traveller_names.winner_ids(),
+            *self._traveller_members.winner_ids(),
+            *self._traveller_deletions.winner_ids(),
+            *self._expenses,
+            *self._revisions.winner_ids(),
+            *self._expense_deletions.winner_ids(),
         }
         operations = (*self._snapshot_operations, *self._applied)
         return Snapshot(
@@ -333,6 +449,28 @@ class Replica:
                 self._stop_deletions.write(stop, True, operation)
             case RestoreStop(stop):
                 self._stop_deletions.write(stop, False, operation)
+            case AddTraveller(name):
+                self._travellers[operation.id] = operation.timestamp
+                self._traveller_names.write(operation.id, name, operation)
+            case SetTravellerName(traveller, name):
+                self._traveller_names.write(traveller, name, operation)
+            case SetTravellerMember(traveller, member):
+                self._traveller_members.write(traveller, member, operation)
+            case DeleteTraveller(traveller):
+                self._traveller_deletions.write(traveller, True, operation)
+            case RestoreTraveller(traveller):
+                self._traveller_deletions.write(traveller, False, operation)
+            case AddExpense(revision):
+                if self._knows_travellers(revision):
+                    self._expenses[operation.id] = operation.timestamp
+                    self._revisions.write(operation.id, revision, operation)
+            case CorrectExpense(expense, revision):
+                if expense in self._expenses and self._knows_travellers(revision):
+                    self._revisions.write(expense, revision, operation)
+            case DeleteExpense(expense):
+                self._expense_deletions.write(expense, True, operation)
+            case RestoreExpense(expense):
+                self._expense_deletions.write(expense, False, operation)
 
     def _put_day(self, day: OperationId, place: Place, operation: Operation) -> None:
         # Raising here would block the replica that made it, so it has no effect instead.
@@ -425,6 +563,41 @@ class Replica:
         if self._shown_in(position) != day:
             raise ValueError("the stop to follow is somewhere else")
         return self._list_of_place[position.place_id].place_after(position.place_id)
+
+    def _knows_travellers(self, revision: Revision) -> bool:
+        return all(each in self._travellers for each in revision.travellers)
+
+    def _shown_expenses(self) -> tuple[Expense, ...]:
+        revisions = self._revisions.values()
+        return tuple(
+            Expense(expense, revisions[expense])
+            for expense in _in_order_added(self._expenses)
+            if not self._expense_deletions.get(expense)
+        )
+
+    def _read_travellers(self) -> list[Traveller]:
+        """Everyone who was ever added, also those that are deleted."""
+        names = self._traveller_names.values()
+        return [
+            Traveller(each, names[each], self._traveller_members.get(each))
+            for each in _in_order_added(self._travellers)
+        ]
+
+    def _require_traveller(self, traveller: OperationId) -> None:
+        if traveller not in self._travellers or self._traveller_deletions.get(traveller):
+            raise ValueError("the traveller is not on the trip")
+
+    def _require_known_travellers(self, revision: Revision) -> None:
+        if not self._knows_travellers(revision):
+            raise ValueError("someone in the expense is not a traveller")
+
+    def _require_expense(self, expense: OperationId) -> None:
+        if expense not in self._expenses or self._expense_deletions.get(expense):
+            raise ValueError("the expense is not on the trip")
+
+
+def _in_order_added(added: Mapping[OperationId, Timestamp]) -> list[OperationId]:
+    return sorted(added, key=lambda each: (added[each], each))
 
 
 def _date_after(start_date: str | None, day_count: int) -> str | None:

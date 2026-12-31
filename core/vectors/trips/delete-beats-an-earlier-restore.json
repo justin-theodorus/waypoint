@@ -47,7 +47,11 @@
         "start_date": null,
         "destination": null,
         "days": [{ "id": { "replica_id": "a", "seq": 2 }, "date": null, "stops": [] }],
-        "ideas": []
+        "ideas": [],
+        "travellers": [],
+        "removed_travellers": [],
+        "expenses": [],
+        "balances": []
       },
       "version_vector": { "a": 4, "b": 1 }
     }

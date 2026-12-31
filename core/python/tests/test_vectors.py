@@ -6,10 +6,13 @@ from typing import Any
 
 import pytest
 from waypoint_core import (
+    EqualSplit,
     InvalidOperationError,
     OperationId,
     Replica,
+    Revision,
     Stop,
+    Traveller,
     Trip,
     operation_from_json,
     operation_to_json,
@@ -50,6 +53,32 @@ def stop_to_json(stop: Stop) -> dict[str, object]:
     }
 
 
+def traveller_to_json(traveller: Traveller) -> dict[str, object]:
+    return {
+        "id": id_to_json(traveller.id),
+        "name": traveller.name,
+        "member": traveller.member,
+    }
+
+
+def revision_to_json(revision: Revision) -> dict[str, object]:
+    split: dict[str, object]
+    if isinstance(revision.split, EqualSplit):
+        split = {"type": "equal", "travellers": list(map(id_to_json, revision.split.travellers))}
+    else:
+        shares = [
+            {"traveller": id_to_json(share.traveller), "amount": share.amount}
+            for share in revision.split.shares
+        ]
+        split = {"type": "exact", "shares": shares}
+    return {
+        "amount": revision.amount,
+        "currency": revision.currency,
+        "payer": id_to_json(revision.payer),
+        "split": split,
+    }
+
+
 def trip_to_json(trip: Trip) -> dict[str, object]:
     return {
         "name": trip.name,
@@ -64,6 +93,24 @@ def trip_to_json(trip: Trip) -> dict[str, object]:
             for day in trip.days
         ],
         "ideas": [stop_to_json(stop) for stop in trip.ideas],
+        "travellers": list(map(traveller_to_json, trip.travellers)),
+        "removed_travellers": list(map(traveller_to_json, trip.removed_travellers)),
+        "expenses": [
+            {
+                "id": id_to_json(expense.id),
+                "revision": revision_to_json(expense.revision),
+                "is_repayment": expense.revision.is_repayment,
+            }
+            for expense in trip.expenses
+        ],
+        "balances": [
+            {
+                "currency": balance.currency,
+                "traveller": id_to_json(balance.traveller),
+                "amount": balance.amount,
+            }
+            for balance in trip.balances
+        ],
     }
 
 
