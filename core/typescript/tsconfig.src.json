@@ -1,0 +1,9 @@
+{
+  // The core is pure: no DOM or Node types, and rootDir refuses imports from the board.
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "rootDir": "src",
+    "tsBuildInfoFile": "node_modules/.tmp/src.tsbuildinfo"
+  },
+  "include": ["src"]
+}

@@ -1,0 +1,22 @@
+{
+  "name": "waypoint",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@11.15.1",
+  "engines": {
+    "node": ">=22.13"
+  },
+  "scripts": {
+    "lint": "oxlint --deny-warnings",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "typecheck": "pnpm --recursive --no-bail run typecheck",
+    "test": "pnpm --recursive --no-bail run test",
+    "build": "pnpm --recursive --no-bail run build"
+  },
+  "devDependencies": {
+    "oxlint": "^1.100.0",
+    "oxlint-tsgolint": "^7.1.2000",
+    "prettier": "^3.10.3"
+  }
+}
