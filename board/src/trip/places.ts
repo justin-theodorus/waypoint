@@ -23,14 +23,14 @@ export const isSameId = (a: OperationId, b: OperationId) => idKey(a) === idKey(b
 
 export const isSameSpot = (a: Spot, b: Spot) => a.dayIndex === b.dayIndex && a.index === b.index
 
-export function findStop(trip: Trip, id: OperationId): Stop | undefined {
-  return [...trip.days.flatMap(({ stops }) => stops), ...trip.ideas].find((stop) =>
-    isSameId(stop.id, id),
-  )
-}
+/** The stops on the days and in Ideas. */
+export const allStops = (trip: Trip): readonly Stop[] => [
+  ...trip.days.flatMap(({ stops }) => stops),
+  ...trip.ideas,
+]
 
-export function countStops(trip: Trip): number {
-  return trip.days.reduce((count, { stops }) => count + stops.length, trip.ideas.length)
+export function findStop(trip: Trip, id: OperationId): Stop | undefined {
+  return allStops(trip).find((stop) => isSameId(stop.id, id))
 }
 
 export function otherStops(day: Day | undefined, moving: OperationId): readonly Stop[] {

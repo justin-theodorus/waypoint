@@ -19,10 +19,11 @@ type Means = 'pointer' | 'keyboard'
 interface Move {
   readonly stop: Stop
   readonly by: Means
-  readonly landing: Landing
+  /** Null until it is moved, so that a drop without a move changes nothing. */
+  readonly landing: Landing | null
 }
 
-type MoveStop = (stop: OperationId, day: OperationId, after: OperationId | null) => void
+type MoveStop = (stop: OperationId, day: OperationId, after: OperationId | null, by: Means) => void
 
 const DIRECTIONS: Readonly<Record<string, Direction>> = {
   ArrowUp: 'up',
@@ -43,16 +44,16 @@ export function useStopMove(trip: Trip, onMove: MoveStop) {
   const current = move && spotOf(trip, move.stop.id)
   if (move && !current) {
     setMove(null)
-    setAnnouncement(`Someone deleted ${stopName(move.stop)}, so it was not moved.`)
+    setAnnouncement(`${stopName(move.stop)} is no longer on a day, so it was not moved.`)
   }
   // When someone deletes the day it was to land on, it stays where it is.
-  const spot = move && (resolveLanding(trip, move.stop.id, move.landing) ?? current)
+  const landing = move?.landing && resolveLanding(trip, move.stop.id, move.landing)
+  const spot = landing || current
 
   function lift(stop: Stop, by: Means) {
     const from = spotOf(trip, stop.id)
-    const landing = from && landingAt(trip, stop.id, from)
-    if (!landing) return
-    setMove({ stop, by, landing })
+    if (!from) return
+    setMove({ stop, by, landing: null })
     setAnnouncement(
       `Picked up ${stopName(stop)}. ${capitalize(describeSpot(trip, stop.id, from))}.`,
     )
@@ -73,7 +74,7 @@ export function useStopMove(trip: Trip, onMove: MoveStop) {
     setMove(null)
     setAnnouncement(`Dropped ${stopName(move.stop)} on ${describeSpot(trip, id, to)}.`)
     if (isSameSpot(to, current)) return
-    onMove(id, day.id, otherStops(day, id)[to.index - 1]?.id ?? null)
+    onMove(id, day.id, otherStops(day, id)[to.index - 1]?.id ?? null, move.by)
   }
 
   function cancel() {
@@ -89,24 +90,29 @@ export function useStopMove(trip: Trip, onMove: MoveStop) {
     if (event.key === 'Tab') return cancel()
     if (direction && move && spot) aim(step(trip, move.stop.id, spot, direction))
     else if (event.key === 'Escape') cancel()
-    else if (event.key !== ' ' && event.key !== 'Enter') return
-    // Holding the key that picked it up must not drop it.
-    else if (!event.repeat) drop()
+    else return
     event.preventDefault()
     event.stopPropagation()
   }
 
-  // On the window, because the stop loses the focus when someone else moves it.
+  function onPointerDown({ target }: PointerEvent) {
+    // A press on the handle drops the stop.
+    if (target instanceof Element && target.closest('[data-lifted]')) return
+    cancel()
+  }
+
   useEffect(() => {
     if (move?.by !== 'keyboard') return
     const listeners = new AbortController()
     const options = { capture: true, signal: listeners.signal }
     window.addEventListener('keydown', onKeyDown, options)
-    window.addEventListener('pointerdown', cancel, options)
+    window.addEventListener('pointerdown', onPointerDown, options)
     return () => listeners.abort()
   })
 
   return { move, spot, current, announcement, lift, aim, drop, cancel }
 }
+
+export type StopMove = ReturnType<typeof useStopMove>
 
 const capitalize = (text: string) => text.charAt(0).toUpperCase() + text.slice(1)

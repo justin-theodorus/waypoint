@@ -14,15 +14,16 @@ import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
 import { MAX_LINK_LENGTH, MAX_NOTES_LENGTH, MAX_TITLE_LENGTH } from '@/limits'
 import { completeLink } from '@/trip/links'
+import type { FieldChange } from '@/trip/stopChanges'
 import { stopName } from '@/trip/stopName'
-
-export type StopChanges = Partial<Record<StopField, string | null>>
 
 interface Props {
   stop: Stop
   /** Whether someone deleted the stop since it was opened. */
   isDeleted: boolean
-  onSave: (changes: StopChanges) => void
+  /** Whether the trip has room for the stop to come back. */
+  canRestore: boolean
+  onSave: (changes: readonly FieldChange[]) => void
   onDelete: () => void
   onRestore: () => void
   onClose: () => void
@@ -31,11 +32,13 @@ interface Props {
 }
 
 const NOTES_LEFT_WARNING = 500
+const FIELDS = ['name', 'time', 'notes', 'link'] as const satisfies readonly StopField[]
 
 /** Edits the details of a stop. A field shows what others make of it until it is changed here. */
 export function StopEditor({
   stop,
   isDeleted,
+  canRestore,
   onSave,
   onDelete,
   onRestore,
@@ -57,18 +60,18 @@ export function StopEditor({
 
   function onSubmit(event: SyntheticEvent) {
     event.preventDefault()
-    const changes: StopChanges = {}
-    for (const name of ['name', 'time', 'notes', 'link'] as const) {
-      const text = typed[name]?.trim()
-      if (text === undefined) continue
-      const value = name === 'link' && text ? completeLink(text) : text || null
-      if (text && value === null) {
-        setIsLinkWrong(true)
-        linkInput.current?.focus()
-        return
-      }
-      if (value !== stop[name]) changes[name] = value
+    const link = typed.link?.trim()
+    if (link && !completeLink(link)) {
+      setIsLinkWrong(true)
+      linkInput.current?.focus()
+      return
     }
+    const changes = FIELDS.flatMap((name) => {
+      const text = typed[name]?.trim()
+      if (text === undefined) return []
+      const value = (name === 'link' ? completeLink(text) : text) || null
+      return value === stop[name] ? [] : [{ field: name, value }]
+    })
     onSave(changes)
   }
 
@@ -92,7 +95,7 @@ export function StopEditor({
           <Alert>
             <AlertTitle>Someone deleted this stop.</AlertTitle>
             <AlertAction>
-              <Button size="xs" variant="outline" onClick={onRestore}>
+              <Button size="xs" variant="outline" disabled={!canRestore} onClick={onRestore}>
                 Restore
               </Button>
             </AlertAction>
@@ -138,13 +141,13 @@ export function StopEditor({
                 inputMode="url"
                 autoCapitalize="none"
                 placeholder="example.com"
-                maxLength={MAX_LINK_LENGTH}
                 aria-invalid={isLinkWrong}
                 aria-describedby={isLinkWrong ? `${id}-link-error` : undefined}
               />
               {isLinkWrong && (
                 <FieldError id={`${id}-link-error`}>
-                  Enter a web address, such as example.com/tickets.
+                  Enter a web address of up to {MAX_LINK_LENGTH.toLocaleString('en')} characters,
+                  such as example.com/tickets.
                 </FieldError>
               )}
             </Field>

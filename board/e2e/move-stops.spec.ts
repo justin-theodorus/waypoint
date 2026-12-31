@@ -106,6 +106,7 @@ test('a stop is dragged with the mouse within a day and to another day', async (
   for (const page of [ada, grace]) {
     await expect(stopsOn(page, 1)).toHaveText(['Second', 'Third', 'First'])
   }
+  await expect(announcement(ada)).toHaveText('Dropped First on day 1, position 3 of 3.')
 
   const sintra = await centre(stopsOn(ada, 2).first())
   await drag(ada, mouseOf(ada), 'Third', { x: sintra.x, y: sintra.y - 10 })
@@ -201,6 +202,33 @@ test('a stop is moved from the keyboard, with announcements', async ({ browser, 
   await ada.keyboard.press('Escape')
   await expect(announcement(ada)).toHaveText('First is back on day 2, position 1 of 2.')
   await expect(stopsOn(ada, 2)).toHaveText(['First', 'Sintra'])
+  await expect(handle(ada, 'First')).toBeFocused()
+
+  // Screen readers can send a click instead of a key.
+  await handle(ada, 'First').dispatchEvent('click')
+  await ada.keyboard.press('ArrowDown')
+  await handle(ada, 'First').dispatchEvent('click')
+  await expect(stopsOn(ada, 2)).toHaveText(['Sintra', 'First'])
+})
+
+test('a stop that was picked up but not moved stays where someone else moves it', async ({
+  browser,
+  server,
+}) => {
+  const [ada, grace] = await openSharedTrip(browser, server)
+  await addStop(ada, 1, 'First')
+  await expect(stopsOn(grace, 1)).toHaveText(['First'])
+  await handle(ada, 'First').focus()
+  await ada.keyboard.press('Space')
+
+  await handle(grace, 'First').focus()
+  for (const key of ['Space', 'ArrowRight', 'Space']) await grace.keyboard.press(key)
+  await expect(stopsOn(ada, 2)).toHaveText(['First'])
+  await expect(handle(ada, 'First')).toBeFocused()
+  await ada.keyboard.press('Space')
+
+  await expect(announcement(ada)).toHaveText('Dropped First on day 2, position 1 of 1.')
+  await expect(stopsOn(ada, 2)).toHaveText(['First'])
 })
 
 test('two people move the same stop at once and end with one copy', async ({ browser, server }) => {
@@ -260,7 +288,7 @@ test('a move goes on when someone else changes the days, unless they delete the 
   await pickUp(ada, mouse, 'Second')
   await mouse.move(target)
   await deleteStop(grace, 'Second')
-  await expect(announcement(ada)).toHaveText('Someone deleted Second, so it was not moved.')
+  await expect(announcement(ada)).toHaveText('Second is no longer on a day, so it was not moved.')
   await mouse.up()
 
   await expect(stopsOn(ada, 1)).toHaveCount(0)

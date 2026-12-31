@@ -115,6 +115,35 @@ test('undo after a delete restores the stop with its details', async ({ browser,
   await expect(ada.getByRole('button', { name: 'Undo' })).toHaveCount(0)
 })
 
+test('closing the editor gives the focus back to the stop', async ({ browser, server }) => {
+  const [ada] = await openSharedTrip(browser, server)
+  for (const name of ['First', 'Second']) await addStop(ada, 1, name)
+  const second = ada.getByRole('button', { name: 'Second', exact: true })
+  await openStop(ada, 'Second')
+  await ada.keyboard.press('Escape')
+  await expect(second).toBeFocused()
+
+  // Also while an Undo button for another stop is showing.
+  await openStop(ada, 'First')
+  await editor(ada).getByRole('button', { name: 'Delete stop' }).click()
+  await expect(ada.getByRole('button', { name: 'Undo' })).toBeFocused()
+  await openStop(ada, 'Second')
+  await save(ada)
+  await expect(second).toBeFocused()
+})
+
+test('a card shows the site that a link leads to', async ({ browser, server }) => {
+  const [ada, grace] = await openSharedTrip(browser, server)
+  await addStop(ada, 1, 'Hotel')
+  await openStop(ada, 'Hotel')
+  await ada.getByLabel('Link').fill('https://www.booking.com:hotel@example.com/lisbon')
+  await save(ada)
+  await expect(editor(ada).getByText('Enter a web address')).toBeVisible()
+  await ada.getByLabel('Link').fill('example.com/www.booking.com')
+  await save(ada)
+  await expect(day(grace, 1).getByRole('link')).toHaveText('example.com')
+})
+
 test('a stop that someone deletes while it is edited can be restored', async ({
   browser,
   server,
@@ -169,7 +198,9 @@ test('the limit on stops is explained before it is reached', async ({ browser, s
   await expect(ada.getByRole('button', { name: 'Add stop to day 1' })).toBeDisabled()
   await openStop(ada, 'The last one')
   await editor(ada).getByRole('button', { name: 'Delete stop' }).click()
-  await expect(ada.getByLabel('New stop on day 1')).toBeEnabled()
+  await expect(ada.getByRole('button', { name: 'Undo' })).toBeEnabled()
+  await addStop(ada, 1, 'Another last one')
+  await expect(ada.getByRole('button', { name: 'Undo' })).toBeDisabled()
 })
 
 /** Add stops from another replica of the same user, faster than by hand. */
