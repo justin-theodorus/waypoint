@@ -1,19 +1,18 @@
 import asyncio
 from collections.abc import Sequence
 from datetime import date, timedelta
-from itertools import groupby
-from operator import itemgetter
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, status
 from psycopg import AsyncConnection
 from psycopg_pool import AsyncConnectionPool
 from pydantic import BaseModel, Field, StringConstraints
-from waypoint_core import Operation, OperationId, Replica, operation_from_json
+from waypoint_core import Operation, OperationId, Replica
 
 from waypoint_server.history import append_operations, now_ms
 from waypoint_server.members import Role, add_member
 from waypoint_server.sessions import RequireUser
+from waypoint_server.snapshots import CatchUp, load_replica, read_catch_up
 from waypoint_server.users import User, new_id
 
 MAX_DAYS = 60
@@ -54,9 +53,9 @@ def trip_routes(postgres: AsyncConnectionPool, require_user: RequireUser) -> API
     @router.get("")
     async def list_trips(user: Annotated[User, Depends(require_user)]) -> list[Trip]:
         async with postgres.connection() as connection:
-            rows = await _find_trips(connection, user)
+            found = await _find_trips(connection, user)
         # In a thread, because reading a long history takes a while.
-        return await asyncio.to_thread(_read_trips, rows, user)
+        return await asyncio.to_thread(_read_trips, found)
 
     @router.post("", status_code=status.HTTP_201_CREATED)
     async def create_trip(body: NewTrip, user: Annotated[User, Depends(require_user)]) -> Trip:
@@ -68,34 +67,29 @@ def trip_routes(postgres: AsyncConnectionPool, require_user: RequireUser) -> API
     return router
 
 
-async def _find_trips(connection: AsyncConnection, user: User) -> list[tuple[str, Role, object]]:
-    """Every operation on every trip of the user, with their role on it. Trips stay together."""
+async def _find_trips(connection: AsyncConnection, user: User) -> list[tuple[str, Role, CatchUp]]:
+    """Every trip of the user, with their role on it and what a new replica would get."""
     cursor = await connection.execute(
         """
-        SELECT trips.id, members.role, operation
-        FROM members
-        JOIN trips ON trips.id = members.trip_id
-        JOIN operations ON operations.trip_id = trips.id
+        SELECT trips.id, members.role
+        FROM members JOIN trips ON trips.id = members.trip_id
         WHERE members.user_id = %s
-        ORDER BY trips.created_at, trips.id, position
+        ORDER BY trips.created_at, trips.id
         """,
         [user.id],
     )
-    return await cursor.fetchall()
-
-
-def _read_trips(rows: Sequence[tuple[str, Role, object]], reader: User) -> list[Trip]:
-    trips = [
-        _read_trip(trip_id, role, [operation for *_, operation in trip_rows], reader)
-        for (trip_id, role), trip_rows in groupby(rows, key=itemgetter(0, 1))
+    return [
+        (trip_id, role, await read_catch_up(connection, trip_id, {}))
+        for trip_id, role in await cursor.fetchall()
     ]
-    return sorted(trips, key=lambda trip: trip.start_date)
 
 
-def _read_trip(trip_id: str, role: Role, operations: Sequence[object], reader: User) -> Trip:
-    replica = Replica(new_id(), reader.id)
-    replica.receive(map(operation_from_json, operations))
-    trip = replica.trip()
+def _read_trips(found: Sequence[tuple[str, Role, CatchUp]]) -> list[Trip]:
+    return sorted((_read_trip(*each) for each in found), key=lambda trip: trip.start_date)
+
+
+def _read_trip(trip_id: str, role: Role, catch_up: CatchUp) -> Trip:
+    trip = load_replica(catch_up).trip()
     return Trip.model_validate(
         {
             "id": trip_id,

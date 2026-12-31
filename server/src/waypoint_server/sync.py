@@ -28,13 +28,12 @@ from waypoint_server.history import (
     RefusedError,
     RejectedError,
     append_operations,
-    find_missing_operations,
     now_ms,
     read_operation,
-    read_version_vector,
 )
 from waypoint_server.members import Role, lock_role
 from waypoint_server.sessions import SESSION_COOKIE, find_user_by_session
+from waypoint_server.snapshots import CatchUp, SnapshotBuilder, read_catch_up
 from waypoint_server.users import User
 
 MAX_OPERATIONS_PER_MESSAGE = 100
@@ -159,7 +158,9 @@ class Rooms:
                 connection.send({"type": "role", "role": role})
 
 
-def sync_routes(postgres: AsyncConnectionPool, rooms: Rooms) -> APIRouter:
+def sync_routes(
+    postgres: AsyncConnectionPool, rooms: Rooms, snapshots: SnapshotBuilder
+) -> APIRouter:
     router = APIRouter()
 
     @router.websocket("/api/sync")
@@ -202,19 +203,10 @@ def sync_routes(postgres: AsyncConnectionPool, rooms: Rooms) -> APIRouter:
                     # Before reading the operations, so that none falls between the two. One may
                     # come twice.
                     rooms.enter(trip_id, connection, user)
-                stored = await read_version_vector(database, trip_id)
-                missing = await find_missing_operations(database, trip_id, version_vector)
+                catch_up = await read_catch_up(database, trip_id, version_vector)
                 connection.role = role
-                connection.send(
-                    {
-                        "type": "catchup",
-                        "role": role,
-                        "ops": missing,
-                        # Which of its own operations the replica does not have to send again.
-                        "version_vector": stored,
-                        "server_time": now_ms(),
-                    }
-                )
+                connection.send_text(_write_catch_up(catch_up, role))
+            snapshots.note_stored(trip_id, sum(catch_up.version_vector.values()))
             while True:
                 values = _read_ops(await connection.receive())
                 await _accept(connection, trip_id, user, values)
@@ -235,8 +227,26 @@ def sync_routes(postgres: AsyncConnectionPool, rooms: Rooms) -> APIRouter:
             raise
         rooms.relay(trip_id, connection, appended.new)
         _answer(connection, values, operations, appended, appended.refusal or refusal)
+        snapshots.note_stored(trip_id, appended.trip_operation_count)
 
     return router
+
+
+def _write_catch_up(catch_up: CatchUp, role: Role) -> str:
+    text = json.dumps(
+        {
+            "type": "catchup",
+            "role": role,
+            "ops": catch_up.operations,
+            # Which of its own operations the replica does not have to send again.
+            "version_vector": catch_up.version_vector,
+            "server_time": now_ms(),
+        }
+    )
+    if catch_up.snapshot is None:
+        return text
+    # Put in as text, because parsing a long one would hold up everyone else.
+    return f'{{"snapshot": {catch_up.snapshot}, {text[1:]}'
 
 
 def _answer(

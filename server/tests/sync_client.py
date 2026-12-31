@@ -8,7 +8,15 @@ from dataclasses import asdict, dataclass, replace
 from typing import Any
 from uuid import uuid4
 
-from waypoint_core import FORMAT_VERSION, Operation, Replica, operation_from_json, operation_to_json
+from waypoint_core import (
+    FORMAT_VERSION,
+    Operation,
+    Replica,
+    Snapshot,
+    operation_from_json,
+    operation_to_json,
+    snapshot_from_json,
+)
 from websockets.exceptions import ConnectionClosed
 from websockets.sync.client import ClientConnection, connect
 from websockets.typing import Origin
@@ -35,7 +43,7 @@ def create_trip(server: Server, owner: SignedInUser) -> str:
     return str(response.json()["id"])
 
 
-@dataclass(frozen=True)
+@dataclass
 class Connection:
     """One open WebSocket, and the replica behind it."""
 
@@ -53,6 +61,8 @@ class Connection:
     def receive(self) -> dict[str, Any]:
         message = json.loads(self.socket.recv(timeout=ANSWER_TIMEOUT_SECONDS))
         assert isinstance(message, dict)
+        if "snapshot" in message:
+            self._start_from(snapshot_from_json(message["snapshot"]))
         if message["type"] in ("catchup", "ops"):
             self.replica.receive(map(operation_from_json, message["ops"]))
         return message
@@ -72,6 +82,12 @@ class Connection:
         while (answer := self.receive())["type"] == "ops":
             pass
         return answer
+
+    def _start_from(self, snapshot: Snapshot) -> None:
+        """Replace the replica by the same one with this snapshot, keeping what is only here."""
+        only_here = self.replica.missing_from(snapshot.version_vector)
+        self.replica = Replica(self.replica._replica_id, self.replica._author, snapshot)
+        self.replica.receive(only_here)
 
     def add_day(self) -> Operation:
         """Add a day here only, after the others."""

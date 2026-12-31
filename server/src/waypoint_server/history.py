@@ -42,6 +42,8 @@ class Appended:
     new: list[Operation]
     # Why the next one was not stored.
     refusal: Refusal | None
+    # How many operations the trip has now. 0 if none were looked at.
+    trip_operation_count: int = 0
 
 
 def now_ms() -> int:
@@ -101,7 +103,8 @@ async def append_operations(
             stored_count += 1
         if new:
             await _insert(connection, trip_id, author, new)
-    return Appended(stored_count, new, refusal)
+    # Sequence numbers have no gaps, so they count the operations.
+    return Appended(stored_count, new, refusal, sum(vector.values()))
 
 
 async def read_version_vector(connection: AsyncConnection, trip_id: str) -> dict[str, int]:

@@ -1,8 +1,9 @@
-"""Command line: prepare the database, create users without email, and add members to trips."""
+"""Command line: prepare the database, create test users, add members and build snapshots."""
 
 import argparse
 import asyncio
 import json
+import os
 import sys
 
 from psycopg import AsyncConnection
@@ -13,7 +14,10 @@ from waypoint_server.members import Role, add_member
 from waypoint_server.migrate import migrate
 from waypoint_server.sessions import create_session
 from waypoint_server.settings import Settings, load_settings
+from waypoint_server.snapshots import build_snapshot
 from waypoint_server.users import Email, find_or_create_user
+
+BUILD_NICENESS = 10
 
 
 def main() -> None:
@@ -35,6 +39,12 @@ def main() -> None:
     new_member.add_argument("trip_id", help="the last part of the trip's address")
     new_member.add_argument("email", type=_email)
     new_member.add_argument("--role", choices=["editor", "viewer"], default="editor")
+    new_snapshot = commands.add_parser(
+        "build-snapshot",
+        help="build a snapshot of a trip now",
+        description="The server does this by itself, by running this command.",
+    )
+    new_snapshot.add_argument("trip_id", help="the last part of the trip's address")
     arguments = parser.parse_args()
 
     settings = load_settings()
@@ -42,6 +52,8 @@ def main() -> None:
         asyncio.run(_migrate(settings))
     elif arguments.command == "add-member":
         asyncio.run(_add_member(settings, arguments.trip_id, arguments.email, arguments.role))
+    elif arguments.command == "build-snapshot":
+        asyncio.run(_build_snapshot(settings, arguments.trip_id))
     else:
         asyncio.run(_create_users(settings, arguments.email))
 
@@ -76,6 +88,13 @@ async def _add_member(settings: Settings, trip_id: str, email: str, role: Role) 
         except UniqueViolation:
             sys.exit(f"{email} is already a member")
     print(f"added {email} as {role}")
+
+
+async def _build_snapshot(settings: Settings, trip_id: str) -> None:
+    # Whoever is editing on this machine goes first.
+    os.nice(BUILD_NICENESS)
+    async with await AsyncConnection.connect(settings.database_url) as connection:
+        await build_snapshot(connection, trip_id)
 
 
 if __name__ == "__main__":
