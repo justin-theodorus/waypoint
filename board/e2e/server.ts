@@ -5,6 +5,7 @@ import { preview } from 'vite'
 
 const STARTUP_TIMEOUT_MS = 20_000
 const LOG_TIMEOUT_MS = 5_000
+const SERVING = /running on (http:\S+)/
 const root = fileURLToPath(new URL('../..', import.meta.url))
 
 export interface RunningServer {
@@ -28,6 +29,8 @@ export interface RunningServer {
   storedTimestamps(tripId: string): Promise<Record<string, string>>
   /** Store an operation by this member that only a later version of the app can read. */
   storeNewerOperation(tripId: string, email: string): Promise<void>
+  /** Stop the server and start it again at the same address. */
+  restart(): Promise<void>
   stop(): Promise<void>
 }
 
@@ -113,11 +116,15 @@ async def main(trip_id, email, stop_name, renames=OPERATIONS_PER_SNAPSHOT + 1):
 asyncio.run(main(*sys.argv[1:]))
 `
 
-/** Start a real server on the database in WAYPOINT_DATABASE_URL, and serve the built board. */
-export async function startServer(): Promise<RunningServer> {
+/**
+ * Start a real server on the database in WAYPOINT_DATABASE_URL, with extra environment variables,
+ * and serve the built board.
+ */
+export async function startServer(env: Record<string, string> = {}): Promise<RunningServer> {
   await runCommand('migrate')
 
-  const server = run('uvicorn', '--factory', 'waypoint_server.app:create_app', '--port', '0')
+  const serve = (port: string) => run(['waypoint-server', 'serve', '--port', port], env)
+  let server = serve('0')
   const stopServer = async () => {
     if (server.process.exitCode !== null || server.process.signalCode !== null) return
     const exited = once(server.process, 'exit')
@@ -125,7 +132,7 @@ export async function startServer(): Promise<RunningServer> {
     await exited
   }
   try {
-    const target = await waitForLog(server, /running on (http:\S+)/, STARTUP_TIMEOUT_MS)
+    const target = await waitForLog(server, SERVING, STARTUP_TIMEOUT_MS)
     const board = await preview({
       root: fileURLToPath(new URL('..', import.meta.url)),
       logLevel: 'warn',
@@ -166,6 +173,11 @@ export async function startServer(): Promise<RunningServer> {
       storeNewerOperation: async (tripId, email) => {
         await finish('python', '-c', STORE_NEWER, tripId, email)
       },
+      restart: async () => {
+        await stopServer()
+        server = serve(new URL(target).port)
+        await waitForLog(server, SERVING, STARTUP_TIMEOUT_MS)
+      },
       stop: async () => {
         await board.close()
         await stopServer()
@@ -186,16 +198,16 @@ interface Running {
 const runCommand = (...args: string[]) => finish('waypoint-server', ...args)
 
 async function finish(...command: string[]): Promise<string> {
-  const running = run(...command)
+  const running = run(command)
   const [status] = await once(running.process, 'close')
   if (status !== 0) throw new Error(`${command.join(' ')} failed:\n${running.log()}`)
   return running.log()
 }
 
-function run(...command: string[]): Running {
+function run(command: string[], env: Record<string, string> = {}): Running {
   const child = spawn('uv', ['run', '--no-sync', ...command], {
     cwd: root,
-    env: { ...process.env, WAYPOINT_LOCAL: '1', WAYPOINT_COMPARE_INTERVAL_SECONDS: '1' },
+    env: { ...process.env, WAYPOINT_LOCAL: '1', WAYPOINT_COMPARE_INTERVAL_SECONDS: '1', ...env },
     stdio: ['ignore', 'pipe', 'pipe'],
   })
   const chunks: string[] = []

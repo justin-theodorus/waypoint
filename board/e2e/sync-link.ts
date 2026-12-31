@@ -27,6 +27,8 @@ export class SyncLink {
   losesNews = false
   /** Whether the connection is cut once the server has said that something is wrong. */
   cutsAfterErrors = false
+  /** How often the board tried to connect. */
+  attempts = 0
   /** Whether operations from the board stay on the way, also when the connection is cut. */
   holdsOperations = false
   /** Whether the next catch-up is one from two minutes before the first, as in a tab that slept. */
@@ -34,10 +36,15 @@ export class SyncLink {
   private held: (() => void)[] = []
   private isCut = false
   private open: WebSocketRoute[] = []
+  private readonly context: BrowserContext
   private messages: { from: 'server' | 'board'; message: Message }[] = []
 
+  private constructor(context: BrowserContext) {
+    this.context = context
+  }
+
   static async of(context: BrowserContext): Promise<SyncLink> {
-    const link = new SyncLink()
+    const link = new SyncLink(context)
     await context.routeWebSocket('**/api/sync', (socket) => link.connect(socket))
     return link
   }
@@ -49,8 +56,13 @@ export class SyncLink {
     await Promise.all(sockets.map((socket) => socket.close()))
   }
 
+  /** Let connections through again, and tell the pages as a browser does. */
   restore(): void {
     this.isCut = false
+    for (const page of this.context.pages()) {
+      // A page that is closing does not need to know.
+      page.evaluate("void window.dispatchEvent(new Event('online'))").catch(() => {})
+    }
   }
 
   /** Let the held operations arrive, in the order in which they were sent. */
@@ -112,6 +124,7 @@ export class SyncLink {
   openCount = () => this.open.length
 
   private connect(socket: WebSocketRoute): Promise<void> | void {
+    this.attempts += 1
     if (this.isCut) return socket.close()
     const upstream = socket.connectToServer()
     this.open.push(socket)

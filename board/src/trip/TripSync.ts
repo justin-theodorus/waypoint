@@ -9,6 +9,7 @@ import {
 } from '@waypoint/core'
 import type { Role } from '@/api'
 import { LocalTrip, type Received, type VersionVector } from '@/offline/LocalTrip'
+import { Backoff } from '@/trip/Backoff'
 import {
   helloMessage,
   opsMessage,
@@ -20,7 +21,6 @@ import { type AnswerTimes, readServerClock } from '@/trip/serverClock'
 import { readTabMessage, type TabMessage, writeTabMessage } from '@/trip/tabMessages'
 import { TripTabs } from '@/trip/TripTabs'
 
-const RECONNECT_DELAY_MS = 1_000
 // The server refuses longer messages.
 const MAX_OPERATIONS_PER_MESSAGE = 100
 
@@ -81,6 +81,8 @@ export class TripSync {
   /** Whether the server has operations that this version of the app cannot read. */
   private cannotReadAll = false
   private unsavedChanges = 0
+  private readonly backoff = new Backoff()
+  // Set while this waits to connect again.
   private reconnecting: ReturnType<typeof setTimeout> | undefined
   // Whatever touches the copy waits for its turn here.
   private queue: Promise<void> = Promise.resolve()
@@ -130,6 +132,8 @@ export class TripSync {
     this.isStarted = true
     if (this.state.status === 'signed-out') this.update({ status: 'open' })
     window.addEventListener('offline', this.onOffline)
+    window.addEventListener('online', this.stopWaiting)
+    document.addEventListener('visibilitychange', this.onVisibilityChange)
     void this.enqueue(async () => {
       if (!this.local) await this.openCopy()
       if (this.isStarted) this.tabs.join()
@@ -243,6 +247,7 @@ export class TripSync {
 
   private closeSocket(): void {
     clearTimeout(this.reconnecting)
+    this.reconnecting = undefined
     const { socket } = this
     this.socket = null
     this.isCaughtUp = false
@@ -260,7 +265,7 @@ export class TripSync {
     if (this.isCaughtUp && !this.isInBackground) this.hasLostConnection = true
     this.closeSocket()
     this.update({ connection: 'offline' })
-    this.reconnecting = setTimeout(() => this.openSocket(), RECONNECT_DELAY_MS)
+    this.reconnecting = setTimeout(() => this.reopenSocket(), this.backoff.nextDelayMs())
   }
 
   /** The browser keeps the socket for a while when the network goes, but nothing gets through. */
@@ -268,9 +273,24 @@ export class TripSync {
     if (this.socket) this.reconnect()
   }
 
+  /** Connect at once, also if an attempt from before the network came back is still going on. */
+  private readonly stopWaiting = (): void => {
+    const isConnecting = this.socket?.readyState === WebSocket.CONNECTING
+    if (this.reconnecting === undefined && !isConnecting) return
+    this.backoff.reset()
+    this.reopenSocket()
+  }
+
+  /** A phone may have been asleep, and whoever looks at the board again wants it up to date. */
+  private readonly onVisibilityChange = (): void => {
+    if (document.visibilityState === 'visible') this.stopWaiting()
+  }
+
   private disconnect(): void {
     this.isStarted = false
     window.removeEventListener('offline', this.onOffline)
+    window.removeEventListener('online', this.stopWaiting)
+    document.removeEventListener('visibilitychange', this.onVisibilityChange)
     this.tabs.leave()
     this.closeSocket()
     // Connecting again, also after a new sign-in, is not a reconnect.
@@ -358,6 +378,7 @@ export class TripSync {
     if (this.socket !== socket) return
     this.isCaughtUp = true
     this.hasLostConnection = false
+    this.backoff.noteConnected()
     this.send(local.pending)
     await Promise.all([
       this.setRole(role, local),
