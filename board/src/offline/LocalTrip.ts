@@ -202,7 +202,7 @@ export class LocalTrip {
    * Replace what is saved by a snapshot of it, once there are many operations that are not pending.
    *
    * It is made from what is saved and not from what this tab has, because another tab may have
-   * saved more (ADR 0024).
+   * saved more (ADR 0022).
    */
   async compact(): Promise<void> {
     await transact('relaxed', async (transaction) => {
