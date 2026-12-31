@@ -2,7 +2,7 @@
 
 Waypoint is a shared trip board that a group edits together, online or offline. Everyone's changes merge when they reconnect, with no conflict dialogs. Underneath is a custom CRDT with a Python reference and a TypeScript port.
 
-It is at an early stage: you can sign in and create trips, but not plan them yet. The Python core merges changes to a trip's name, start date and destination, and the server does not use it yet.
+It is at an early stage: you can sign in and create trips, but not plan them yet. The Python and TypeScript cores merge changes to a trip's name, start date, destination and days, and the server and the board do not use them yet.
 
 [CONTEXT.md](CONTEXT.md) defines the words used here, and [docs/adr](docs/adr) records the technical decisions and their reasons.
 
@@ -12,6 +12,7 @@ It is at an early stage: you can sign in and create trips, but not plan them yet
 | --- | --- |
 | `core/python` | CRDT core, the reference (`waypoint_core`) |
 | `core/typescript` | CRDT core, the port (`@waypoint/core`). It does not depend on the board |
+| `core/vectors` | Test vectors that both cores must pass |
 | `server` | Sync server, FastAPI (`waypoint_server`) |
 | `board` | Trip board, React and Vite (`@waypoint/board`) |
 | `scripts` | Setup and checks, the same for people and CI |
@@ -44,9 +45,9 @@ To run one check at a time:
 | Tests | `scripts/with-services.sh uv run pytest` | `pnpm test` |
 | Browser tests | | `scripts/with-services.sh pnpm test:browser` |
 
-`scripts/with-services.sh` starts Postgres and Redis from `compose.yaml` for one command, on free ports, and removes them afterwards. The core's tests need neither: `uv run pytest core/python`.
+`scripts/with-services.sh` starts Postgres and Redis from `compose.yaml` for one command, on free ports, and removes them afterwards. The cores' tests need neither: `uv run pytest core/python` and `pnpm --filter @waypoint/core test`.
 
-The core's convergence test makes random changes on several replicas and delivers them in random orders with duplicates. It does a quick 200 runs by default, in CI too. To do more:
+The Python core's convergence test makes random changes on several replicas and delivers them in random orders with duplicates. It does a quick 200 runs by default, in CI too. To do more:
 
 ```sh
 WAYPOINT_CONVERGENCE_RUNS=10000 uv run pytest core/python/tests/test_convergence.py
