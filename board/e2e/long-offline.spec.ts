@@ -14,6 +14,7 @@ import {
   openStop,
   save,
   signIn,
+  stopsInIdeas,
   stopsOn,
 } from './trips.ts'
 
@@ -55,8 +56,13 @@ async function edit(page: Page, name: string, label: string, value: string) {
   await expect(editor(page)).toHaveCount(0)
 }
 
+/** The stops in Ideas and on each day. */
 const readBoard = (page: Page) =>
-  Promise.all(DAYS.map((number) => stopsOn(page, number).allTextContents()))
+  Promise.all(
+    [stopsInIdeas(page), ...DAYS.map((number) => stopsOn(page, number))].map((stops) =>
+      stops.allTextContents(),
+    ),
+  )
 
 test('two members who edit offline for hours end with the same trip', async ({
   browser,
