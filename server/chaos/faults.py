@@ -6,7 +6,8 @@ from contextlib import AbstractAsyncContextManager, asynccontextmanager, suppres
 from dataclasses import dataclass
 from typing import Literal
 
-from .stack import Direction, Route, Service, Stack
+from .cluster import ClusterStack
+from .stack import ComposeStack, Direction, Route, Service, Stack
 
 DIRECTIONS: Sequence[Direction] = ("upstream", "downstream")
 ROUTES: Sequence[Route] = ("members", "postgres", "redis")
@@ -23,19 +24,19 @@ other got lost, or members waited longer for an answer."""
 
 
 @dataclass(frozen=True)
-class Fault:
+class Fault[S: Stack]:
     # For the report.
     description: str
     # Broken while this is open.
-    strike: Callable[[Stack], AbstractAsyncContextManager[None]]
+    strike: Callable[[S], AbstractAsyncContextManager[None]]
     # Without it, the fault did not strike and the run shows nothing.
     sign: Sign
 
 
 @dataclass(frozen=True)
-class Scenario:
+class Scenario[S: Stack]:
     name: str
-    faults: Sequence[Fault]
+    faults: Sequence[Fault[S]]
 
 
 @asynccontextmanager
@@ -67,7 +68,7 @@ async def _killed(stack: Stack, service: Service, container: str) -> AsyncIterat
 
 
 @asynccontextmanager
-async def _delayed(stack: Stack) -> AsyncIterator[None]:
+async def _delayed(stack: ComposeStack) -> AsyncIterator[None]:
     for route in ROUTES:
         latency = LATENCY_MS[route]
         for direction in DIRECTIONS:
@@ -78,9 +79,9 @@ async def _delayed(stack: Stack) -> AsyncIterator[None]:
 
 def _dropped(
     route: Route, *directions: Direction
-) -> Callable[[Stack], AbstractAsyncContextManager[None]]:
+) -> Callable[[ComposeStack], AbstractAsyncContextManager[None]]:
     @asynccontextmanager
-    async def strike(stack: Stack) -> AsyncIterator[None]:
+    async def strike(stack: ComposeStack) -> AsyncIterator[None]:
         for direction in directions:
             # 0 keeps the connections open, until Toxiproxy closes them when this is removed.
             await stack.add_toxic(route, "timeout", direction, timeout=0)
@@ -90,14 +91,16 @@ def _dropped(
     return strike
 
 
-def _cut_repeatedly(route: Route) -> Callable[[Stack], AbstractAsyncContextManager[None]]:
-    async def cut(stack: Stack) -> None:
+def _cut_repeatedly(
+    route: Route,
+) -> Callable[[ComposeStack], AbstractAsyncContextManager[None]]:
+    async def cut(stack: ComposeStack) -> None:
         while True:
             await stack.cut(route)
             await asyncio.sleep(SECONDS_BETWEEN_CUTS[route])
 
     @asynccontextmanager
-    async def strike(stack: Stack) -> AsyncIterator[None]:
+    async def strike(stack: ComposeStack) -> AsyncIterator[None]:
         cutting = asyncio.create_task(cut(stack))
         try:
             yield
@@ -111,33 +114,60 @@ def _cut_repeatedly(route: Route) -> Callable[[Stack], AbstractAsyncContextManag
     return strike
 
 
-SCENARIOS: Mapping[str, Scenario] = {
-    scenario.name: scenario
-    for scenario in (
+@asynccontextmanager
+async def _replaced_in_turn(stack: ClusterStack) -> AsyncIterator[None]:
+    await stack.restart_servers()
+    yield
+
+
+def _by_name[S: Stack](scenarios: Sequence[Scenario[S]]) -> Mapping[str, Scenario[S]]:
+    return {scenario.name: scenario for scenario in scenarios}
+
+
+KILLS: Sequence[Scenario[Stack]] = (
+    Scenario(
+        "kill-server",
+        [
+            Fault(
+                "The server with the most members was killed and started again",
+                _killed_server,
+                "lost connections",
+            )
+        ],
+    ),
+    Scenario(
+        "restart-postgres",
+        [
+            Fault(
+                "Postgres was killed and started again",
+                _killed_only("postgres"),
+                "lost connections",
+            )
+        ],
+    ),
+    Scenario(
+        "restart-redis",
+        [Fault("Redis was killed and started again", _killed_only("redis"), "lost messages")],
+    ),
+)
+CLUSTER_SCENARIOS: Mapping[str, Scenario[ClusterStack]] = _by_name(
+    [
+        *KILLS,
         Scenario(
-            "kill-server",
+            "rolling-restart",
             [
                 Fault(
-                    "The server with the most members was killed and started again",
-                    _killed_server,
+                    "Every server was stopped and replaced, one after another",
+                    _replaced_in_turn,
                     "lost connections",
                 )
             ],
         ),
-        Scenario(
-            "restart-postgres",
-            [
-                Fault(
-                    "Postgres was killed and started again",
-                    _killed_only("postgres"),
-                    "lost connections",
-                )
-            ],
-        ),
-        Scenario(
-            "restart-redis",
-            [Fault("Redis was killed and started again", _killed_only("redis"), "lost messages")],
-        ),
+    ]
+)
+SCENARIOS: Mapping[str, Scenario[ComposeStack]] = _by_name(
+    [
+        *KILLS,
         Scenario(
             "latency",
             [
@@ -195,5 +225,5 @@ SCENARIOS: Mapping[str, Scenario] = {
                 ),
             ],
         ),
-    )
-}
+    ]
+)
