@@ -5,8 +5,9 @@ import time
 from random import Random
 
 import httpx
+from psycopg import AsyncConnection
 
-from ..simulation.trips import SharedTrip, create_shared_trip
+from ..simulation.trips import SharedTrip, create_shared_trip, create_signed_in_users
 from .checks import count_unexpected_errors, find_problems, read_stored_operations
 from .faults import MIN_SLOW_ANSWER_SECONDS, Fault, Scenario
 from .group import Group
@@ -97,10 +98,10 @@ class ScenarioRun:
         return await self._try_to_create_trip()
 
     async def _try_to_create_trip(self) -> SharedTrip:
-        database_url = await self._stack.database_url()
-        return await create_shared_trip(
-            await self._stack.url(), database_url, self._settings.members
-        )
+        url, database_url = await self._stack.url(), await self._stack.database_url()
+        async with await AsyncConnection.connect(database_url, autocommit=True) as database:
+            users = await create_signed_in_users(database, self._settings.members)
+            return await create_shared_trip(url, database, users)
 
     async def _strike(self, group: Group, fault: Fault) -> list[str]:
         """Add the result, and return what is wrong with it."""

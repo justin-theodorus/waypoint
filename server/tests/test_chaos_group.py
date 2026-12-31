@@ -17,7 +17,9 @@ def test_a_failure_of_the_stack_comes_out_as_it_is() -> None:
     """Otherwise the run would end without a report."""
 
     async def scenario() -> None:
-        trip = SharedTrip("0" * 32, [SignedInUser(id="ada0" * 8, session="secret")])
+        trip = SharedTrip(
+            "0" * 32, [SignedInUser(id="ada0" * 8, email="ada@example.com", session="secret")]
+        )
         async with Group(NOBODY_LISTENS, trip, 1, Random(1)).running():
             await asyncio.sleep(0)
             raise StackError("docker is gone")

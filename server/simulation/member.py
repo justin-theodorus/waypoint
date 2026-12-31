@@ -47,6 +47,7 @@ class MemberError(Exception):
 @dataclass(frozen=True)
 class SignedInUser:
     id: str
+    email: str
     session: str
 
 

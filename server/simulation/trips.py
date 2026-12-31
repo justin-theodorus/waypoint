@@ -1,8 +1,7 @@
-"""Trips for simulated members, with users who never have to sign in."""
+"""Users and trips for simulated members, made in the database because sign-in codes are limited."""
 
 from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import Any
 
 import httpx
 from psycopg import AsyncConnection
@@ -14,12 +13,7 @@ from .member import SignedInUser
 
 SESSION_LIFETIME_SECONDS = 24 * 60 * 60
 CREATE_TIMEOUT_SECONDS = 30
-TRIP: dict[str, Any] = {
-    "name": "Lisbon with friends",
-    "destination": "Lisbon",
-    "start_date": "2027-05-01",
-    "day_count": 3,
-}
+DEFAULT_DAYS = 3
 
 
 @dataclass(frozen=True)
@@ -29,31 +23,40 @@ class SharedTrip:
     users: Sequence[SignedInUser]
 
 
-async def create_shared_trip(url: str, database_url: str, member_count: int) -> SharedTrip:
-    """Create a trip through the server at this address, and its members in its database."""
-    async with await AsyncConnection.connect(database_url) as connection:
-        users: list[User] = []
-        signed_in: list[SignedInUser] = []
-        for _ in range(member_count):
-            user = await find_or_create_user(connection, f"{new_id()}@example.com")
-            session = await create_session(connection, user, SESSION_LIFETIME_SECONDS)
-            users.append(user)
-            signed_in.append(SignedInUser(user.id, session))
-        # The server has to find the owner.
-        await connection.commit()
-        trip_id = await _create_trip(url, signed_in[0])
-        for user in users[1:]:
-            await add_member(connection, trip_id, user, "editor")
-    return SharedTrip(trip_id, signed_in)
+async def create_signed_in_users(database: AsyncConnection, count: int) -> list[SignedInUser]:
+    signed_in = []
+    for _ in range(count):
+        user = await find_or_create_user(database, f"{new_id()}@example.com")
+        session = await create_session(database, user, SESSION_LIFETIME_SECONDS)
+        signed_in.append(SignedInUser(user.id, user.email, session))
+    return signed_in
 
 
-async def _create_trip(url: str, owner: SignedInUser) -> str:
+async def create_shared_trip(
+    url: str, database: AsyncConnection, users: Sequence[SignedInUser], days: int = DEFAULT_DAYS
+) -> SharedTrip:
+    """Have the first of these users create a trip on the server, and add the others as editors.
+
+    The connection must commit by itself, because the server has to find the users.
+    """
+    [owner, *editors] = users
     async with httpx.AsyncClient(
         base_url=url,
         cookies={SESSION_COOKIE: owner.session},
         timeout=CREATE_TIMEOUT_SECONDS,
         trust_env=False,
     ) as client:
-        response = await client.post("/api/trips", json=TRIP)
+        response = await client.post(
+            "/api/trips",
+            json={
+                "name": "Lisbon with friends",
+                "destination": "Lisbon",
+                "start_date": "2027-05-01",
+                "day_count": days,
+            },
+        )
         response.raise_for_status()
-        return str(response.json()["id"])
+        trip_id = str(response.json()["id"])
+    for editor in editors:
+        await add_member(database, trip_id, User(id=editor.id, email=editor.email), "editor")
+    return SharedTrip(trip_id, users)

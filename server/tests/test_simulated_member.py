@@ -7,19 +7,20 @@ from contextlib import asynccontextmanager, suppress
 from random import Random
 from typing import Any
 
+import psycopg
 import pytest
 from waypoint_core import Operation, Replica
 from websockets.asyncio.server import ServerConnection, serve
 
 from ..simulation.changes import RandomChanges
 from ..simulation.member import Member, MemberError, SignedInUser
-from ..simulation.trips import create_shared_trip
+from ..simulation.trips import SharedTrip, create_shared_trip, create_signed_in_users
 from .conftest import Server
 
 TIMEOUT_SECONDS = 20
 MEMBERS = 4
 CHANGES = 40
-ADA = SignedInUser(id="ada0" * 8, session="secret")
+ADA = SignedInUser(id="ada0" * 8, email="ada@example.com", session="secret")
 TRIP_ID = "0" * 32
 
 type Answer = Callable[[ServerConnection, list[dict[str, Any]]], Awaitable[None]]
@@ -27,7 +28,7 @@ type Answer = Callable[[ServerConnection, list[dict[str, Any]]], Awaitable[None]
 
 def test_members_who_edit_at_once_all_read_the_same_trip(server: Server, postgres_url: str) -> None:
     async def scenario() -> None:
-        trip = await create_shared_trip(server.url, postgres_url, MEMBERS)
+        trip = await _create_trip(server, postgres_url, MEMBERS)
         members = [Member(server.url, user, trip.id) for user in trip.users]
         async with _running(*members):
             changes = [RandomChanges(Random(seed)) for seed in range(MEMBERS)]
@@ -48,7 +49,7 @@ def test_what_a_member_does_offline_reaches_the_others_when_it_returns(
     server: Server, postgres_url: str
 ) -> None:
     async def scenario() -> None:
-        trip = await create_shared_trip(server.url, postgres_url, 2)
+        trip = await _create_trip(server, postgres_url, 2)
         [away, home] = [Member(server.url, user, trip.id) for user in trip.users]
         async with _running(away, home):
             await _until(lambda: away.is_caught_up and home.is_caught_up)
@@ -131,6 +132,12 @@ def test_a_member_does_not_go_on_after_a_refusal() -> None:
     with pytest.raises(ExceptionGroup) as raised:
         _run(scenario())
     assert raised.group_contains(MemberError, match="refused")
+
+
+async def _create_trip(server: Server, postgres_url: str, members: int) -> SharedTrip:
+    async with await psycopg.AsyncConnection.connect(postgres_url, autocommit=True) as database:
+        users = await create_signed_in_users(database, members)
+        return await create_shared_trip(server.url, database, users)
 
 
 @asynccontextmanager
