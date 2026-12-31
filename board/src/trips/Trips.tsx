@@ -1,48 +1,31 @@
-import { useEffect, useState } from 'react'
-import { ApiError, createTrip, getTrips, type NewTrip, type Trip, type User } from '@/api'
+import { useState } from 'react'
+import type { NewTrip, User } from '@/api'
+import { Alert, AlertAction, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { LoadError } from '@/LoadError'
+import { StorageWarning } from '@/offline/StorageWarning'
 import { NewTripForm } from '@/trips/NewTripForm'
 import { TripList } from '@/trips/TripList'
+import { useTrips } from '@/trips/useTrips'
 
 interface Props {
   user: User
+  signIns: number
+  /** Whether changes to some trip cannot be sent now. */
+  hasUnsent: boolean
   onSignedOut: () => void
+  onLoaded: (tripIds: readonly string[]) => void
 }
 
-type Loaded =
-  | { status: 'loading' }
-  | { status: 'failed'; message: string }
-  | { status: 'signed-out' }
-  | { status: 'ready'; trips: readonly Trip[] }
-
-export function Trips({ user, onSignedOut }: Props) {
-  const [loaded, setLoaded] = useState<Loaded>({ status: 'loading' })
+export function Trips({ user, hasUnsent, ...options }: Props) {
+  const { trips, problem, retry, create } = useTrips({ userId: user.id, ...options })
   const [isCreating, setIsCreating] = useState(false)
 
-  useEffect(() => {
-    if (loaded.status === 'loading') void loadTrips().then(setLoaded)
-    if (loaded.status === 'signed-out') onSignedOut()
-  }, [loaded.status, onSignedOut])
+  if (!trips) return problem ? <LoadError message={problem} onRetry={retry} /> : null
 
-  if (loaded.status === 'failed') {
-    return <LoadError message={loaded.message} onRetry={() => setLoaded({ status: 'loading' })} />
-  }
-  if (loaded.status !== 'ready') return null
-  const { trips } = loaded
-
-  async function create(newTrip: NewTrip) {
-    try {
-      const trip = await createTrip(newTrip)
-      const byStartDate = [...trips, trip].toSorted((a, b) =>
-        a.start_date.localeCompare(b.start_date),
-      )
-      setLoaded({ status: 'ready', trips: byStartDate })
-      setIsCreating(false)
-    } catch (cause) {
-      if (cause instanceof ApiError && cause.isSignedOut) onSignedOut()
-      else throw cause
-    }
+  async function createAndClose(newTrip: NewTrip) {
+    await create(newTrip)
+    setIsCreating(false)
   }
 
   return (
@@ -54,19 +37,21 @@ export function Trips({ user, onSignedOut }: Props) {
         </div>
         {!isCreating && <Button onClick={() => setIsCreating(true)}>New trip</Button>}
       </div>
-      {isCreating && <NewTripForm onCreate={create} onCancel={() => setIsCreating(false)} />}
+      {problem && (
+        <Alert>
+          <AlertTitle>These are your trips as this browser last saw them.</AlertTitle>
+          <AlertAction>
+            <Button size="xs" variant="outline" onClick={retry}>
+              Retry
+            </Button>
+          </AlertAction>
+        </Alert>
+      )}
+      {hasUnsent && <StorageWarning />}
+      {isCreating && (
+        <NewTripForm onCreate={createAndClose} onCancel={() => setIsCreating(false)} />
+      )}
       <TripList trips={trips} />
     </>
   )
-}
-
-async function loadTrips(): Promise<Loaded> {
-  try {
-    return { status: 'ready', trips: await getTrips() }
-  } catch (error) {
-    if (!(error instanceof ApiError)) throw error
-    return error.isSignedOut
-      ? { status: 'signed-out' }
-      : { status: 'failed', message: error.message }
-  }
 }

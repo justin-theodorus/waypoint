@@ -1,29 +1,44 @@
 import { useState } from 'react'
 import type { User } from '@/api'
+import { type AskedCode, readAskedCode, saveAskedCode } from '@/sign-in/askedCode'
 import { CodeForm } from '@/sign-in/CodeForm'
 import { EmailForm } from '@/sign-in/EmailForm'
 
-export function SignIn({ onSignedIn }: { onSignedIn: (user: User) => void }) {
-  const [email, setEmail] = useState('')
-  const [challenge, setChallenge] = useState<string | null>(null)
+interface Props {
+  /** Whoever was signed in before, if anyone. */
+  email?: string
+  onSignedIn: (user: User) => void
+}
 
-  if (challenge === null) {
+export function SignIn({ email: lastEmail = '', onSignedIn }: Props) {
+  const [asked, setAsked] = useState(readAskedCode)
+  const [email, setEmail] = useState(asked?.email ?? lastEmail)
+
+  function waitFor(code: AskedCode | null) {
+    saveAskedCode(code)
+    setAsked(code)
+  }
+
+  if (asked === null) {
     return (
       <EmailForm
         initialEmail={email}
-        onSent={(sentTo, newChallenge) => {
+        onSent={(sentTo, challenge) => {
           setEmail(sentTo)
-          setChallenge(newChallenge)
+          waitFor({ email: sentTo, challenge })
         }}
       />
     )
   }
   return (
     <CodeForm
-      email={email}
-      challenge={challenge}
-      onSignedIn={onSignedIn}
-      onStartAgain={() => setChallenge(null)}
+      email={asked.email}
+      challenge={asked.challenge}
+      onSignedIn={(user) => {
+        saveAskedCode(null)
+        onSignedIn(user)
+      }}
+      onStartAgain={() => waitFor(null)}
     />
   )
 }

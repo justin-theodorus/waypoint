@@ -1,9 +1,9 @@
 import { type DBSchema, type IDBPDatabase, type IDBPTransaction, openDB } from 'idb'
-import type { Role } from '@/api'
+import type { Role, Trip, User } from '@/api'
 
 const NAME = 'waypoint'
-const VERSION = 3
-const STORES = ['replica', 'operations', 'pending', 'roles', 'snapshots'] as const
+const VERSION = 4
+const STORES = ['replica', 'operations', 'pending', 'roles', 'snapshots', 'user', 'trips'] as const
 
 /** The user, the trip, the replica and the sequence number, so that a key range covers a trip. */
 export type OperationKey = [userId: string, tripId: string, replicaId: string, seq: number]
@@ -21,6 +21,10 @@ interface Schema extends DBSchema {
   roles: { key: TripKey; value: Role }
   /** Where the copy of a trip starts from, if the server sent a snapshot. Since version 3. */
   snapshots: { key: TripKey; value: unknown }
+  /** Whoever signed in last, under CURRENT, to open the app without a network. Since version 4. */
+  user: { key: string; value: User }
+  /** The list of trips of each user, as the server last gave it. Since version 4. */
+  trips: { key: string; value: readonly Trip[] }
 }
 
 export type Transaction = IDBPTransaction<Schema, (typeof STORES)[number][], 'readwrite'>
