@@ -176,6 +176,31 @@ test('pending changes are sent without opening their trip again', async ({ brows
   await expect.poll(link.acknowledged).toHaveLength(2)
 })
 
+test('a short connection to a trip that is not open never counts as a reconnect', async ({
+  browser,
+  server,
+}) => {
+  const ada = await openBrowser(browser, server, newEmail())
+  const link = await SyncLink.of(ada.context())
+  await ada.goto(`/trips/${await createTrip(ada)}`)
+  await expect(connection(ada)).toHaveText('Online')
+  await link.cut()
+  await addStop(ada, 1, 'Alfama')
+  await expect(stopsOn(ada, 1)).toHaveText(['Alfama'])
+  await ada.getByRole('link', { name: 'Your trips' }).click()
+  link.clear()
+
+  link.losesAcks = true
+  link.restore()
+  await expect.poll(link.acknowledged).toHaveLength(2)
+  await link.cut()
+  link.losesAcks = false
+  link.restore()
+
+  await expect.poll(link.catchUpCount).toBe(2)
+  expect(link.reconnects()).toEqual([false, false])
+})
+
 test('another user gets a new replica, and nobody uses the old one again', async ({
   browser,
   server,

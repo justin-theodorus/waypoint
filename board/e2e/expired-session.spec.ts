@@ -61,6 +61,26 @@ test('an expired session stops syncing, but not reading and editing', async ({ p
   expect(link.acknowledged()).toHaveLength(4)
 })
 
+test('signing in again on an open trip is not a reconnect', async ({ page, server }) => {
+  const email = newEmail()
+  const context = page.context()
+  await signIn(context, server, await server.createUser(email))
+  const link = await SyncLink.of(context)
+  await page.goto(`/trips/${await createTrip(page)}`)
+  await expect(connection(page)).toHaveText('Online')
+  await context.clearCookies()
+  await link.cut()
+  link.restore()
+  await expiry(page).getByRole('button', { name: 'Sign in' }).click()
+  link.clear()
+
+  await page.getByRole('button', { name: 'Send code' }).click()
+  await typeCode(page, server, email)
+
+  await expect(connection(page)).toHaveText('Online')
+  expect(link.reconnects()).toEqual([false])
+})
+
 test('tabs stay in step after the session has expired', async ({ page, server }) => {
   const email = newEmail()
   const context = page.context()

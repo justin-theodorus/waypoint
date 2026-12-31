@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { ApiError, getMe, type User } from '@/api'
 import { readUser, saveUser } from '@/offline/savedUser'
 
@@ -41,8 +41,10 @@ export function useSession() {
   }, [resume])
 
   // Every tab has the same session, which may now be someone else's.
+  const otherTabs = useRef<BroadcastChannel | null>(null)
   useEffect(() => {
     const channel = new BroadcastChannel(SIGN_INS)
+    otherTabs.current = channel
     channel.addEventListener('message', () => void onSignedOut())
     return () => channel.close()
   }, [onSignedOut])
@@ -50,9 +52,8 @@ export function useSession() {
   const onSignedIn = useCallback(
     (user: User) => {
       resume(user)
-      const channel = new BroadcastChannel(SIGN_INS)
-      channel.postMessage(null)
-      channel.close()
+      // Another channel would also reach this tab, which would then connect twice.
+      otherTabs.current?.postMessage(null)
     },
     [resume],
   )

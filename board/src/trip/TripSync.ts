@@ -244,7 +244,7 @@ export class TripSync {
   }
 
   private reconnect(): void {
-    if (this.isCaughtUp) this.hasLostConnection = true
+    if (this.isCaughtUp && !this.isInBackground) this.hasLostConnection = true
     this.closeSocket()
     this.update({ connection: 'offline' })
     this.reconnecting = setTimeout(() => this.openSocket(), RECONNECT_DELAY_MS)
@@ -260,6 +260,8 @@ export class TripSync {
     window.removeEventListener('offline', this.onOffline)
     this.tabs.leave()
     this.closeSocket()
+    // Connecting again, also after a new sign-in, is not a reconnect.
+    this.hasLostConnection = false
   }
 
   private stop(status: TripStatus): void {
