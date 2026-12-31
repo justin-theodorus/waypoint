@@ -8,14 +8,12 @@ import threading
 import time
 from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
-from typing import Any
 from urllib.parse import urlsplit
 from uuid import uuid4
 
 import psycopg
-import pytest
 from waypoint_core import Operation, Replica, Trip
-from websockets.exceptions import ConnectionClosed, ConnectionClosedError, InvalidStatus
+from websockets.exceptions import ConnectionClosed, InvalidStatus
 
 from .conftest import AddMember, CreateUsers, Server, SignedInUser, StartServer
 from .metrics_client import start_measured, wait_for_metric
@@ -43,9 +41,11 @@ MESSAGES_PER_MEASUREMENT = 10
 MAX_GROWTH_BYTES = 20 * MEGABYTE
 # More than the server lets wait for one connection, if it were not a catch-up.
 LONG_CATCH_UP_NOTES = 35
-# About 9 MB when sent, so more than the system takes on behalf of a stalled reader.
-CATCH_UP_MESSAGES = 5
+# About 18 MB when sent, so more than the system takes on behalf of a stalled reader.
+CATCH_UP_MESSAGES = 10
 NOTES_PER_CATCH_UP_MESSAGE = 20
+# Several seconds for all of that, but much less for what the system takes on.
+SLOW_SECONDS_PER_READ = 0.02
 # Small, so that the system does not take much on behalf of a stalled reader.
 RECEIVE_BUFFER_BYTES = 65_536
 
@@ -147,20 +147,24 @@ def test_a_stalled_reader_is_cut_off_on_a_trip_where_nothing_happens(
         wait_for_metric(server, "waypoint_connections", 0)
 
 
-def test_a_slow_reader_gets_all_of_a_long_catch_up(
+def test_a_slow_reader_gets_all_of_a_long_catch_up_and_stays_connected(
     start_server: StartServer, create_users: CreateUsers
 ) -> None:
-    server = start_server(WAYPOINT_PING_SECONDS="2")
+    ping_seconds = 2
+    server = start_server(WAYPOINT_PING_SECONDS=str(ping_seconds))
     [ada] = create_users(1)
     trip_id, trip = _create_long_trip(server, ada)
 
-    with _open_plain(server, ada, seconds_per_read=0.04) as (slow, _):
+    with _open_plain(server, ada, SLOW_SECONDS_PER_READ) as (slow, _):
         slow.say_hello(trip_id)
+        started = time.monotonic()
         assert slow.receive(timeout=30)["type"] == "catchup"
+        # Too long to answer the first ping in time.
+        assert time.monotonic() - started > 2 * ping_seconds
         assert slow.replica.trip() == trip
-        # It answered a ping too late, so this did take longer than a stalled reader gets.
-        with pytest.raises(ConnectionClosedError, match="keepalive ping timeout"):
-            slow.receive()
+        day = slow.add_day()
+        slow.send_operations(day)
+        assert slow.receive() == ack_of(day)
 
 
 def test_connections_that_come_too_fast_are_turned_away_and_can_come_back(
@@ -238,11 +242,6 @@ class _PausableSocket(socket.socket):
         self.may_read.wait()
         time.sleep(self._seconds_per_read)
         return super().recv(bufsize, flags)
-
-    def sendall(self, data: Any, flags: int = 0) -> None:
-        # The server may be gone when this answers, and the client would then forget what it read.
-        with contextlib.suppress(BrokenPipeError, ConnectionResetError):
-            super().sendall(data, flags)
 
 
 @contextlib.contextmanager
