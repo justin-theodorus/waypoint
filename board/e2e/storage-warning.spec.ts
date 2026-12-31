@@ -13,9 +13,10 @@ const answerWith = (isGranted: boolean) => `{
   StorageManager.prototype.persisted = async () => isPersisted
   StorageManager.prototype.persist = async () => (isPersisted = ${isGranted})
 }`
-const BE_SAFARI = `Object.defineProperty(Navigator.prototype, 'vendor', {
-  get: () => 'Apple Computer, Inc.',
-})`
+const beMadeBy = (vendor: string) =>
+  `Object.defineProperty(Navigator.prototype, 'vendor', { get: () => '${vendor}' })`
+const BE_CHROME = beMadeBy('Google Inc.')
+const BE_SAFARI = beMadeBy('Apple Computer, Inc.')
 const BE_INSTALLED = `Object.defineProperty(Navigator.prototype, 'standalone', { get: () => true })`
 
 /** Someone who opened a trip, lost the connection and changed something. */
@@ -34,6 +35,7 @@ async function changeOffline(page: Page, server: RunningServer): Promise<SyncLin
 }
 
 test('a browser that refuses to keep the changes is no secret', async ({ page, server }) => {
+  await page.addInitScript(BE_CHROME)
   await page.addInitScript(answerWith(false))
   const link = await changeOffline(page, server)
 
@@ -46,6 +48,7 @@ test('a browser that refuses to keep the changes is no secret', async ({ page, s
 })
 
 test('nothing warns about changes that the browser keeps', async ({ page, server }) => {
+  await page.addInitScript(BE_CHROME)
   await page.addInitScript(answerWith(true))
   await changeOffline(page, server)
 

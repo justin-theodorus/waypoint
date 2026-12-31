@@ -1,25 +1,45 @@
-import { useEffect } from 'react'
+import { useEffect, useRef } from 'react'
 import { startAsUser } from '@/offline/LocalTrip'
 import { TripSync } from '@/trip/TripSync'
+import type { TripList } from '@/trips/useTrips'
 
-/** Keep a copy of these trips in this browser, also of those that were never opened here. */
-export function useSaveTrips(userId: string, tripIds: readonly string[]): void {
+/** Keep a copy of the user's trips in this browser, also of those that were never opened here. */
+export function useSaveTrips(
+  userId: string,
+  { trips, refreshes }: TripList,
+  openTripId: string | undefined,
+): void {
+  // Not every new list is a reason to start again, only one with other trips.
+  const tripIds = trips?.map(({ id }) => id).join(' ')
+  const openTrip = useRef(openTripId)
   useEffect(() => {
+    openTrip.current = openTripId
+  }, [openTripId])
+
+  useEffect(() => {
+    if (!tripIds) return
     const stopping = new AbortController()
-    saveEach(userId, tripIds, stopping.signal).catch((error: unknown) =>
+    // The page of the open trip keeps that one in step.
+    const isOpen = (tripId: string) => tripId === openTrip.current
+    saveEach(userId, tripIds.split(' '), isOpen, stopping.signal).catch((error: unknown) =>
       console.error('The trips could not be saved in this browser', error),
     )
     return () => stopping.abort()
-  }, [userId, tripIds])
+  }, [userId, tripIds, refreshes])
 }
 
 /** One after the other, so that a long list does not slow down the trip that is open. */
-async function saveEach(userId: string, tripIds: readonly string[], signal: AbortSignal) {
+async function saveEach(
+  userId: string,
+  tripIds: readonly string[],
+  isOpen: (tripId: string) => boolean,
+  signal: AbortSignal,
+) {
   // Those are kept in step by useSendPending.
   const pending = new Set(await startAsUser(userId))
   for (const tripId of tripIds) {
     if (signal.aborted) return
-    if (!pending.has(tripId)) await catchUpOnce(tripId, userId, signal)
+    if (!pending.has(tripId) && !isOpen(tripId)) await catchUpOnce(tripId, userId, signal)
   }
 }
 

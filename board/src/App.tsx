@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect } from 'react'
 import { Navigate, Route, Routes, useMatch } from 'react-router'
 import type { User } from '@/api'
 import { LoadError } from '@/LoadError'
@@ -11,10 +11,10 @@ import { TripPage } from '@/trip/TripPage'
 import { useSaveTrips } from '@/trip/useSaveTrips'
 import { useSendPending } from '@/trip/useSendPending'
 import { Trips } from '@/trips/Trips'
+import { useTrips } from '@/trips/useTrips'
 import { UpdateNotice } from '@/UpdateNotice'
 
 const TRIP_PATH = '/trips/:tripId'
-const NO_TRIPS: readonly string[] = []
 
 export function App() {
   const { session, onSignedIn, onSignedOut, retry } = useSession()
@@ -47,16 +47,19 @@ interface Props {
 }
 
 function KnownUser({ user, signIns, onSignedOut }: Props) {
-  const [tripIds, setTripIds] = useState(NO_TRIPS)
-  const hasUnsent = useSendPending(user.id, useMatch(TRIP_PATH)?.params.tripId, signIns)
-  useSaveTrips(user.id, tripIds)
+  const openTripId = useMatch(TRIP_PATH)?.params.tripId
+  const list = useTrips({ userId: user.id, openTripId, signIns, onSignedOut })
+  const hasUnsent = useSendPending(user.id, openTripId, signIns)
+  useSaveTrips(user.id, list, openTripId)
   useEffect(() => void requestPersistence(), [])
-  const props = { user, signIns, onSignedOut }
 
   return (
     <Routes>
-      <Route path="/" element={<Trips {...props} hasUnsent={hasUnsent} onLoaded={setTripIds} />} />
-      <Route path={TRIP_PATH} element={<TripPage {...props} />} />
+      <Route path="/" element={<Trips user={user} list={list} hasUnsent={hasUnsent} />} />
+      <Route
+        path={TRIP_PATH}
+        element={<TripPage user={user} signIns={signIns} onSignedOut={onSignedOut} />}
+      />
       <Route path="/join" element={<JoinTrip key={signIns} onSignedOut={onSignedOut} />} />
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>

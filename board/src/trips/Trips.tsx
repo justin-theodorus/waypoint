@@ -6,19 +6,17 @@ import { LoadError } from '@/LoadError'
 import { StorageWarning } from '@/offline/StorageWarning'
 import { NewTripForm } from '@/trips/NewTripForm'
 import { TripList } from '@/trips/TripList'
-import { useTrips } from '@/trips/useTrips'
+import type { TripList as List } from '@/trips/useTrips'
 
 interface Props {
   user: User
-  signIns: number
+  list: List
   /** Whether changes to some trip cannot be sent now. */
   hasUnsent: boolean
-  onSignedOut: () => void
-  onLoaded: (tripIds: readonly string[]) => void
 }
 
-export function Trips({ user, hasUnsent, ...options }: Props) {
-  const { trips, problem, retry, create } = useTrips({ userId: user.id, ...options })
+export function Trips({ user, list, hasUnsent }: Props) {
+  const { trips, problem, retry, create } = list
   const [isCreating, setIsCreating] = useState(false)
 
   if (!trips) return problem ? <LoadError message={problem} onRetry={retry} /> : null

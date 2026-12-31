@@ -57,10 +57,11 @@ test('the app opens without a network after the browser was closed', async ({
   try {
     await signIn(context, server, await server.createUser(newEmail()))
     let page = await context.newPage()
-    await createTrip(page, 'Lisbon')
+    const lisbonId = await createTrip(page, 'Lisbon')
     const portoId = await createTrip(page, 'Porto')
-    await page.goto('/')
-    await expect(page.getByRole('link', { name: 'Porto' })).toBeVisible()
+    // Not the list, because people also come with a link to one trip.
+    await page.goto(`/trips/${lisbonId}`)
+    await expect(connection(page)).toHaveText('Online')
     await page.evaluate(isReadyForOffline)
     await expect.poll(() => page.evaluate(COUNT_SAVED_TRIPS)).toBe(2)
     await context.close()

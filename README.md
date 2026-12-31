@@ -2,7 +2,7 @@
 
 Waypoint is a shared trip board that a group edits together, online or offline. Everyone's changes merge when they reconnect, with no conflict dialogs. Underneath is a custom CRDT with a Python reference and a TypeScript port.
 
-It is at an early stage: you can sign in, create a trip, invite others with a link as editors or viewers, and plan its days and stops together, live. The Python and TypeScript cores also merge votes, travellers and expenses, but the board does not offer those yet. An open trip keeps working without a connection. The browser saves the trip and your changes, and sends them when the connection is back, also after it was closed in between. Several tabs with the same trip stay in step, also offline, and share one connection. Opening the app itself still needs a connection. A trip with a long history opens from a recent snapshot, which the server builds in the background, and the operations after it.
+It is at an early stage: you can sign in, create a trip, invite others with a link as editors or viewers, and plan its days and stops together, live. The Python and TypeScript cores also merge votes, travellers and expenses, but the board does not offer those yet. You can install it on a phone or laptop, and it opens with your trips when there is no connection. The browser saves the trip and your changes, and sends them when the connection is back, also after it was closed in between. Several tabs with the same trip stay in step, also offline, and share one connection. If your sign-in expires meanwhile, you can still read and change your trips, and sign in again to send the changes. A trip with a long history opens from a recent snapshot, which the server builds in the background, and the operations after it.
 
 [CONTEXT.md](CONTEXT.md) defines the words used here, and [docs/adr](docs/adr) records the technical decisions and their reasons.
 
@@ -46,6 +46,13 @@ To run one check at a time:
 | Tests | `scripts/with-services.sh uv run pytest` | `pnpm test` |
 | Browser tests | | `scripts/with-services.sh pnpm test:browser` |
 
+The browser tests use Chromium. Those about installing the app, expired sessions and storage also pass in WebKit, the engine of Safari:
+
+```sh
+pnpm --filter @waypoint/board exec playwright install webkit
+scripts/with-services.sh pnpm test:browser install expired-session storage-warning --browser=webkit
+```
+
 `scripts/with-services.sh` starts Postgres and Redis from `compose.yaml` for one command, on free ports, and removes them afterwards. The server's tests also build the server's image and start the Compose stack with two servers, Prometheus and Grafana, under a project name of its own. The cores' tests need neither: `uv run pytest core/python` and `pnpm --filter @waypoint/core test`.
 
 The convergence tests make random changes on several replicas and deliver them in random orders with duplicates. In one test all replicas are Python, and in the other Python and TypeScript replicas exchange operations and snapshots, which needs Node.js. Each does a quick 200 runs by default, in CI too, or as many as `WAYPOINT_CONVERGENCE_RUNS` says. To do a very large number of runs in Python, on half of the processors, and report how many converged:
@@ -78,6 +85,17 @@ uv run waypoint-server add-member <trip ID> grace@example.com --role viewer
 ```
 
 `docker compose down --volumes` removes Postgres and Redis with their data. If port 5432 or 6379 is taken, set `WAYPOINT_POSTGRES_PORT` or `WAYPOINT_REDIS_PORT`.
+
+### Try it without a network
+
+`pnpm --filter @waypoint/board dev` does not work offline, because only the built board has the service worker that keeps the app in the browser. Build and serve it instead:
+
+```sh
+pnpm --filter @waypoint/board build
+pnpm --filter @waypoint/board preview
+```
+
+Open the address it prints and sign in. Once your trips are listed, stop the preview or turn off the network in the browser's developer tools, and reload. Browsers allow installing and opening offline only on `localhost`, `127.0.0.1` and over HTTPS, so a phone needs an HTTPS address.
 
 ### Run several servers
 
