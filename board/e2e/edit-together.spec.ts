@@ -1,4 +1,5 @@
 import type { WebSocketRoute } from '@playwright/test'
+import { replicaOf, SyncLink } from './sync-link.ts'
 import { expect, test } from './test.ts'
 import { addStop, connection, createTrip, day, newEmail, openBrowser } from './trips.ts'
 
@@ -89,6 +90,7 @@ test('a change that is not accepted disappears, and the board says so', async ({
   const tripId = await createTrip(ada)
   await server.addMember(tripId, viewerEmail, 'viewer')
   await ada.goto(`/trips/${tripId}`)
+  const link = await SyncLink.of(viewer.context())
   await viewer.goto(`/trips/${tripId}`)
 
   await addStop(viewer, 1, 'Not allowed')
@@ -97,6 +99,13 @@ test('a change that is not accepted disappears, and the board says so', async ({
   await expect(viewer.getByText('Not allowed')).toHaveCount(0)
   await addStop(ada, 1, 'Allowed')
   await expect(day(viewer, 1).getByRole('listitem')).toHaveText(['Allowed'])
+
+  const retired = replicaOf(link.sent()[0])
+  link.clear()
+  await viewer.reload()
+  await addStop(viewer, 1, 'Still not allowed')
+  await expect(viewer.getByRole('alert').filter({ hasText: 'not accepted' })).toBeVisible()
+  expect(replicaOf(link.sent()[0])).not.toBe(retired)
 })
 
 test('someone who is not a member cannot open the trip', async ({ browser, server }) => {
