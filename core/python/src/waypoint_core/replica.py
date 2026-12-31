@@ -57,7 +57,7 @@ class Day:
 class Trip:
     """What a trip says now, with its days in order. A field is None until someone sets it.
 
-    Ideas end with the stops of deleted days, in the order of those days.
+    Ideas end with the stops of deleted days, in the order those days had before any moves.
     """
 
     name: str | None
@@ -299,13 +299,13 @@ class Replica:
         self._list_of_place[operation.id] = places
         self._stop_positions.write(stop, _StopPosition(day, operation.id), operation)
 
-    def _all_days(self) -> list[OperationId]:
-        """Every day in order, also the deleted ones."""
-        day_in = {place_id: day for day, place_id in self._day_positions.values().items()}
-        return [day_in[place_id] for place_id in self._day_places if place_id in day_in]
-
     def _shown_days(self) -> list[OperationId]:
-        return [day for day in self._all_days() if not self._day_deletions.get(day)]
+        day_in = {
+            place_id: day
+            for day, place_id in self._day_positions.values().items()
+            if not self._day_deletions.get(day)
+        }
+        return [day_in[place_id] for place_id in self._day_places if place_id in day_in]
 
     def _shown_stops(self) -> dict[OperationId | None, tuple[Stop, ...]]:
         """The stops of each day on the trip, and of Ideas under None, in order."""
@@ -317,8 +317,9 @@ class Replica:
         shown: dict[OperationId | None, list[Stop]] = {
             day: [] for day in (None, *self._shown_days())
         }
-        for list_day in (None, *self._all_days()):
-            for place_id in self._stop_places[list_day]:
+        # By the first place of each day, which has its ID, so that moving a day leaves Ideas alone.
+        for list_day in (None, *self._day_places):
+            for place_id in self._stop_places.get(list_day, ()):
                 if place_id in stop_in:
                     stop, day = stop_in[place_id]
                     shown[day].append(self._read_stop(stop))

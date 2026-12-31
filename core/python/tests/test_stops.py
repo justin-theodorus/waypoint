@@ -257,7 +257,7 @@ def test_the_stops_of_a_deleted_day_are_in_ideas_until_it_is_restored() -> None:
     assert layout(a) == layout(b) == [[first, second], [third], [idea]]
 
 
-def test_the_stops_of_several_deleted_days_follow_ideas_in_the_order_of_the_days() -> None:
+def test_the_stops_of_several_deleted_days_follow_ideas_day_by_day() -> None:
     replica, _, [monday, tuesday], [first, second, idea] = make_replicas(1, 1, ideas=1)
 
     replica.delete_day(tuesday, now_ms=1)
@@ -307,6 +307,21 @@ def test_a_stop_put_between_those_of_a_deleted_day_stays_in_ideas_when_the_day_r
     a.restore_day(day, now_ms=1)
     exchange(a, b)
     assert layout(a) == layout(b) == [[first, second], [added, idea]]
+
+
+def test_moving_a_day_never_reorders_ideas() -> None:
+    a, b, [monday, tuesday], [first, second] = make_replicas(1, 1)
+    a.delete_day(monday, now_ms=1)
+    a.delete_day(tuesday, now_ms=1)
+    after_first = a.add_stop(day=None, after=first, now_ms=1).id
+    after_second = a.add_stop(day=None, after=second, now_ms=1).id
+    a.restore_day(monday, now_ms=1)
+    a.restore_day(tuesday, now_ms=1)
+
+    a.move_day(monday, after=tuesday, now_ms=1)
+    exchange(a, b)
+
+    assert layout(a) == layout(b) == [[second], [first], [after_first, after_second]]
 
 
 def test_a_stop_of_a_deleted_day_that_moves_within_ideas_no_longer_belongs_to_the_day() -> None:

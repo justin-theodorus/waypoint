@@ -96,7 +96,7 @@ class Place:
 
     @property
     def references(self) -> tuple[OperationId, ...]:
-        return _present(self.parent)
+        return _references_to(self.parent)
 
 
 @dataclass(frozen=True, slots=True)
@@ -167,7 +167,7 @@ class AddStop:
 
     @property
     def references(self) -> tuple[OperationId, ...]:
-        return (*_present(self.day), *self.place.references)
+        return (*_references_to(self.day), *self.place.references)
 
 
 @dataclass(frozen=True, slots=True)
@@ -180,7 +180,7 @@ class MoveStop:
 
     @property
     def references(self) -> tuple[OperationId, ...]:
-        return (self.stop, *_present(self.day), *self.place.references)
+        return (self.stop, *_references_to(self.day), *self.place.references)
 
 
 @dataclass(frozen=True, slots=True)
@@ -467,7 +467,7 @@ def _require_known_format(version: Any) -> None:
         raise InvalidOperationError("format_version is too new")
 
 
-def _present(operation_id: OperationId | None) -> tuple[OperationId, ...]:
+def _references_to(operation_id: OperationId | None) -> tuple[OperationId, ...]:
     return () if operation_id is None else (operation_id,)
 
 
