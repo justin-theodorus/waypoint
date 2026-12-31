@@ -125,7 +125,7 @@ test('a change that is not accepted disappears, and the board says so', async ({
 
   await addStop(viewer, 1, 'Not allowed')
 
-  await expect(viewer.getByRole('alert')).toContainText('not accepted')
+  await expect(viewer.getByRole('alert').filter({ hasText: 'not accepted' })).toBeVisible()
   await expect(viewer.getByText('Not allowed')).toHaveCount(0)
   await addStop(ada, 1, 'Allowed')
   await expect(day(viewer, 1).getByRole('listitem')).toHaveText(['Allowed'])
