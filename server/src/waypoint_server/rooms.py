@@ -214,7 +214,7 @@ class Rooms:
                 logger.error("Postgres failed while comparing: %r", error)
 
     async def _compare(self) -> None:
-        """Find what messages from other servers left out (ADR 0017)."""
+        """Find what messages from other servers left out (ADR 0016)."""
         caught_up = [
             (trip_id, connection, user)
             for trip_id, room in self._rooms.items()
