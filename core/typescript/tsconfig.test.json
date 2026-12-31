@@ -1,5 +1,9 @@
 {
   "extends": "../../tsconfig.base.json",
-  "compilerOptions": { "tsBuildInfoFile": "node_modules/.tmp/test.tsbuildinfo" },
+  "compilerOptions": {
+    // The tests read the shared test vectors from disk.
+    "types": ["node"],
+    "tsBuildInfoFile": "node_modules/.tmp/test.tsbuildinfo"
+  },
   "include": ["tests"]
 }
