@@ -46,12 +46,12 @@ export function DragArea({ trip, stopMove, dayMove, children }: Props) {
 
   function stopSpotUnder(point: Point): Spot | null {
     const { move } = stopMove
-    return move && columns.current && stopSpotAt(columns.current, move.item, point)
+    return move && columns.current && stopSpotAt(columns.current, move.moved, point)
   }
 
   function daySpotUnder(point: Point): number | null {
     const { move } = dayMove
-    return move && columns.current && daySpotAt(columns.current, move.item, point)
+    return move && columns.current && daySpotAt(columns.current, move.moved, point)
   }
 
   function follow() {
@@ -109,9 +109,9 @@ export function DragArea({ trip, stopMove, dayMove, children }: Props) {
 }
 
 function Dragged({ trip, stopMove, dayMove }: Omit<Props, 'children'>) {
-  if (stopMove.move?.by === 'pointer') return <DraggedStop stop={stopMove.move.item} />
+  if (stopMove.move?.by === 'pointer') return <DraggedStop stop={stopMove.move.moved} />
   if (dayMove.move?.by !== 'pointer') return null
-  const { id } = dayMove.move.item
+  const { id } = dayMove.move.moved
   const index = trip.days.findIndex((day) => isSameId(day.id, id))
   const day = trip.days[index]
   return day && <DraggedDay day={day} number={index + 1} />

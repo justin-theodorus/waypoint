@@ -10,8 +10,8 @@ interface Movable {
 }
 
 /** What moving a stop and moving a day do not have in common. */
-export interface MoveKind<Item extends Movable, Spot, Landing> {
-  nameOf(trip: Trip, item: Item): string
+export interface MoveKind<Moved extends Movable, Spot, Landing> {
+  nameOf(trip: Trip, moved: Moved): string
   /** Where it is now, or null if it cannot be moved from there. */
   spotOf(trip: Trip, id: OperationId): Spot | null
   isSameSpot(a: Spot, b: Spot): boolean
@@ -24,11 +24,11 @@ export interface MoveKind<Item extends Movable, Spot, Landing> {
   /** What goes before the description of a spot. */
   readonly preposition: string
   /** Says that it is no longer where it could be moved from. */
-  describeLoss(item: Item): string
+  describeLoss(moved: Moved): string
 }
 
-interface Move<Item, Landing> {
-  readonly item: Item
+interface Move<Moved, Landing> {
+  readonly moved: Moved
   readonly by: Means
   /** Null until it is moved, so that a drop without a move changes nothing. */
   readonly landing: Landing | null
@@ -36,7 +36,7 @@ interface Move<Item, Landing> {
 
 interface Options<Landing> {
   trip: Trip
-  /** Called when the item is dropped somewhere else. */
+  /** Called when it is dropped somewhere else. */
   onMove: (id: OperationId, landing: Landing, by: Means) => void
   /** Called with what a screen reader is to say. */
   announce: (text: string) => void
@@ -54,63 +54,63 @@ const DIRECTIONS: Readonly<Record<string, Direction>> = {
  *
  * The trip changes only when it is dropped, so that others can keep changing it meanwhile.
  */
-export function useMove<Item extends Movable, Spot, Landing>(
-  kind: MoveKind<Item, Spot, Landing>,
+export function useMove<Moved extends Movable, Spot, Landing>(
+  kind: MoveKind<Moved, Spot, Landing>,
   { trip, onMove, announce }: Options<Landing>,
 ) {
-  const [move, setMove] = useState<Move<Item, Landing> | null>(null)
+  const [move, setMove] = useState<Move<Moved, Landing> | null>(null)
 
-  const current = move && kind.spotOf(trip, move.item.id)
+  const current = move && kind.spotOf(trip, move.moved.id)
   if (move && current === null) {
     setMove(null)
-    announce(kind.describeLoss(move.item))
+    announce(kind.describeLoss(move.moved))
   }
   // When someone deletes the day a stop was to land on, it stays where it is.
   const spot =
-    (move?.landing && kind.resolveLanding(trip, move.item.id, move.landing)) ?? current ?? null
+    (move?.landing && kind.resolveLanding(trip, move.moved.id, move.landing)) ?? current ?? null
 
   function describe(id: OperationId, at: Spot): string {
     return kind.describeSpot(trip, id, at)
   }
 
-  function lift(item: Item, by: Means) {
-    const from = kind.spotOf(trip, item.id)
+  function lift(moved: Moved, by: Means) {
+    const from = kind.spotOf(trip, moved.id)
     if (from === null) return
-    setMove({ item, by, landing: null })
-    announce(`Picked up ${kind.nameOf(trip, item)}. ${capitalize(describe(item.id, from))}.`)
+    setMove({ moved, by, landing: null })
+    announce(`Picked up ${kind.nameOf(trip, moved)}. ${capitalize(describe(moved.id, from))}.`)
   }
 
   function aim(to: Spot) {
     if (!move || spot === null || kind.isSameSpot(to, spot)) return
-    const landing = kind.landingAt(trip, move.item.id, to)
+    const landing = kind.landingAt(trip, move.moved.id, to)
     if (!landing) return
     setMove({ ...move, landing })
-    announce(`${capitalize(describe(move.item.id, to))}.`)
+    announce(`${capitalize(describe(move.moved.id, to))}.`)
   }
 
   function drop(to: Spot | null = spot) {
     if (!move || current === null || to === null) return
-    const { item, by } = move
-    const landing = kind.landingAt(trip, item.id, to)
+    const { moved, by } = move
+    const landing = kind.landingAt(trip, moved.id, to)
     if (!landing) return
     setMove(null)
-    announce(`Dropped ${kind.nameOf(trip, item)} ${kind.preposition} ${describe(item.id, to)}.`)
-    if (!kind.isSameSpot(to, current)) onMove(item.id, landing, by)
+    announce(`Dropped ${kind.nameOf(trip, moved)} ${kind.preposition} ${describe(moved.id, to)}.`)
+    if (!kind.isSameSpot(to, current)) onMove(moved.id, landing, by)
   }
 
   function cancel() {
     if (!move || current === null) return
-    const { item } = move
+    const { moved } = move
     setMove(null)
     announce(
-      `${kind.nameOf(trip, item)} is back ${kind.preposition} ${describe(item.id, current)}.`,
+      `${kind.nameOf(trip, moved)} is back ${kind.preposition} ${describe(moved.id, current)}.`,
     )
   }
 
   function onKeyDown(event: KeyboardEvent) {
     const direction = DIRECTIONS[event.key]
     if (event.key === 'Tab') return cancel()
-    if (direction && move && spot !== null) aim(kind.step(trip, move.item.id, spot, direction))
+    if (direction && move && spot !== null) aim(kind.step(trip, move.moved.id, spot, direction))
     else if (event.key === 'Escape') cancel()
     else return
     event.preventDefault()

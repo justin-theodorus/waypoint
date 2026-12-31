@@ -1,4 +1,5 @@
-import { chromium } from '@playwright/test'
+import { type Browser, chromium } from '@playwright/test'
+import type { RunningServer } from './server.ts'
 import { replicaOf, SyncLink } from './sync-link.ts'
 import { expect, test } from './test.ts'
 import {
@@ -268,18 +269,24 @@ test('a change to the days is not lost without a word when the storage was lost'
   await expect(day(ada, 3)).toBeVisible()
 })
 
-test('tabs that are both offline never use the same sequence number', async ({
-  browser,
-  server,
-}) => {
+/** Two tabs of one browser on the same trip. Offline, neither shows what the other changes. */
+async function openTwoTabs(browser: Browser, server: RunningServer, dayCount?: number) {
   const first = await openBrowser(browser, server, newEmail())
-  const tripId = await createTrip(first)
+  const tripId = await createTrip(first, 'Lisbon', dayCount)
   const link = await SyncLink.of(first.context())
   const second = await first.context().newPage()
   for (const page of [first, second]) {
     await page.goto(`/trips/${tripId}`)
     await expect(connection(page)).toHaveText('Online')
   }
+  return { first, second, link }
+}
+
+test('tabs that are both offline never use the same sequence number', async ({
+  browser,
+  server,
+}) => {
+  const { first, second, link } = await openTwoTabs(browser, server)
 
   await link.cut()
   await Promise.all([addStop(first, 1, 'First tab'), addStop(second, 2, 'Second tab')])
@@ -296,6 +303,45 @@ test('tabs that are both offline never use the same sequence number', async ({
     await expect(connection(page)).toHaveText('Online')
   }
   expect(new Set(link.sent()).size).toBe(6)
+})
+
+test('a day that was already deleted is not deleted again, so there is nothing to undo', async ({
+  browser,
+  server,
+}) => {
+  const { first, second, link } = await openTwoTabs(browser, server)
+  await link.cut()
+  await deleteDay(first, 1)
+  await expect(first.getByRole('button', { name: 'Undo' })).toBeVisible()
+
+  await deleteDay(second, 1)
+
+  // The menu hides the days while it closes.
+  await expect(day(second, 2)).toBeVisible()
+  await expect(day(second, 3)).toHaveCount(0)
+  await addStop(second, 1, 'Belém')
+  await expect(stopsOn(second, 1)).toHaveText(['Belém'])
+  await expect(second.getByRole('button', { name: 'Undo' })).toHaveCount(0)
+})
+
+test('Undo stays when the days that were added meanwhile leave no room', async ({
+  browser,
+  server,
+}) => {
+  const { first, second, link } = await openTwoTabs(browser, server, 59)
+  await link.cut()
+  await deleteDay(first, 59)
+  await expect(day(first, 59)).toHaveCount(0)
+  await second.getByRole('button', { name: 'Add a day' }).click()
+  await expect(day(second, 59)).toContainText('Jun 28')
+  await second.getByRole('button', { name: 'Add a day' }).click()
+  await expect(day(second, 60)).toBeVisible()
+
+  const undo = first.getByRole('button', { name: 'Undo' })
+  await undo.click()
+
+  await expect(day(first, 60)).toBeVisible()
+  await expect(undo).toBeDisabled()
 })
 
 test('an open trip carries on after its replica was retired', async ({ browser, server }) => {

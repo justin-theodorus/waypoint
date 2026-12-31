@@ -19,7 +19,7 @@ import { type FieldChange, stopChanges } from '@/trip/stopChanges'
 import { StopEditor } from '@/trip/StopEditor'
 import { stopMoves } from '@/trip/stopMoves'
 import { stopName } from '@/trip/stopName'
-import { tripChanges } from '@/trip/tripChanges'
+import { hasDay, tripChanges } from '@/trip/tripChanges'
 import type { TripSync } from '@/trip/TripSync'
 import { type Means, useMove } from '@/trip/useMove'
 
@@ -62,8 +62,8 @@ export function Board({ trip, sync }: Props) {
   }
 
   async function onMoveDay(day: OperationId, landing: DayLanding, by: Means) {
-    await dayChanges.moveDay(day, landing)
-    if (by === 'keyboard') showChanged(day, 'handle')
+    const isMoved = await dayChanges.moveDay(day, landing)
+    if (isMoved && by === 'keyboard') showChanged(day, 'handle')
   }
 
   const stopMove = useMove(stopMoves, {
@@ -121,11 +121,11 @@ export function Board({ trip, sync }: Props) {
 
   async function undoDelete(last: Deleted) {
     setDeleted(null)
-    const isSaved =
+    const isRestored =
       last.type === 'stop'
         ? await changes.restore(last.stop.id)
         : await dayChanges.restoreDay(last.day.id)
-    if (!isSaved) setDeleted(last)
+    if (!isRestored) setDeleted(last)
     else if (last.type === 'stop') showChanged(last.stop.id, 'name')
     else showChanged(last.day.id, 'handle')
   }
@@ -143,7 +143,7 @@ export function Board({ trip, sync }: Props) {
 
   function renderStop(stop: Stop, canMove: boolean) {
     const { move } = stopMove
-    const isMoving = move !== null && isSameId(move.item.id, stop.id)
+    const isMoving = move !== null && isSameId(move.moved.id, stop.id)
     return (
       <StopCard
         key={idKey(stop.id)}
@@ -165,12 +165,12 @@ export function Board({ trip, sync }: Props) {
   function landingOn(day: Day, dayIndex: number): Stop | null | undefined {
     const { move, target } = stopMove
     if (!move || target?.dayIndex !== dayIndex) return undefined
-    return otherStops(day, move.item.id)[target.index] ?? null
+    return otherStops(day, move.moved.id)[target.index] ?? null
   }
 
   function renderDay(day: Day, dayIndex: number) {
     const { move } = dayMove
-    const isMoving = move !== null && isSameId(move.item.id, day.id)
+    const isMoving = move !== null && isSameId(move.moved.id, day.id)
     return (
       <EditableDay
         day={day}
@@ -203,7 +203,7 @@ export function Board({ trip, sync }: Props) {
   const { move: movingDay, target: dayTarget } = dayMove
   const dayLandingBefore =
     movingDay && dayTarget !== null
-      ? (otherDays(trip, movingDay.item.id)[dayTarget] ?? null)
+      ? (otherDays(trip, movingDay.moved.id)[dayTarget] ?? null)
       : undefined
   const dayLanding = <LandingLine of="day" isFollowed={movingDay?.by === 'keyboard'} />
 
@@ -281,7 +281,7 @@ function isFocusLost(): boolean {
 function isOnTrip(trip: Trip, deleted: Deleted): boolean {
   return deleted.type === 'stop'
     ? findStop(trip, deleted.stop.id) !== undefined
-    : trip.days.some(({ id }) => isSameId(id, deleted.day.id))
+    : hasDay(trip, deleted.day.id)
 }
 
 function describeDeleted(deleted: Deleted): string {
