@@ -9,12 +9,14 @@ from typing import Any
 
 import psycopg
 from fastapi import WebSocket, WebSocketDisconnect
+from opentelemetry.trace import INVALID_SPAN, Span
 from psycopg_pool import AsyncConnectionPool
 
 from waypoint_server.history import MAX_OPERATION_BYTES, read_version_vectors
 from waypoint_server.members import Role, find_roles, lock_role
 from waypoint_server.metrics import ROOMS, Propagation, PropagationPath
 from waypoint_server.server_link import ServerLink
+from waypoint_server.tracing import continue_trace, start_step
 from waypoint_server.users import User
 
 MAX_OPERATIONS_PER_MESSAGE = 100
@@ -47,7 +49,7 @@ class Connection:
 
     def __init__(self, websocket: WebSocket) -> None:
         self._websocket = websocket
-        self._outbox = asyncio.Queue[tuple[str, Propagation | None]]()
+        self._outbox = asyncio.Queue[tuple[str, Propagation | None, Span]]()
         # What the replica was last told. Read and sent under the lock, so that the last role that
         # it hears is the current one.
         self.role: Role | None = None
@@ -58,13 +60,16 @@ class Connection:
         self.may_ask_for_missing = False
         self.is_finished = False
 
-    def send(self, message: Mapping[str, object]) -> None:
-        self.send_text(json.dumps(message))
+    def send(self, message: Mapping[str, object], span: Span = INVALID_SPAN) -> None:
+        self.send_text(json.dumps(message), span=span)
 
-    def send_text(self, text: str, propagation: Propagation | None = None) -> None:
+    def send_text(
+        self, text: str, propagation: Propagation | None = None, span: Span = INVALID_SPAN
+    ) -> None:
+        """The span ends once this is sent. If it never is, it stays out of the trace."""
         # Once the connection is closing, the replica gets this when it comes back.
         with suppress(asyncio.QueueShutDown):
-            self._outbox.put_nowait((text, propagation))
+            self._outbox.put_nowait((text, propagation, span))
 
     def tell_stored(self, version_vector: Mapping[str, int]) -> None:
         """Say what is stored, so that a replica that lacks some of it asks for that."""
@@ -102,8 +107,9 @@ class Connection:
         with suppress(WebSocketDisconnect):
             with suppress(asyncio.QueueShutDown):
                 while True:
-                    text, propagation = await self._outbox.get()
+                    text, propagation, span = await self._outbox.get()
                     await self._websocket.send_text(text)
+                    span.end()
                     if propagation:
                         propagation.note_sent()
             await self._websocket.close()
@@ -186,6 +192,8 @@ class Rooms:
         trip_id = message["trip_id"]
         match message["type"]:
             case "relay":
+                if trip_id not in self._rooms:
+                    return
                 # A server of an earlier version does not say when it was received.
                 received_at = message.get("received_at")
                 propagation = (
@@ -193,7 +201,8 @@ class Rooms:
                     if isinstance(received_at, float)
                     else None
                 )
-                self._relay_here(trip_id, message["text"], propagation)
+                with continue_trace("take from another server", message):
+                    self._relay_here(trip_id, message["text"], propagation)
             case "close":
                 self._close_here(trip_id)
             case "recheck_access":
@@ -210,7 +219,7 @@ class Rooms:
         sender: Connection | None = None,
     ) -> None:
         for connection in self._rooms.get(trip_id, {}).keys() - {sender}:
-            connection.send_text(text, propagation)
+            connection.send_text(text, propagation, start_step("send to a connection"))
 
     def _close_here(self, trip_id: str) -> None:
         for connection in self._rooms.get(trip_id, {}):

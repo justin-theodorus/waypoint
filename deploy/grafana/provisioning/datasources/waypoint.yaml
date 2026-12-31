@@ -9,3 +9,8 @@ datasources:
     jsonData:
       # The scrape interval, which $__rate_interval is derived from.
       timeInterval: 5s
+  - name: Tempo
+    uid: tempo
+    type: tempo
+    access: proxy
+    url: http://tempo:3200

@@ -7,10 +7,13 @@ from collections.abc import Callable, Mapping
 from typing import Any
 from uuid import uuid4
 
+from opentelemetry.trace import Span, SpanKind
 from redis.asyncio import Redis
 from redis.asyncio.retry import Retry
 from redis.backoff import NoBackoff
 from redis.exceptions import RedisError
+
+from waypoint_server.tracing import fail, start_step, trace_context_of
 
 CHANNEL = "waypoint:servers"
 MAX_WAITING_MESSAGES = 1_000
@@ -32,14 +35,18 @@ class ServerLink:
             redis_url, retry=Retry(NoBackoff(), 0), socket_timeout=TIMEOUT_SECONDS
         )
         self._server_id = uuid4().hex
-        self._waiting = asyncio.Queue[str](MAX_WAITING_MESSAGES)
+        self._waiting = asyncio.Queue[tuple[str, Span]](MAX_WAITING_MESSAGES)
         # Whether messages get through in each direction, once that is known.
         self._gets_through: dict[str, bool] = {}
 
     def send(self, message: Mapping[str, object]) -> None:
+        span = start_step("send to other servers", SpanKind.PRODUCER)
+        traced = {**message, "server": self._server_id, **trace_context_of(span)}
         try:
-            self._waiting.put_nowait(json.dumps({**message, "server": self._server_id}))
-        except asyncio.QueueFull:
+            self._waiting.put_nowait((json.dumps(traced), span))
+        except asyncio.QueueFull as error:
+            fail(span, error)
+            span.end()
             self._note("to", "too many are waiting")
 
     async def send_waiting(self) -> None:
@@ -50,13 +57,17 @@ class ServerLink:
                 messages.append(self._waiting.get_nowait())
             try:
                 async with self._redis.pipeline(transaction=False) as pipeline:
-                    for message in messages:
+                    for message, _ in messages:
                         pipeline.publish(CHANNEL, message)
                     await pipeline.execute()
             except (RedisError, OSError) as error:
                 self._note("to", repr(error))
+                for _, span in messages:
+                    fail(span, error)
             else:
                 self._note("to")
+            for _, span in messages:
+                span.end()
 
     async def receive(self, handle: Callable[[Mapping[str, Any]], None]) -> None:
         """Hand over every message from other servers, until cancelled."""

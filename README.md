@@ -15,7 +15,7 @@ It is at an early stage: you can sign in, create a trip, invite others with a li
 | `core/vectors` | Test vectors that both cores must pass |
 | `server` | Sync server, FastAPI (`waypoint_server`) |
 | `board` | Trip board, React and Vite (`@waypoint/board`) |
-| `deploy` | Container image of the server, the proxy in front of several, and the setup of Prometheus and Grafana |
+| `deploy` | Container image of the server, the proxy in front of several, and the setup of Prometheus, Tempo and Grafana |
 | `scripts` | Setup and checks, the same for people and CI |
 
 ## Install
@@ -53,7 +53,7 @@ pnpm --filter @waypoint/board exec playwright install webkit
 scripts/with-services.sh pnpm test:browser install expired-session storage-warning --browser=webkit
 ```
 
-`scripts/with-services.sh` starts Postgres and Redis from `compose.yaml` for one command, on free ports, and removes them afterwards. The server's tests also build the server's image and start the Compose stack with two servers, Prometheus and Grafana, under a project name of its own. The cores' tests need neither: `uv run pytest core/python` and `pnpm --filter @waypoint/core test`.
+`scripts/with-services.sh` starts Postgres and Redis from `compose.yaml` for one command, on free ports, and removes them afterwards. The server's tests also build the server's image and start the Compose stack with two servers, Prometheus, Tempo and Grafana, under a project name of its own. The cores' tests need neither: `uv run pytest core/python` and `pnpm --filter @waypoint/core test`.
 
 The convergence tests make random changes on several replicas and deliver them in random orders with duplicates. In one test all replicas are Python, and in the other Python and TypeScript replicas exchange operations and snapshots, which needs Node.js. Each does a quick 200 runs by default, in CI too, or as many as `WAYPOINT_CONVERGENCE_RUNS` says. To do a very large number of runs in Python, on half of the processors, and report how many converged:
 
@@ -113,7 +113,9 @@ A proxy of your own must pass the `Host` header on, because a server accepts liv
 docker compose --profile servers --profile monitoring up --build --detach --wait
 ```
 
-This also starts Prometheus and Grafana. The dashboard is at `http://127.0.0.1:3000`, or at the port in `WAYPOINT_GRAFANA_PORT`, and needs no sign-in, because only this machine can reach it. Give both profiles to `docker compose down --volumes` too. The dashboard shows:
+This also starts Prometheus, Tempo and Grafana. The dashboards are at `http://127.0.0.1:3000`, or at the port in `WAYPOINT_GRAFANA_PORT`, and need no sign-in, because only this machine can reach them. Give both profiles to `docker compose down --volumes` too.
+
+The first dashboard shows the metrics:
 
 | Metric | Meaning |
 | --- | --- |
@@ -121,6 +123,7 @@ This also starts Prometheus and Grafana. The dashboard is at `http://127.0.0.1:3
 | `waypoint_rooms` | Trips that someone has open on this server. A trip that is open on two servers counts on both |
 | `waypoint_connections` | Open WebSockets on this server |
 | `waypoint_reconnects_total` | How often a replica came back after it had lost its connection. The dashboard shows it per minute. Opening or reloading a trip does not count, and neither does another tab taking over the connection. A connection that ended because the session expired, and comes back after a new sign-in, does not count either. Nor do the short connections that save or send changes of trips that are not open |
+| `waypoint_caught_up_operations_total` | How many operations replicas lacked and got from Postgres instead of live, one by one or in a snapshot. The label `reason` says why: `open` when a trip was opened, `reconnect` after a lost connection, and `comparison` when a replica lacked some of what a server said is stored, mostly because a message between servers got lost |
 | `waypoint_operation_log_operations`, `waypoint_operation_log_bytes` | How many operations Postgres has, and the disk space they take with their indexes, for all trips. Every server reports the same |
 
 Propagation latency is measured **from** when a server has read a message with operations from their author's connection **to** when a server has sent them to another connection on the trip, which can also be another tab of the author. Each message counts once for every connection that gets it, however many operations it has. That covers checking the operations, storing them in Postgres, relaying them and waiting behind earlier messages to the same connection. The label `path` says how they got there: `same_server` if both connections are on one server, and `redis` if they are on two. It does not cover:
@@ -132,6 +135,24 @@ Propagation latency is measured **from** when a server has read a message with o
 [ADR 0019](docs/adr/0019-propagation-is-measured-by-the-servers.md) has the reasons. Metrics contain no emails, names or IDs.
 
 A server serves its metrics only if `WAYPOINT_METRICS_ADDRESS` is set, and then at that address, separately from the API. In Compose this is port 9464 of every server, which is not published and which the proxy does not pass on. Prometheus finds the servers by itself, also when their number changes.
+
+The second dashboard, Traces, lists operations on their way to every member, one trace for each message with operations. Choose one to see how long each step took and on which server:
+
+| Step | Meaning |
+| --- | --- |
+| `accept operations` | From when a server has read the message from the author's connection until it is done with it. The other steps belong to this one |
+| `check` | Whether the operations are valid and by the signed-in user |
+| `persist` | Checking the author's role and storing the operations in Postgres, with the wait for a database connection |
+| `acknowledge` | Until the acknowledgement is sent to the author |
+| `send to a connection` | Until the operations are sent to another connection on the trip. There is one for each connection |
+| `send to other servers` | Until Redis has the message for the other servers |
+| `take from another server` | Another server with the trip open queues that message for its own connections. Sending is a step of its own again |
+
+Like the propagation latency, a trace leaves out the browsers and the network to them. It does not show members who got the operations from Postgres. `send to other servers` has failed if Redis did not take the message. A missing `take from another server` proves nothing, because usually no other server has the trip open. The metric above counts what members got from Postgres instead. Building a snapshot happens in a process of its own, which is neither measured nor traced. [ADR 0022](docs/adr/0022-traces-start-where-a-server-receives.md) has the reasons.
+
+Traces contain no emails, names, trip contents or queries, and no IDs of users, replicas or trips. A server has a random ID, which it logs when it starts.
+
+`WAYPOINT_TRACE_RATIO=0.1` in front of the command traces a tenth of the messages, and `0` none. Use a low number for load tests, because every connection adds a step to every trace. Neither Tempo nor Prometheus is published or reachable through the proxy.
 
 ### Server settings
 
@@ -145,5 +166,7 @@ A server serves its metrics only if `WAYPOINT_METRICS_ADDRESS` is set, and then 
 | `WAYPOINT_SESSION_LIFETIME_SECONDS` | How long a person stays signed in. 90 days by default |
 | `WAYPOINT_COMPARE_INTERVAL_SECONDS` | How often a server looks in Postgres for operations and changed roles that it was not told about. 5 seconds by default |
 | `WAYPOINT_METRICS_ADDRESS` | Where to serve metrics for Prometheus, such as `127.0.0.1:9464`. There is no sign-in, so it must be reachable only from a private network. Not served by default |
+| `WAYPOINT_TRACES_URL` | Where to send traces, over OTLP and HTTP, such as `http://127.0.0.1:4318/v1/traces`. Nothing is traced by default |
+| `WAYPOINT_TRACE_RATIO` | The share of messages with operations to trace, from `0` to `1`. The server that receives a message decides for the others too. `1` by default |
 | `WAYPOINT_LOCAL` | `1` prints sign-in codes to the log when no mail server is set, and lets the session cookie travel over plain HTTP. Never set it on a public server |
 | `FORWARDED_ALLOW_IPS` | Uvicorn's list of proxies to trust. Behind a proxy it must name that proxy, or everyone shares one rate limit. Never use `*`, which lets clients invent addresses |

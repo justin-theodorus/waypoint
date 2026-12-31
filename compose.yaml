@@ -1,6 +1,6 @@
 # Postgres and Redis for local development and for tests (see scripts/with-services.sh), and with
 # --profile servers also several sync servers behind one address. --profile monitoring adds
-# Prometheus and Grafana, which watch those servers.
+# Prometheus, Tempo and Grafana, which watch those servers.
 name: waypoint
 
 services:
@@ -53,6 +53,9 @@ services:
       FORWARDED_ALLOW_IPS: 10.0.0.0/8,172.16.0.0/12,192.168.0.0/16
       # Neither published nor passed on by the proxy.
       WAYPOINT_METRICS_ADDRESS: 0.0.0.0:9464
+      # Without the monitoring profile there is no Tempo, and the servers drop their traces.
+      WAYPOINT_TRACES_URL: http://tempo:4318/v1/traces
+      WAYPOINT_TRACE_RATIO: ${WAYPOINT_TRACE_RATIO:-1}
     healthcheck:
       test:
         - CMD
@@ -89,6 +92,15 @@ services:
       interval: 5s
       start_period: 30s
       start_interval: 1s
+
+  # It has no authentication, so it is reached only through Grafana.
+  tempo:
+    profiles: [monitoring]
+    image: grafana/tempo:3.1.2
+    restart: unless-stopped
+    command: ['-target=all', '-config.file=/etc/tempo/tempo.yaml']
+    volumes:
+      - ./deploy/tempo:/etc/tempo:ro
 
   grafana:
     profiles: [monitoring]

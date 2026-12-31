@@ -21,6 +21,7 @@ from waypoint_server.sharing import sharing_routes
 from waypoint_server.sign_in import sign_in_routes
 from waypoint_server.snapshots import SnapshotBuilder
 from waypoint_server.sync import sync_routes
+from waypoint_server.tracing import export_traces
 from waypoint_server.trips import trip_routes
 from waypoint_server.users import User
 
@@ -45,6 +46,7 @@ def create_app() -> FastAPI:
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
         async with (
+            export_traces(settings.traces_url, settings.trace_ratio),
             postgres,
             redis,
             rooms.running(),
@@ -53,8 +55,14 @@ def create_app() -> FastAPI:
         ):
             yield
 
-    # Only our own board uses the API, so its description is not served.
-    app = FastAPI(title="Waypoint", lifespan=lifespan, openapi_url=None)
+    app = FastAPI(
+        title="Waypoint",
+        lifespan=lifespan,
+        # Only our own board uses the API, so its description is not served.
+        openapi_url=None,
+        # FastAPI's own would record the address of every request, and some hold the ID of a trip.
+        telemetry={"tracing": False, "metrics": False, "logs": False},
+    )
     require_user = user_requirement(postgres)
     app.include_router(sign_in_routes(postgres, redis, settings))
     app.include_router(trip_routes(postgres, require_user))

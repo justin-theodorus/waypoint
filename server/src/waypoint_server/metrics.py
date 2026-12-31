@@ -34,6 +34,15 @@ class PropagationPath(StrEnum):
     REDIS = "redis"
 
 
+class CatchUpReason(StrEnum):
+    """Why a replica got operations from Postgres."""
+
+    OPEN = "open"
+    RECONNECT = "reconnect"
+    # The replica lacked some of what the server said is stored (ADR 0017).
+    COMPARISON = "comparison"
+
+
 ROOMS = Gauge("waypoint_rooms", "Trips that someone has open on this server")
 CONNECTIONS = Gauge("waypoint_connections", "Open WebSockets on this server")
 RECONNECTS = Counter(
@@ -49,6 +58,11 @@ PROPAGATION = Histogram(
         *(0.1, 0.125, 0.15, 0.175, 0.2, 0.225, 0.25, 0.3, 0.5, 1, 2.5, 5, 10),
     ),
 )
+CAUGHT_UP_OPERATIONS = Counter(
+    "waypoint_caught_up_operations",
+    "Operations that replicas lacked and got from Postgres, one by one or in a snapshot",
+    ["reason"],
+)
 LOG_OPERATIONS = Gauge(
     "waypoint_operation_log_operations", "Operations stored in Postgres, of all trips"
 )
@@ -59,6 +73,8 @@ LOG_BYTES = Gauge(
 # From zero, because a rate cannot show the first increase of a series that appears with it.
 for _path in PropagationPath:
     PROPAGATION.labels(_path)
+for _reason in CatchUpReason:
+    CAUGHT_UP_OPERATIONS.labels(_reason)
 
 
 @dataclass(frozen=True)
