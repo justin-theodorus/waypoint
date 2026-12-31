@@ -1,9 +1,11 @@
 import {
   idKey,
+  isTooFarAhead,
   type Operation,
   operationFromJson,
   operationToJson,
   Replica,
+  type ServerClock,
   type Snapshot,
   snapshotFromJson,
   snapshotToJson,
@@ -12,7 +14,13 @@ import {
 import type { Role } from '@/api'
 import { describeChanges } from '@/not-accepted/describeChanges'
 import { noteNotAccepted, tellNotAccepted } from '@/not-accepted/notAccepted'
-import { type OperationKey, transact, type Transaction } from '@/offline/database'
+import {
+  type OperationKey,
+  type SavedClock,
+  type SavedReplica,
+  transact,
+  type Transaction,
+} from '@/offline/database'
 import { dropTrip, tellTripGone } from '@/offline/savedUser'
 
 const REPLICA_ID_BYTES = 16
@@ -22,6 +30,7 @@ export type VersionVector = Readonly<Record<string, number>>
 
 interface Loaded {
   readonly replicaId: string
+  readonly copyId: string
   readonly replica: Replica
   /** What the replica started from, if anything. */
   readonly snapshot: Snapshot | null
@@ -65,8 +74,12 @@ export class LocalTrip {
     })
   }
 
-  get replicaId(): string {
-    return this.loaded.replicaId
+  /**
+   * Another one means that this tab must not go on with what it has: the copy belongs to a new
+   * replica, or its pending operations got new timestamps.
+   */
+  get copyId(): string {
+    return this.loaded.copyId
   }
 
   /** The operations that the server has not acknowledged, each after those it depends on. */
@@ -109,7 +122,7 @@ export class LocalTrip {
       const before = replica.versionVector()
       // Without this, a change to something that is not there could look like it was made.
       if (Object.keys(before).length === 0) throw new Error('the copy of the trip was lost')
-      make(replica, Date.now())
+      make(replica, await readTime(transaction, this.tripId))
       const made = replica.missingFrom(before)
       await Promise.all(
         made.flatMap((operation) => {
@@ -165,13 +178,14 @@ export class LocalTrip {
   /**
    * Take in what the server sent and save it. It is here at once, also if saving it fails.
    *
-   * Returns false if the replica was retired meanwhile, so that nothing was saved. Refresh then.
+   * Returns false if another tab replaced the copy meanwhile, so that nothing was saved. Refresh
+   * then.
    */
   async receive(received: Received): Promise<boolean> {
     this.takeIn(received)
     const { snapshot, ops } = received
     return transact('relaxed', async (transaction) => {
-      // Another tab may have emptied the saved copy, and these alone are not the whole trip.
+      // Another tab may have emptied it, and these alone are not the whole trip.
       if (!(await this.isCurrent(transaction))) return false
       if (snapshot) await this.saveSnapshot(transaction, snapshot)
       const store = transaction.objectStore('operations')
@@ -188,6 +202,71 @@ export class LocalTrip {
       if (!(await this.isCurrent(transaction))) return
       await transaction.objectStore('roles').put(role, [this.userId, this.tripId])
     })
+  }
+
+  /**
+   * Learn from a catch-up what the server has stored and what time it is there, before anything is
+   * sent. Pending operations that it would refuse as too far ahead get new timestamps. None of them
+   * was sent before, because an operation is sent only once it is no longer too far ahead
+   * (ADR 0023).
+   *
+   * If nothing was done, it returns why. After "replaced" by another tab, refresh. After "late",
+   * connect again: this answer is older than another tab's, which may have sent operations since.
+   */
+  async meetServer(
+    stored: VersionVector,
+    clock: ServerClock,
+  ): Promise<'met' | 'replaced' | 'late'> {
+    const loaded = await transact('strict', async (transaction) => {
+      const saved = await readSavedReplica(transaction)
+      if (!saved || copyIdOf(saved, this.tripId) !== this.copyId) return 'replaced'
+      const last = clockOf(saved, this.tripId)
+      const isLate = clock.serverMs < last.serverMs
+      // Also what other tabs saved and have not told yet.
+      const pending = await readPending(transaction, this.tripId, this.userId)
+      const needsRestamp = pending.some(
+        (each) => !isStored(each, stored) && isTooFarAhead(each, clock.serverMs),
+      )
+      if (needsRestamp && isLate) return 'late'
+      const store = transaction.objectStore('pending')
+      await Promise.all(
+        pending
+          .filter((operation) => isStored(operation, stored))
+          .map((operation) => store.delete(this.keyOf(operation))),
+      )
+      if (!isLate) {
+        const restampCount = last.restampCount + (needsRestamp ? 1 : 0)
+        const leadMs = Math.max(0, clock.leadMs)
+        const met = { serverMs: clock.serverMs, leadMs, restampCount }
+        await saveClock(transaction, saved, this.tripId, met)
+      }
+      // What was taken off already must not be taken off again.
+      if (needsRestamp) {
+        return this.restamp(transaction, { ...clock, leadMs: clock.leadMs - last.leadMs })
+      }
+      return { ...this.loaded, pending: this.pending.filter((each) => !isStored(each, stored)) }
+    })
+    if (typeof loaded === 'string') return loaded
+    this.loaded = loaded
+    return 'met'
+  }
+
+  private async restamp(transaction: Transaction, clock: ServerClock): Promise<Loaded> {
+    const all = await this.readAll(transaction)
+    const replica = withoutPending(all, this.userId)
+    const pending = replica.restamp(all.pending, clock)
+    await Promise.all(
+      pending.flatMap((operation) => {
+        const key = this.keyOf(operation)
+        const value = operationToJson(operation)
+        return [
+          transaction.objectStore('operations').put(value, key),
+          transaction.objectStore('pending').put(value, key),
+        ]
+      }),
+    )
+    const saved = await claimReplica(transaction, this.userId)
+    return { ...all, copyId: copyIdOf(saved, this.tripId), replica, pending }
   }
 
   /** Note what the server has stored, as the last sequence number of each replica. */
@@ -318,8 +397,8 @@ export class LocalTrip {
   }
 
   private async isCurrent(transaction: Transaction): Promise<boolean> {
-    const saved = await transaction.objectStore('replica').get(CURRENT)
-    return saved?.id === this.loaded.replicaId
+    const saved = await readSavedReplica(transaction)
+    return saved !== undefined && copyIdOf(saved, this.tripId) === this.copyId
   }
 
   private keyOf({ id }: Operation): OperationKey {
@@ -351,11 +430,17 @@ export async function startAsUser(userId: string): Promise<string[]> {
 }
 
 async function load(transaction: Transaction, tripId: string, userId: string): Promise<Loaded> {
-  const replicaId = await claimReplica(transaction, userId)
+  const saved = await claimReplica(transaction, userId)
   const snapshot = await readSnapshot(transaction, tripId, userId)
-  const replica = new Replica(replicaId, userId, snapshot ?? undefined)
+  const replica = new Replica(saved.id, userId, snapshot ?? undefined)
   replica.receive(await readOperations(transaction.objectStore('operations'), tripId, userId))
-  return { replicaId, replica, snapshot, pending: await readPending(transaction, tripId, userId) }
+  return {
+    replicaId: saved.id,
+    copyId: copyIdOf(saved, tripId),
+    replica,
+    snapshot,
+    pending: await readPending(transaction, tripId, userId),
+  }
 }
 
 /** The same replica with a snapshot, and with everything it already had. */
@@ -366,7 +451,7 @@ function startFrom(snapshot: Snapshot, loaded: Loaded, userId: string): Loaded {
   started.receive(replica.missingFrom(snapshot.versionVector))
   // Also those that were held until now.
   started.receive(pending)
-  return { replicaId, replica: started, snapshot, pending }
+  return { ...loaded, replica: started, snapshot }
 }
 
 /** The trip as the group has it, as far as this browser knows. */
@@ -396,14 +481,46 @@ async function readSnapshot(
   return saved === undefined ? null : snapshotFromJson(saved)
 }
 
-/** The ID of this browser's replica, which is a new one unless the user had it last. */
-async function claimReplica(transaction: Transaction, userId: string): Promise<string> {
-  const store = transaction.objectStore('replica')
-  const saved = await store.get(CURRENT)
-  if (saved?.userId === userId) return saved.id
-  const id = newReplicaId()
-  await store.put({ id, userId }, CURRENT)
-  return id
+const readSavedReplica = (transaction: Transaction): Promise<SavedReplica | undefined> =>
+  transaction.objectStore('replica').get(CURRENT)
+
+const clockOf = ({ clocks }: SavedReplica, tripId: string): SavedClock =>
+  clocks?.[tripId] ?? { serverMs: 0, leadMs: 0, restampCount: 0 }
+
+const copyIdOf = (saved: SavedReplica, tripId: string): string =>
+  `${saved.id} ${clockOf(saved, tripId).restampCount}`
+
+/** This browser's replica, which is a new one unless the user had it last. */
+async function claimReplica(transaction: Transaction, userId: string): Promise<SavedReplica> {
+  const saved = await readSavedReplica(transaction)
+  if (saved?.userId === userId) return saved
+  const claimed = { id: newReplicaId(), userId }
+  await transaction.objectStore('replica').put(claimed, CURRENT)
+  return claimed
+}
+
+async function saveClock(
+  transaction: Transaction,
+  saved: SavedReplica,
+  tripId: string,
+  clock: SavedClock,
+): Promise<void> {
+  const clocks = { ...saved.clocks, [tripId]: clock }
+  await transaction.objectStore('replica').put({ ...saved, clocks }, CURRENT)
+}
+
+/** The time for a change to a trip, by the clock here without how far that was ahead. */
+async function readTime(transaction: Transaction, tripId: string): Promise<number> {
+  const nowMs = Date.now()
+  const saved = await readSavedReplica(transaction)
+  if (!saved) return nowMs
+  const clock = clockOf(saved, tripId)
+  if (clock.leadMs > 0 && nowMs < clock.serverMs + clock.leadMs) {
+    // It was set back since the last catch-up, so it is probably right now.
+    await saveClock(transaction, saved, tripId, { ...clock, leadMs: 0 })
+    return nowMs
+  }
+  return nowMs - clock.leadMs
 }
 
 /** The pending operations by time. A retired replica may have some, and later ones need those. */

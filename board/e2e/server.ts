@@ -21,6 +21,10 @@ export interface RunningServer {
   addLongHistory(tripId: string, email: string, stopName: string): Promise<void>
   /** The IDs of all operations of a trip in Postgres, as text. */
   storedOperations(tripId: string): Promise<string[]>
+  /** The timestamp of each of them, by that ID. */
+  storedTimestamps(tripId: string): Promise<Record<string, string>>
+  /** Store an operation by this member that only a later version of the app can read. */
+  storeNewerOperation(tripId: string, email: string): Promise<void>
   stop(): Promise<void>
 }
 
@@ -31,6 +35,39 @@ with psycopg.connect(os.environ["WAYPOINT_DATABASE_URL"]) as database:
         "SELECT replica_id, seq FROM operations WHERE trip_id = %s", [sys.argv[1]]
     )
     print(json.dumps([f"{replica_id} {seq}" for replica_id, seq in rows]))
+`
+
+const LIST_TIMESTAMPS = `
+import json, os, sys, psycopg
+with psycopg.connect(os.environ["WAYPOINT_DATABASE_URL"]) as database:
+    rows = database.execute(
+        """
+        SELECT replica_id, seq, operation #>> '{timestamp,wall_ms}',
+            operation #>> '{timestamp,counter}'
+        FROM operations WHERE trip_id = %s
+        """,
+        [sys.argv[1]],
+    )
+    print(json.dumps({f"{replica_id} {seq}": f"{ms} {counter}" for replica_id, seq, ms, counter in rows}))
+`
+
+const STORE_NEWER = `
+import os, sys, uuid, psycopg
+from psycopg.types.json import Jsonb
+from waypoint_core import FORMAT_VERSION
+trip_id, email, replica_id = sys.argv[1], sys.argv[2], uuid.uuid4().hex
+with psycopg.connect(os.environ["WAYPOINT_DATABASE_URL"]) as database:
+    database.execute(
+        """
+        INSERT INTO replicas (trip_id, replica_id, user_id, last_seq)
+        SELECT %s, %s, id, 1 FROM users WHERE email = %s
+        """,
+        [trip_id, replica_id, email],
+    )
+    database.execute(
+        "INSERT INTO operations (trip_id, replica_id, seq, operation) VALUES (%s, %s, 1, %s)",
+        [trip_id, replica_id, Jsonb({"format_version": FORMAT_VERSION + 1})],
+    )
 `
 
 const BACKDATE = `
@@ -116,6 +153,11 @@ export async function startServer(): Promise<RunningServer> {
       },
       storedOperations: async (tripId) =>
         JSON.parse(await finish('python', '-c', LIST_OPERATIONS, tripId)) as string[],
+      storedTimestamps: async (tripId) =>
+        JSON.parse(await finish('python', '-c', LIST_TIMESTAMPS, tripId)) as Record<string, string>,
+      storeNewerOperation: async (tripId, email) => {
+        await finish('python', '-c', STORE_NEWER, tripId, email)
+      },
       stop: async () => {
         await board.close()
         await stopServer()

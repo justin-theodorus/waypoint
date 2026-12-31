@@ -37,6 +37,19 @@ const READ_COPY = `new Promise((resolve, reject) => {
   }
 })`
 
+/** The timestamp of every operation saved in this browser, by operation ID. Both are text. */
+export async function savedTimestamps(page: Page): Promise<Record<string, string>> {
+  const { operations } = await page.evaluate<{ operations: unknown[] }>(READ_COPY)
+  return Object.fromEntries(
+    operations
+      .map(operationFromJson)
+      .map(({ id, timestamp }) => [
+        `${id.replicaId} ${id.seq}`,
+        `${timestamp.wallMs} ${timestamp.counter}`,
+      ]),
+  )
+}
+
 const SAVE_PENDING = `new Promise((resolve, reject) => {
   const opening = indexedDB.open('waypoint')
   opening.onerror = () => reject(opening.error)

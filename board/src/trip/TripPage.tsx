@@ -2,8 +2,9 @@ import { ArrowLeft, UserPlus } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router'
 import { ApiError, deleteTrip, type Role, type User } from '@/api'
-import { Alert, AlertTitle } from '@/components/ui/alert'
+import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
+import { lookForUpdate } from '@/lookForUpdate'
 import { NotAcceptedChanges } from '@/not-accepted/NotAcceptedChanges'
 import { StorageWarning } from '@/offline/StorageWarning'
 import { Sharing } from '@/sharing/Sharing'
@@ -35,7 +36,7 @@ function OpenTrip({
   onSignedOut,
 }: Props & { tripId: string }) {
   const { sync, state } = useTripSync(tripId, user.id, signIns)
-  const { status, connection, trip, role } = state
+  const { status, connection, trip, role, isUpdateNeeded } = state
   const isUsable = status === 'open' || status === 'signed-out'
   const [isSharing, setIsSharing] = useState(false)
   const navigate = useNavigate()
@@ -43,6 +44,10 @@ function OpenTrip({
   useEffect(() => {
     if (status === 'signed-out') onSignedOut()
   }, [status, onSignedOut])
+
+  useEffect(() => {
+    if (isUpdateNeeded) lookForUpdate()
+  }, [isUpdateNeeded])
 
   async function deleteForEveryone() {
     try {
@@ -116,6 +121,17 @@ function Notice({ state }: { state: TripState }) {
           </AlertTitle>
         </Alert>
       )}
+      {state.isUpdateNeeded && (
+        <Alert>
+          <AlertTitle>
+            Reload the page and update Waypoint to see the latest changes to this trip.
+          </AlertTitle>
+          <AlertDescription>
+            Others use a newer version, whose changes this one cannot read. What you change still
+            reaches them.
+          </AlertDescription>
+        </Alert>
+      )}
       {message && (
         <Alert>
           <AlertTitle>{message}</AlertTitle>
@@ -125,7 +141,7 @@ function Notice({ state }: { state: TripState }) {
   )
 }
 
-function explain({ status, connection, trip, role }: TripState): string | null {
+function explain({ status, connection, trip, role, isUpdateNeeded }: TripState): string | null {
   switch (status) {
     case 'open':
       if (connection === 'offline') {
@@ -135,7 +151,7 @@ function explain({ status, connection, trip, role }: TripState): string | null {
           ? 'You are offline. Your changes are saved in this browser and sent when you are back online.'
           : 'You are offline. You see the trip as it was when you were last online.'
       }
-      return trip ? null : 'Opening the trip.'
+      return trip || isUpdateNeeded ? null : 'Opening the trip.'
     case 'signed-out':
       return trip ? null : 'This trip is not saved in this browser yet. Sign in to open it.'
     case 'no-access':

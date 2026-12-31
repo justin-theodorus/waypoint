@@ -9,7 +9,7 @@ import {
 } from '@waypoint/core'
 import type { Role } from '@/api'
 
-/** What the server sends. The time it sends with a catch-up is not used yet. */
+/** What the server sends. */
 export type ServerMessage =
   | {
       type: 'catchup'
@@ -18,6 +18,7 @@ export type ServerMessage =
       snapshot: Snapshot | null
       ops: Operation[]
       versionVector: Record<string, number>
+      serverMs: number
     }
   | { type: 'ops'; ops: Operation[] }
   | { type: 'vector'; versionVector: Record<string, number> }
@@ -37,6 +38,7 @@ export function readServerMessage(data: unknown): ServerMessage {
         snapshot: message.snapshot === undefined ? null : snapshotFromJson(message.snapshot),
         ops: readList(message.ops).map(operationFromJson),
         versionVector: readVersionVector(message.version_vector),
+        serverMs: readTime(message.server_time),
       }
     case 'ops':
       return { type: 'ops', ops: readList(message.ops).map(operationFromJson) }
@@ -100,6 +102,13 @@ function readVersionVector(value: unknown): Record<string, number> {
       return [replicaId, seq]
     }),
   )
+}
+
+function readTime(value: unknown): number {
+  if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 0) {
+    throw new Error('the message lacks a time')
+  }
+  return value
 }
 
 function readList(value: unknown): unknown[] {

@@ -9,22 +9,31 @@ import type { Role } from '@/api'
 import type { Received, VersionVector } from '@/offline/LocalTrip'
 import type { ConnectionStatus } from '@/trip/TripSync'
 
-/** What the tabs that have the same trip open tell each other. */
+/**
+ * What the tabs that have the same trip open tell each other.
+ *
+ * What a tab says about a copy means nothing to one with another copy (see LocalTrip.copyId).
+ */
 export type TabMessage =
   /** What a tab has, when it may have missed something. */
-  | { type: 'hello'; replicaId: string; versionVector: VersionVector }
+  | { type: 'hello'; copyId: string; versionVector: VersionVector }
   /** Pending operations that a tab has saved. */
-  | { type: 'made'; replicaId: string; ops: readonly Operation[] }
+  | { type: 'made'; copyId: string; ops: readonly Operation[] }
   /** What the server sent, or what a tab lacks. That may include pending operations. */
-  | ({ type: 'received'; replicaId: string } & Received)
+  | ({ type: 'received'; copyId: string } & Received)
   /** What the server has stored, as the last sequence number of each replica. */
   | { type: 'acknowledged'; versionVector: VersionVector }
-  /** How the tab with the connection is doing, and the role that it heard. */
-  | { type: 'connection'; connection: ConnectionStatus; role: Role | null }
+  /** How the tab with the connection is doing, and what else it heard. */
+  | {
+      type: 'connection'
+      connection: ConnectionStatus
+      role: Role | null
+      isUpdateNeeded: boolean
+    }
   /** The user has no access to the trip, and the saved copy is gone. */
   | { type: 'no-access' }
-  /** The saved copy belongs to this replica now. */
-  | { type: 'replaced'; replicaId: string; isRefused: boolean }
+  /** This is the saved copy now. */
+  | { type: 'replaced'; copyId: string; isRefused: boolean }
 
 /** Operations go as JSON, because another tab may still run an older version of the app. */
 export function writeTabMessage(message: TabMessage): object {

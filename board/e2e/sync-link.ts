@@ -2,7 +2,7 @@ import type { BrowserContext, WebSocketRoute } from '@playwright/test'
 
 interface OperationJson {
   id: { replica_id: string; seq: number }
-  timestamp: { wall_ms: number }
+  timestamp: { wall_ms: number; counter: number }
 }
 
 interface Message {
@@ -11,6 +11,8 @@ interface Message {
   ops?: OperationJson[]
   op_ids?: OperationJson['id'][]
   is_reconnect?: boolean
+  code?: string
+  server_time?: number
 }
 
 /** The connections to the sync server from every page of one browser, to cut and to listen to. */
@@ -23,6 +25,11 @@ export class SyncLink {
   losesNextOperations = false
   /** Whether the connection is cut once the server has said that something is wrong. */
   cutsAfterErrors = false
+  /** Whether operations from the board stay on the way, also when the connection is cut. */
+  holdsOperations = false
+  /** Whether the next catch-up is one from two minutes before the first, as in a tab that slept. */
+  isNextCatchUpLate = false
+  private held: (() => void)[] = []
   private isCut = false
   private open: WebSocketRoute[] = []
   private messages: { from: 'server' | 'board'; message: Message }[] = []
@@ -44,6 +51,12 @@ export class SyncLink {
     this.isCut = false
   }
 
+  /** Let the held operations arrive, in the order in which they were sent. */
+  releaseOperations(): void {
+    this.holdsOperations = false
+    for (const arrive of this.held.splice(0)) arrive()
+  }
+
   /** Forget what was sent so far. */
   clear(): void {
     this.messages = []
@@ -63,6 +76,18 @@ export class SyncLink {
   snapshotCount = () => this.messages.filter(({ message }) => message.snapshot).length
   /** When the operations that the board sent were made. */
   sentTimes = () => this.operations('board').map(({ timestamp }) => timestamp.wall_ms)
+  /** What the server said was wrong. */
+  errors = () =>
+    this.messages
+      .filter(({ message }) => message.type === 'error')
+      .map(({ message }) => message.code)
+  /** The operations that the board sent with different timestamps, which must never happen. */
+  sentDifferently = () => {
+    const sent = this.operations('board')
+    const versions = new Set(sent.map(({ id, timestamp }) => JSON.stringify([id, timestamp])))
+    const ids = [...versions].map((version) => version.slice(0, version.indexOf('}')))
+    return ids.filter((id, index) => ids.indexOf(id) !== index)
+  }
   /** The IDs of the operations that the server acknowledged, also if that got lost. */
   acknowledged = () =>
     this.messages
@@ -76,6 +101,11 @@ export class SyncLink {
       .flatMap(({ message }) => message.ops ?? [])
   }
 
+  private lateCatchUp(): string {
+    const first = this.messages.find(({ message }) => message.type === 'catchup')?.message
+    return JSON.stringify({ ...first, server_time: (first?.server_time ?? 0) - 2 * 60_000 })
+  }
+
   /** How many connections are open now. */
   openCount = () => this.open.length
 
@@ -85,11 +115,13 @@ export class SyncLink {
     this.open.push(socket)
     socket.onClose(() => {
       this.open = this.open.filter((each) => each !== socket)
-      void upstream.close()
+      if (!this.holdsOperations) void upstream.close()
     })
     socket.onMessage((data) => {
-      this.messages.push({ from: 'board', message: JSON.parse(data.toString()) as Message })
-      upstream.send(data)
+      const message = JSON.parse(data.toString()) as Message
+      this.messages.push({ from: 'board', message })
+      if (message.type === 'ops' && this.holdsOperations) this.held.push(() => upstream.send(data))
+      else upstream.send(data)
     })
     upstream.onMessage((data) => {
       const message = JSON.parse(data.toString()) as Message
@@ -101,6 +133,11 @@ export class SyncLink {
         return
       }
       if (message.type === 'error' && this.cutsAfterErrors) this.isCut = true
+      if (message.type === 'catchup' && this.isNextCatchUpLate) {
+        this.isNextCatchUpLate = false
+        socket.send(this.lateCatchUp())
+        return
+      }
       socket.send(data)
     })
   }
