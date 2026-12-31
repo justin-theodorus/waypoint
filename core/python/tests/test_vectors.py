@@ -2,10 +2,12 @@
 
 import json
 from pathlib import Path
-from typing import Any
+from typing import Any, get_args
 
 import pytest
 from waypoint_core import (
+    FORMAT_VERSION,
+    Change,
     EqualSplit,
     InvalidOperationError,
     OperationId,
@@ -126,7 +128,15 @@ def in_any_order(snapshot: dict[str, Any]) -> dict[str, Any]:
     return {**snapshot, "operations": sorted(map(write_text, snapshot["operations"]))}
 
 
-TRIPS = {path.stem: read_vectors(f"trips/{path.name}") for path in (VECTORS / "trips").iterdir()}
+def read_directory(name: str) -> dict[str, dict[str, Any]]:
+    return {path.stem: read_vectors(f"{name}/{path.name}") for path in (VECTORS / name).iterdir()}
+
+
+FORMATS = read_directory("formats")
+TRIPS = {
+    **read_directory("trips"),
+    **{f"format-{version}": vector for version, vector in FORMATS.items()},
+}
 REFUSED = read_vectors("refused-operations.json")
 REFUSED_SNAPSHOTS = read_vectors("refused-snapshots.json")
 
@@ -162,6 +172,17 @@ def test_reverse_order_with_duplicates_gives_the_same_trip(vector: dict[str, Any
     if "snapshot" in last:
         snapshot = snapshot_to_json(replica.snapshot())
         assert in_any_order(snapshot) == in_any_order(last["snapshot"])
+
+
+def test_every_format_is_kept() -> None:
+    assert FORMATS.keys() == {str(version) for version in range(1, FORMAT_VERSION + 1)}
+    newest = FORMATS[str(FORMAT_VERSION)]
+    operations = [
+        operation_from_json(value)
+        for value in (*newest["start_from"]["operations"], *newest["steps"][0]["receive"])
+    ]
+    assert {operation.format_version for operation in operations} == {FORMAT_VERSION}
+    assert {type(operation.change) for operation in operations} == {*get_args(Change.__value__)}
 
 
 @pytest.mark.parametrize(
@@ -204,3 +225,31 @@ def test_accepts_the_snapshot_that_refused_ones_are_made_from() -> None:
 def test_refuses_the_snapshots_that_the_other_language_refuses(replace: dict[str, object]) -> None:
     with pytest.raises(InvalidOperationError):
         snapshot_from_json({**REFUSED_SNAPSHOTS["snapshot"], **replace})
+
+
+@pytest.mark.parametrize(
+    "case",
+    [
+        pytest.param(case, id=case["description"])
+        for case in read_vectors("restamped-operations.json")["cases"]
+    ],
+)
+def test_corrects_the_timestamps_of_pending_operations(case: dict[str, Any]) -> None:
+    replica = Replica(READER_ID, "f00d")
+    replica.receive(map(operation_from_json, case["known"]))
+
+    restamped = replica.restamp(
+        map(operation_from_json, case["pending"]),
+        server_ms=case["server_ms"],
+        lead_ms=case["lead_ms"],
+    )
+
+    written = [operation_to_json(each) for each in restamped]
+    assert [{"id": each["id"], "timestamp": each["timestamp"]} for each in written] == case[
+        "restamped"
+    ]
+    # Nothing else about them changes.
+    pending = {write_text(each["id"]): each for each in case["pending"]}
+    for each in written:
+        original = pending[write_text(each["id"])]
+        assert each == {**original, "timestamp": each["timestamp"]}

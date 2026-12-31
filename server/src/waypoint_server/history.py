@@ -4,10 +4,12 @@ import json
 import time
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from typing import Any
 
 from psycopg import AsyncConnection
 from psycopg.types.json import Jsonb
 from waypoint_core import (
+    MAX_CLOCK_LEAD_MS,
     InvalidOperationError,
     Operation,
     OperationId,
@@ -20,7 +22,6 @@ from waypoint_server.users import ID_LENGTH, User
 
 # Enough for the longest notes that the app allows, whatever the characters.
 MAX_OPERATION_BYTES = 32 * 1024
-MAX_CLOCK_LEAD_MS = 60 * 1000
 
 
 class RejectedError(Exception):
@@ -154,7 +155,7 @@ async def read_log_size(connection: AsyncConnection) -> tuple[int, int]:
 
 async def find_missing_operations(
     connection: AsyncConnection, trip_id: str, version_vector: Mapping[str, int]
-) -> list[dict[str, object]]:
+) -> list[dict[str, Any]]:
     """The operations that a replica with this version vector lacks, in an order to apply."""
     cursor = await connection.execute(
         """
@@ -170,6 +171,11 @@ async def find_missing_operations(
         [Jsonb(dict(version_vector)), trip_id],
     )
     return [operation for (operation,) in await cursor.fetchall()]
+
+
+def newest_format(operations: Sequence[Mapping[str, Any]]) -> int:
+    """The newest format of these operations, which an app must know to read them all."""
+    return max((operation["format_version"] for operation in operations), default=1)
 
 
 async def _lock_replica(connection: AsyncConnection, trip_id: str, replica_id: str) -> None:

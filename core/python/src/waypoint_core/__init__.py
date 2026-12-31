@@ -5,6 +5,7 @@ from waypoint_core.ids import is_hex_id
 from waypoint_core.operations import (
     FORMAT_VERSION,
     MAX_AMOUNT,
+    MAX_CLOCK_LEAD_MS,
     AddDay,
     AddExpense,
     AddStop,
@@ -54,6 +55,7 @@ from waypoint_core.serialization import (
 __all__ = [
     "FORMAT_VERSION",
     "MAX_AMOUNT",
+    "MAX_CLOCK_LEAD_MS",
     "AddDay",
     "AddExpense",
     "AddStop",

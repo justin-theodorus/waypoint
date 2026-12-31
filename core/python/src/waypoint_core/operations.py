@@ -11,6 +11,8 @@ FORMAT_VERSION = 1
 MAX_INTEGER = 2**53 - 1
 # In minor units. JavaScript can then add up 9,000 of the largest expenses exactly.
 MAX_AMOUNT = 10**12
+# How far ahead of the server's clock an operation may be (ADR 0001).
+MAX_CLOCK_LEAD_MS = 60 * 1000
 
 type TripField = Literal["name", "start_date", "destination"]
 type StopField = Literal["name", "time", "notes", "link"]

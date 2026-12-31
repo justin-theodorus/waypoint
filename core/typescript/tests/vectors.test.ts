@@ -40,6 +40,17 @@ interface RefusedSnapshotVectors {
   refused: { description: string; replace: Record<string, unknown> }[]
 }
 
+interface RestampedVectors {
+  cases: {
+    description: string
+    known: unknown[]
+    pending: { id: object }[]
+    server_ms: number
+    lead_ms: number
+    restamped: { id: object; timestamp: object }[]
+  }[]
+}
+
 const VECTORS = new URL('../../vectors/', import.meta.url)
 // No vector has operations from this replica.
 const READER_ID = 'f'
@@ -61,10 +72,13 @@ function inAnyOrder(snapshot: SnapshotJson) {
   return { ...snapshot, operations: operations.toSorted() }
 }
 
-const trips = readdirSync(new URL('trips/', VECTORS)).map((file) => {
-  const { start_from: startFrom, steps } = readVectors(`trips/${file}`) as TripVector
-  return { file, startFrom, steps }
-})
+const trips = ['trips', 'formats'].flatMap((directory) =>
+  readdirSync(new URL(`${directory}/`, VECTORS)).map((name) => {
+    const file = `${directory}/${name}`
+    const { start_from: startFrom, steps } = readVectors(file) as TripVector
+    return { file, startFrom, steps }
+  }),
+)
 const { operations } = readVectors('operations.json') as OperationVectors
 const { operation: accepted, refused } = readVectors('refused-operations.json') as RefusedVectors
 
@@ -113,6 +127,27 @@ describe('operation JSON', () => {
 
   it.each(refused)('refuses $description', ({ replace }) => {
     expect(() => operationFromJson({ ...accepted, ...replace })).toThrow(InvalidOperationError)
+  })
+})
+
+describe('pending operations', () => {
+  const { cases } = readVectors('restamped-operations.json') as RestampedVectors
+
+  it.each(cases)('get the right timestamps after $description', (vector) => {
+    const replica = makeReader(undefined)
+    replica.receive(vector.known.map(operationFromJson))
+
+    const restamped = replica.restamp(vector.pending.map(operationFromJson), {
+      serverMs: vector.server_ms,
+      leadMs: vector.lead_ms,
+    })
+
+    // Nothing else about them changes.
+    const expected = vector.restamped.map((each) => {
+      const id = JSON.stringify(each.id)
+      return { ...vector.pending.find((other) => JSON.stringify(other.id) === id), ...each }
+    })
+    expect(restamped.map(operationToJson)).toStrictEqual(expected)
   })
 })
 

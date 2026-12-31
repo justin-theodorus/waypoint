@@ -27,10 +27,26 @@ export interface NotAccepted {
 
 type TripKey = [userId: string, tripId: string]
 
+export interface SavedReplica {
+  readonly id: string
+  readonly userId: string
+  /** By trip, because the operations of each are corrected at its own catch-up (ADR 0023). */
+  readonly clocks?: Readonly<Record<string, SavedClock>>
+}
+
+export interface SavedClock {
+  /** The server's time at the last catch-up. */
+  readonly serverMs: number
+  /** How much is taken off the clock here for new changes. Zero if it was slow. */
+  readonly leadMs: number
+  /** How often pending operations got new timestamps. */
+  readonly restampCount: number
+}
+
 /** Everything Waypoint keeps in this browser profile. Operations are JSON, as they are sent. */
 interface Schema extends DBSchema {
   /** The one replica here, under CURRENT. It belongs to whoever signed in last. */
-  replica: { key: string; value: { id: string; userId: string } }
+  replica: { key: string; value: SavedReplica }
   /** With the snapshot, the full copy of each trip. Pending operations are included. */
   operations: { key: OperationKey; value: unknown }
   pending: { key: OperationKey; value: unknown }

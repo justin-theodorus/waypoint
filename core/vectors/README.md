@@ -10,6 +10,8 @@ The Python and TypeScript cores must both pass these files, so that they merge e
 | `operations.json` | The exact text of operations, without spaces between keys and values |
 | `refused-operations.json` | A valid operation, and replacements for its keys that make it invalid |
 | `refused-snapshots.json` | The same for snapshots |
+| `restamped-operations.json` | Pending operations, the server's clock, and the timestamps they must get |
+| `formats/<version>.json` | A trip in each operation format there has been |
 
 ## Trips
 
@@ -23,3 +25,7 @@ Each file is one scenario with a `description` and `steps`. One replica takes th
 Work out the expected trip from the rules in [docs/adr](../../docs/adr), not by copying what a core returns.
 
 Python refuses integers written as `1.0` or `1e3`. JavaScript cannot tell them from `1` and `1000`, so no vector has them.
+
+## Formats
+
+Each file in `formats` has the same form as a trip, and every kind of change that its format has. Never edit or remove one: apps that write that format may come back at any time, and both cores and the server must still read it. A new format gets a new file.

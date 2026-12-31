@@ -8,6 +8,7 @@ import {
   compareTimestamps,
   FORMAT_VERSION,
   idKey,
+  isTooFarAhead,
   type Location,
   nextTimestamp,
   type Operation,
@@ -21,7 +22,7 @@ import {
   travellersIn,
   type TripField,
 } from './operations.ts'
-import { Registers } from './registers.ts'
+import { comparePrecedence, Registers } from './registers.ts'
 import { operationFromJson, operationToJson } from './serialization.ts'
 
 /**
@@ -87,6 +88,12 @@ export interface Trip {
 /** When a change is made: the wall clock in milliseconds since the Unix epoch. */
 export interface ChangeTime {
   readonly nowMs: number
+}
+
+/** The server's time, and how far the clock that operations were made with is ahead of it. */
+export interface ServerClock {
+  readonly serverMs: number
+  readonly leadMs: number
 }
 
 /** Where a day goes: directly after another one, or first if after is null. */
@@ -341,6 +348,31 @@ export class Replica {
         for (const released of this.release(candidate.id)) arrived.push(released)
       }
     }
+  }
+
+  /**
+   * Take in pending operations, after correcting those that a wrong clock put in the future.
+   *
+   * An operation too far ahead of the server gets the time at which it was really made, but always
+   * comes after everything else here. Returns all of them in their original order, as they are now.
+   *
+   * No other replica may have them (ADR 0023), and neither may this one.
+   */
+  restamp(operations: Iterable<Operation>, { serverMs, leadMs }: ServerClock): Operation[] {
+    const restamped: Operation[] = []
+    // Not this.latest, which leaves out what is held.
+    let { latest } = this
+    for (const operation of [...operations].toSorted(comparePrecedence)) {
+      if (this.has(operation.id)) throw new Error('the operation already has its timestamp here')
+      const madeMs = Math.min(operation.timestamp.wallMs - leadMs, serverMs)
+      const timestamp = isTooFarAhead(operation, serverMs)
+        ? nextTimestamp(latest, madeMs)
+        : operation.timestamp
+      if (compareTimestamps(timestamp, latest) > 0) latest = timestamp
+      restamped.push({ ...operation, timestamp })
+    }
+    this.receive(restamped)
+    return restamped
   }
 
   trip(): Trip {

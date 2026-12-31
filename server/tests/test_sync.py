@@ -33,6 +33,7 @@ from .sync_client import (
 )
 
 MINUTE_MS = 60_000
+DAY_MS = 24 * 60 * MINUTE_MS
 MAX_OPERATIONS_PER_MESSAGE = 100
 
 
@@ -420,6 +421,22 @@ def test_operations_that_no_replica_should_send_are_refused(
         assert later.receive() == ack_of(day)
 
 
+def test_operations_made_with_a_clock_that_is_a_day_fast_are_refused_and_a_day_slow_accepted(
+    server: Server, create_users: CreateUsers
+) -> None:
+    [ada] = create_users(1)
+    trip_id = create_trip(server, ada)
+    with join_trip(server, ada, trip_id) as connection:
+        for lead_ms, is_accepted in [(-DAY_MS, True), (MINUTE_MS - 5_000, True), (DAY_MS, False)]:
+            replica = Replica(uuid4().hex, ada.id)
+            name = replica.set_trip_field("name", "Porto", now_ms=now_ms() + lead_ms)
+            connection.send_operations(name)
+
+            answer = connection.receive()
+            assert (answer == ack_of(name)) == is_accepted
+    assert refused_ids(answer, "refused") == [asdict(name.id)]
+
+
 def test_a_long_note_is_accepted(server: Server, create_users: CreateUsers) -> None:
     [ada] = create_users(1)
     trip_id = create_trip(server, ada)
@@ -483,6 +500,7 @@ HELLO = {"type": "hello", "trip_id": "ab" * 16, "version_vector": {}, "format_ve
         json.dumps({**HELLO, "version_vector": {"\0": 1}}),
         json.dumps({**HELLO, "version_vector": {"ab": 2**70}}),
         json.dumps({**HELLO, "format_version": "1"}),
+        json.dumps({**HELLO, "format_version": 0}),
         json.dumps({**HELLO, "is_reconnect": "yes"}),
         json.dumps({"type": "vector", "version_vector": {}}),
     ],

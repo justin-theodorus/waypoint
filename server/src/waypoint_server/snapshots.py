@@ -7,11 +7,13 @@ import sys
 from collections.abc import AsyncIterator, Mapping
 from contextlib import asynccontextmanager, suppress
 from dataclasses import dataclass
+from typing import Any
 
 from psycopg import AsyncConnection
 from psycopg.types.json import Json, Jsonb
 from psycopg_pool import AsyncConnectionPool
 from waypoint_core import (
+    FORMAT_VERSION,
     Replica,
     operation_from_json,
     snapshot_from_json,
@@ -22,6 +24,7 @@ from waypoint_server.history import (
     count_lacking,
     count_operations,
     find_missing_operations,
+    newest_format,
     read_version_vector,
 )
 from waypoint_server.users import new_id
@@ -39,30 +42,44 @@ class CatchUp:
     # As JSON text, or None if the operations are enough.
     snapshot: str | None
     # In an order to apply, after the snapshot.
-    operations: list[dict[str, object]]
+    operations: list[dict[str, Any]]
     # What was stored at the time. The operations may include later ones.
     version_vector: dict[str, int]
     # How many operations the newest snapshot covers, also if the replica does not need it.
     covered_count: int
+    # Whether the operations were left out, because the app that asked cannot read them all.
+    needs_update: bool = False
 
 
 async def read_catch_up(
-    connection: AsyncConnection, trip_id: str, version_vector: Mapping[str, int]
+    connection: AsyncConnection,
+    trip_id: str,
+    version_vector: Mapping[str, int],
+    format_version: int = FORMAT_VERSION,
 ) -> CatchUp:
     """What a replica with this version vector lacks. A new replica gets a snapshot if there is one.
 
     With a snapshot come all operations after it, also those that the replica has already.
+
+    An app that knows formats up to this one gets nothing newer, and no part of what it lacks if
+    some of that is newer (ADR 0024).
     """
     snapshot: str | None = None
     covered, held_count = await _read_covered(connection, trip_id)
     if count_lacking(covered, version_vector) >= max(OPERATIONS_PER_SNAPSHOT, held_count):
         cursor = await connection.execute(
-            "SELECT version_vector, snapshot::text FROM snapshots WHERE trip_id = %s", [trip_id]
+            """
+            SELECT version_vector, snapshot::text FROM snapshots
+            WHERE trip_id = %s AND (snapshot ->> 'format_version')::int <= %s
+            """,
+            [trip_id, format_version],
         )
         if row := await cursor.fetchone():
             version_vector, snapshot = row
     stored = await read_version_vector(connection, trip_id)
     operations = await find_missing_operations(connection, trip_id, version_vector)
+    if newest_format(operations) > format_version:
+        return CatchUp(None, [], stored, count_operations(covered), needs_update=True)
     return CatchUp(snapshot, operations, stored, count_operations(covered))
 
 

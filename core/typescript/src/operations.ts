@@ -1,6 +1,8 @@
 export const FORMAT_VERSION = 1
 /** In minor units. JavaScript can then add up 9,000 of the largest expenses exactly. */
 export const MAX_AMOUNT = 1_000_000_000_000
+/** How far ahead of the server's clock an operation may be (ADR 0001). */
+const MAX_CLOCK_LEAD_MS = 60_000
 
 export const TRIP_FIELDS = ['name', 'start_date', 'destination'] as const
 export const STOP_FIELDS = ['name', 'time', 'notes', 'link'] as const
@@ -278,6 +280,11 @@ export function compareTimestamps(a: Timestamp, b: Timestamp): number {
 }
 
 /** The timestamp of a change made at nowMs, always later than the latest one. */
+/** Whether the server would refuse the operation at this time by its clock. */
+export function isTooFarAhead({ timestamp }: Operation, serverMs: number): boolean {
+  return timestamp.wallMs > serverMs + MAX_CLOCK_LEAD_MS
+}
+
 export function nextTimestamp(latest: Timestamp, nowMs: number): Timestamp {
   if (nowMs > latest.wallMs) return { wallMs: nowMs, counter: 0 }
   if (latest.counter < Number.MAX_SAFE_INTEGER) {
