@@ -234,7 +234,9 @@ test('nothing is sent for one user while another is signed in', async ({ browser
 
   await signIn(ada.context(), server, graceSession)
   link.restore()
-  await expect(ada.getByLabel('Email')).toBeVisible()
+  // The page now shows the trip as Grace has it.
+  await expect(stopsOn(ada, 1)).toHaveCount(0)
+  await expect(connection(ada)).toHaveText('Online')
   expect(link.sent()).toEqual([])
 
   await ada.context().addCookies(adaCookies)

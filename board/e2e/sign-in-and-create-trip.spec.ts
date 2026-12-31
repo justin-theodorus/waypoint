@@ -55,6 +55,7 @@ test('someone whose session has ended is asked to sign in again', async ({ page,
   await page.context().clearCookies()
 
   await page.getByRole('button', { name: 'Create trip' }).click()
+  await page.getByRole('button', { name: 'Sign in' }).click()
 
-  await expect(page.getByLabel('Email')).toBeVisible()
+  await expect(page.getByLabel('Email')).toHaveValue('katherine@example.com')
 })

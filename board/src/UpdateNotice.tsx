@@ -1,3 +1,4 @@
+import { useEffect } from 'react'
 import { useRegisterSW } from 'virtual:pwa-register/react'
 import { Alert, AlertAction, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
@@ -11,6 +12,8 @@ export function UpdateNotice() {
     onRegisteredSW: (_url, registration) => registration && lookForUpdates(registration),
     onRegisterError: (error) => console.error('Waypoint will not open without a network', error),
   })
+
+  useReloadOnUpdate()
 
   if (!isReady) return null
   return (
@@ -27,6 +30,22 @@ export function UpdateNotice() {
       </AlertAction>
     </Alert>
   )
+}
+
+/** The plugin misses tabs that are open since the first visit or in the background. */
+function useReloadOnUpdate(): void {
+  useEffect(() => {
+    // Browsers offer it only over HTTPS and on localhost.
+    const serviceWorker: ServiceWorkerContainer | undefined = navigator.serviceWorker
+    // The first one to take over this page is no update.
+    let isControlled = Boolean(serviceWorker?.controller)
+    const onChange = () => {
+      if (isControlled) location.reload()
+      isControlled = true
+    }
+    serviceWorker?.addEventListener('controllerchange', onChange)
+    return () => serviceWorker?.removeEventListener('controllerchange', onChange)
+  }, [])
 }
 
 /** The browser looks only when a page loads, and an installed app can stay open for weeks. */

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { ApiError, createTrip, getTrips, type NewTrip, type Trip } from '@/api'
-import { readTrips, saveTrips } from '@/offline/savedLists'
+import { readTrips, saveTrips } from '@/offline/savedUser'
 
 interface Options {
   readonly userId: string

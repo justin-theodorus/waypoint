@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { ApiError, getMe, type User } from '@/api'
-import { readUser, saveUser } from '@/offline/savedLists'
+import { readUser, saveUser } from '@/offline/savedUser'
 
 export type Session =
   | { status: 'loading' }
