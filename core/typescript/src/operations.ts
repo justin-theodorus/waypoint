@@ -1,16 +1,10 @@
-import { isCalendarDate } from './dates.ts'
-import { isHexId } from './ids.ts'
-
 export const FORMAT_VERSION = 1
+/** In minor units. JavaScript can then add up 9,000 of the largest expenses exactly. */
+export const MAX_AMOUNT = 1_000_000_000_000
 
-const TRIP_FIELDS = ['name', 'start_date', 'destination'] as const
-const STOP_FIELDS = ['name', 'time', 'notes', 'link'] as const
-const SIDES = ['left', 'right'] as const
-// Postgres cannot store NUL in text, and half of a surrogate pair cannot be written as UTF-8.
-const UNSTORABLE = /[\0\p{Surrogate}]/u
-const TIME = /^(?:[01][0-9]|2[0-3]):[0-5][0-9]$/
-// People click links, so nothing that a browser would run.
-const LINK_START = /^https?:\/\//
+export const TRIP_FIELDS = ['name', 'start_date', 'destination'] as const
+export const STOP_FIELDS = ['name', 'time', 'notes', 'link'] as const
+export const SIDES = ['left', 'right'] as const
 
 /** Field names, sides and change types are written as they are in JSON. */
 export type TripField = (typeof TRIP_FIELDS)[number]
@@ -139,6 +133,90 @@ export interface RestoreStop {
   readonly stop: OperationId
 }
 
+/** Add a traveller, who takes the ID of this operation. */
+export interface AddTraveller {
+  readonly type: 'add_traveller'
+  readonly name: string
+}
+
+export interface SetTravellerName {
+  readonly type: 'set_traveller_name'
+  readonly traveller: OperationId
+  readonly name: string
+}
+
+/** Link a traveller to a member, by the ID of that user, or to nobody with null. */
+export interface SetTravellerMember {
+  readonly type: 'set_traveller_member'
+  readonly traveller: OperationId
+  readonly member: string | null
+}
+
+/** Take a traveller off the trip until restored (ADR 0003). Their expenses stay. */
+export interface DeleteTraveller {
+  readonly type: 'delete_traveller'
+  readonly traveller: OperationId
+}
+
+/** Bring a deleted traveller back, with every change made to them meanwhile. */
+export interface RestoreTraveller {
+  readonly type: 'restore_traveller'
+  readonly traveller: OperationId
+}
+
+/** Split an amount equally. Whoever has the lowest IDs carries the leftover units (ADR 0011). */
+export interface EqualSplit {
+  readonly type: 'equal'
+  readonly travellers: readonly OperationId[]
+}
+
+/** What one traveller carries of an expense, in minor units. */
+export interface Share {
+  readonly traveller: OperationId
+  readonly amount: number
+}
+
+/** Split an amount into shares, which must add up to it. */
+export interface ExactSplit {
+  readonly type: 'exact'
+  readonly shares: readonly Share[]
+}
+
+export type Split = EqualSplit | ExactSplit
+
+/** A complete statement of an expense, in whole minor units of a currency such as EUR. */
+export interface Revision {
+  readonly amount: number
+  readonly currency: string
+  readonly payer: OperationId
+  readonly split: Split
+}
+
+/** Add an expense, which takes the ID of this operation. */
+export interface AddExpense {
+  readonly type: 'add_expense'
+  readonly revision: Revision
+}
+
+/** Add a revision to an expense. Only the latest one counts. */
+export interface CorrectExpense {
+  readonly type: 'correct_expense'
+  readonly expense: OperationId
+  readonly revision: Revision
+}
+
+/** Take an expense off the trip and out of the balances until it is restored (ADR 0003). */
+export interface DeleteExpense {
+  readonly type: 'delete_expense'
+  readonly expense: OperationId
+}
+
+/** Bring a deleted expense back, with the latest revision added to it. */
+export interface RestoreExpense {
+  readonly type: 'restore_expense'
+  readonly expense: OperationId
+}
+
 export type Change =
   | SetTripField
   | AddDay
@@ -152,6 +230,15 @@ export type Change =
   | SetVote
   | DeleteStop
   | RestoreStop
+  | AddTraveller
+  | SetTravellerName
+  | SetTravellerMember
+  | DeleteTraveller
+  | RestoreTraveller
+  | AddExpense
+  | CorrectExpense
+  | DeleteExpense
+  | RestoreExpense
 
 /** One change to a trip, made by one replica and attributed to one user. */
 export interface Operation {
@@ -198,10 +285,26 @@ export function nextTimestamp(latest: Timestamp, nowMs: number): Timestamp {
   return { wallMs: latest.wallMs + 1, counter: 0 }
 }
 
+function travellersInSplit(split: Split): readonly OperationId[] {
+  return split.type === 'equal' ? split.travellers : split.shares.map((share) => share.traveller)
+}
+
+/** Everyone who is part of an expense. The payer can be there twice. */
+export function travellersIn({ payer, split }: Revision): OperationId[] {
+  return [payer, ...travellersInSplit(split)]
+}
+
+/** Whether one traveller paid entirely for another. */
+export function isRepayment({ payer, split }: Revision): boolean {
+  const [only, ...others] = travellersInSplit(split)
+  return only !== undefined && others.length === 0 && idKey(only) !== idKey(payer)
+}
+
 /** The operations that must be here before this change can be applied. */
 export function references(change: Change): OperationId[] {
   switch (change.type) {
     case 'set_trip_field':
+    case 'add_traveller':
       return []
     case 'add_day':
       return placeReferences(change.place)
@@ -220,6 +323,18 @@ export function references(change: Change): OperationId[] {
     case 'delete_stop':
     case 'restore_stop':
       return [change.stop]
+    case 'set_traveller_name':
+    case 'set_traveller_member':
+    case 'delete_traveller':
+    case 'restore_traveller':
+      return [change.traveller]
+    case 'add_expense':
+      return travellersIn(change.revision)
+    case 'correct_expense':
+      return [change.expense, ...travellersIn(change.revision)]
+    case 'delete_expense':
+    case 'restore_expense':
+      return [change.expense]
   }
 }
 
@@ -229,376 +344,4 @@ function placeReferences(place: Place): OperationId[] {
 
 function optionalReference(id: OperationId | null): OperationId[] {
   return id ? [id] : []
-}
-
-/** The operation as a JSON object, with its keys always in the same order (ADR 0009). */
-export function operationToJson(operation: Operation): Record<string, unknown> {
-  return {
-    format_version: operation.formatVersion,
-    id: idToJson(operation.id),
-    timestamp: timestampToJson(operation.timestamp),
-    author: operation.author,
-    change: changeToJson(operation.change),
-  }
-}
-
-/** The snapshot as a JSON object. */
-export function snapshotToJson(snapshot: Snapshot): Record<string, unknown> {
-  // Sorted, so that the text does not depend on the order in which replicas were heard.
-  const versionVector = Object.entries(snapshot.versionVector).toSorted(([a], [b]) =>
-    a < b ? -1 : 1,
-  )
-  return {
-    format_version: FORMAT_VERSION,
-    version_vector: Object.fromEntries(versionVector),
-    latest_timestamp: timestampToJson(snapshot.latestTimestamp),
-    operations: snapshot.operations.map(operationToJson),
-  }
-}
-
-function changeToJson(change: Change): Record<string, unknown> {
-  switch (change.type) {
-    case 'set_trip_field':
-      return { type: change.type, field: change.field, value: change.value }
-    case 'add_day':
-      return { type: change.type, place: placeToJson(change.place) }
-    case 'move_day':
-      return { type: change.type, day: idToJson(change.day), place: placeToJson(change.place) }
-    case 'delete_day':
-    case 'restore_day':
-      return { type: change.type, day: idToJson(change.day) }
-    case 'add_stop':
-      return {
-        type: change.type,
-        day: optionalIdToJson(change.day),
-        place: placeToJson(change.place),
-      }
-    case 'move_stop':
-      return {
-        type: change.type,
-        stop: idToJson(change.stop),
-        day: optionalIdToJson(change.day),
-        place: placeToJson(change.place),
-      }
-    case 'set_stop_field':
-      return {
-        type: change.type,
-        stop: idToJson(change.stop),
-        field: change.field,
-        value: change.value,
-      }
-    case 'set_stop_location':
-      return {
-        type: change.type,
-        stop: idToJson(change.stop),
-        location: change.location && locationToJson(change.location),
-      }
-    case 'set_vote':
-      return { type: change.type, stop: idToJson(change.stop), value: change.value }
-    case 'delete_stop':
-    case 'restore_stop':
-      return { type: change.type, stop: idToJson(change.stop) }
-  }
-}
-
-function optionalIdToJson(id: OperationId | null): Record<string, unknown> | null {
-  return id && idToJson(id)
-}
-
-function idToJson(id: OperationId): Record<string, unknown> {
-  return { replica_id: id.replicaId, seq: id.seq }
-}
-
-function timestampToJson(timestamp: Timestamp): Record<string, unknown> {
-  return { wall_ms: timestamp.wallMs, counter: timestamp.counter }
-}
-
-function placeToJson(place: Place): Record<string, unknown> {
-  return { parent: optionalIdToJson(place.parent), side: place.side }
-}
-
-function locationToJson(location: Location): Record<string, unknown> {
-  return { latitude_e6: location.latitudeE6, longitude_e6: location.longitudeE6 }
-}
-
-/** Read a parsed JSON value, throwing InvalidOperationError unless it is a valid operation. */
-export function operationFromJson(value: unknown): Operation {
-  const json = readVersionedObject('operation', value, [
-    'format_version',
-    'id',
-    'timestamp',
-    'author',
-    'change',
-  ])
-  const operation: Operation = {
-    id: readId('id', json.id),
-    timestamp: readTimestamp('timestamp', json.timestamp),
-    author: readHexId('author', json.author),
-    change: readChange(json.change),
-    formatVersion: readFormatVersion(json.format_version),
-  }
-  const { replicaId, seq } = operation.id
-  // Such an operation would be held forever, along with everything after it.
-  if (references(operation.change).some((id) => id.replicaId === replicaId && id.seq >= seq)) {
-    throw new InvalidOperationError('an operation can only refer to earlier ones')
-  }
-  return operation
-}
-
-/** Read a parsed JSON value, throwing InvalidOperationError unless it is a valid snapshot. */
-export function snapshotFromJson(value: unknown): Snapshot {
-  const json = readVersionedObject('snapshot', value, [
-    'format_version',
-    'version_vector',
-    'latest_timestamp',
-    'operations',
-  ])
-  if (!Array.isArray(json.operations)) {
-    throw new InvalidOperationError('a snapshot needs a list of operations')
-  }
-  const snapshot: Snapshot = {
-    versionVector: readVersionVector(json.version_vector),
-    latestTimestamp: readTimestamp('latest_timestamp', json.latest_timestamp),
-    operations: json.operations.map(operationFromJson),
-  }
-  requireLoadable(snapshot)
-  return snapshot
-}
-
-function requireLoadable({ versionVector, operations }: Snapshot): void {
-  // A reference may be missing altogether, if what it refers to no longer matters.
-  const later = new Set(operations.map(({ id }) => idKey(id)))
-  if (later.size < operations.length) {
-    throw new InvalidOperationError('a snapshot can hold an operation only once')
-  }
-  for (const { id, change } of operations) {
-    if (id.seq > (versionVector[id.replicaId] ?? 0)) {
-      throw new InvalidOperationError('a snapshot must cover the operations it holds')
-    }
-    if (references(change).some((reference) => later.has(idKey(reference)))) {
-      throw new InvalidOperationError('a snapshot must hold operations in an order to apply')
-    }
-    later.delete(idKey(id))
-  }
-}
-
-function readVersionVector(value: unknown): Record<string, number> {
-  // The keys of an array would pass for replica IDs.
-  if (!isObject(value) || Array.isArray(value)) {
-    throw new InvalidOperationError('version_vector must be an object')
-  }
-  return Object.fromEntries(
-    Object.entries(value).map(([replicaId, seq]) => [
-      readHexId('replica_id', replicaId),
-      readInteger('seq', seq, 1),
-    ]),
-  )
-}
-
-function readVersionedObject<Key extends string>(
-  name: string,
-  value: unknown,
-  keys: readonly Key[],
-): Record<Key, unknown> {
-  // First, because a newer format may have a different shape.
-  if (isObject(value)) readFormatVersion(value['format_version'])
-  return readObject(name, value, keys)
-}
-
-function readFormatVersion(value: unknown): number {
-  const version = readInteger('format_version', value, 1)
-  if (version > FORMAT_VERSION) throw new InvalidOperationError('format_version is too new')
-  return version
-}
-
-function readChange(value: unknown): Change {
-  const type = isObject(value) ? value['type'] : undefined
-  switch (type) {
-    case 'set_trip_field': {
-      const json = readObject('change', value, ['type', 'field', 'value'])
-      const field = readOneOf('field', json.field, TRIP_FIELDS)
-      return { type, field, value: readTripFieldValue(field, json.value) }
-    }
-    case 'add_day': {
-      const json = readObject('change', value, ['type', 'place'])
-      return { type, place: readPlace(json.place) }
-    }
-    case 'move_day': {
-      const json = readObject('change', value, ['type', 'day', 'place'])
-      return { type, day: readId('day', json.day), place: readPlace(json.place) }
-    }
-    case 'delete_day':
-    case 'restore_day': {
-      const json = readObject('change', value, ['type', 'day'])
-      return { type, day: readId('day', json.day) }
-    }
-    case 'add_stop': {
-      const json = readObject('change', value, ['type', 'day', 'place'])
-      return { type, day: readOptionalId('day', json.day), place: readPlace(json.place) }
-    }
-    case 'move_stop': {
-      const json = readObject('change', value, ['type', 'stop', 'day', 'place'])
-      return {
-        type,
-        stop: readId('stop', json.stop),
-        day: readOptionalId('day', json.day),
-        place: readPlace(json.place),
-      }
-    }
-    case 'set_stop_field': {
-      const json = readObject('change', value, ['type', 'stop', 'field', 'value'])
-      const field = readOneOf('field', json.field, STOP_FIELDS)
-      return {
-        type,
-        stop: readId('stop', json.stop),
-        field,
-        value: json.value === null ? null : readStopFieldValue(field, json.value),
-      }
-    }
-    case 'set_stop_location': {
-      const json = readObject('change', value, ['type', 'stop', 'location'])
-      return {
-        type,
-        stop: readId('stop', json.stop),
-        location: json.location === null ? null : readLocation(json.location),
-      }
-    }
-    case 'set_vote': {
-      const json = readObject('change', value, ['type', 'stop', 'value'])
-      return { type, stop: readId('stop', json.stop), value: readVote(json.value) }
-    }
-    case 'delete_stop':
-    case 'restore_stop': {
-      const json = readObject('change', value, ['type', 'stop'])
-      return { type, stop: readId('stop', json.stop) }
-    }
-    default:
-      throw new InvalidOperationError('unknown change type')
-  }
-}
-
-function readTripFieldValue(field: TripField, value: unknown): string {
-  const text = readText(field, value)
-  if (field === 'start_date' && !isCalendarDate(text)) {
-    throw new InvalidOperationError('start_date must be a YYYY-MM-DD date')
-  }
-  return text
-}
-
-function readStopFieldValue(field: StopField, value: unknown): string {
-  const text = readText(field, value)
-  if (field === 'time' && !TIME.test(text)) {
-    throw new InvalidOperationError('time must be an HH:MM time')
-  }
-  if (field === 'link' && !LINK_START.test(text)) {
-    throw new InvalidOperationError('link must start with http:// or https://')
-  }
-  return text
-}
-
-function readText(name: string, value: unknown): string {
-  if (typeof value !== 'string' || UNSTORABLE.test(value)) {
-    throw new InvalidOperationError(`${name} must be text without NUL or lone surrogates`)
-  }
-  return value
-}
-
-function readVote(value: unknown): boolean | null {
-  if (value !== null && typeof value !== 'boolean') {
-    throw new InvalidOperationError('a vote must be true, false or null')
-  }
-  return value
-}
-
-function readLocation(value: unknown): Location {
-  const json = readObject('location', value, ['latitude_e6', 'longitude_e6'])
-  return {
-    latitudeE6: readInteger('latitude_e6', json.latitude_e6, -90_000_000, 90_000_000),
-    longitudeE6: readInteger('longitude_e6', json.longitude_e6, -180_000_000, 180_000_000),
-  }
-}
-
-function readId(name: string, value: unknown): OperationId {
-  const json = readObject(name, value, ['replica_id', 'seq'])
-  return {
-    replicaId: readHexId('replica_id', json.replica_id),
-    seq: readInteger('seq', json.seq, 1),
-  }
-}
-
-function readOptionalId(name: string, value: unknown): OperationId | null {
-  return value === null ? null : readId(name, value)
-}
-
-function readTimestamp(name: string, value: unknown): Timestamp {
-  const json = readObject(name, value, ['wall_ms', 'counter'])
-  return {
-    wallMs: readInteger('wall_ms', json.wall_ms, 0),
-    counter: readInteger('counter', json.counter, 0),
-  }
-}
-
-function readPlace(value: unknown): Place {
-  const json = readObject('place', value, ['parent', 'side'])
-  const parent = readOptionalId('parent', json.parent)
-  const side = readOneOf('side', json.side, SIDES)
-  if (!parent && side === 'left') {
-    throw new InvalidOperationError('nothing comes before the start of the list')
-  }
-  return { parent, side }
-}
-
-function readObject<Key extends string>(
-  name: string,
-  value: unknown,
-  keys: readonly Key[],
-): Record<Key, unknown> {
-  if (
-    !isObject(value) ||
-    Object.keys(value).length !== keys.length ||
-    !keys.every((key) => Object.hasOwn(value, key))
-  ) {
-    throw new InvalidOperationError(`${name} must be an object with the keys ${keys.join(', ')}`)
-  }
-  return value
-}
-
-function isObject(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null
-}
-
-function readOneOf<Option extends string>(
-  name: string,
-  value: unknown,
-  options: readonly Option[],
-): Option {
-  const option = options.find((each) => each === value)
-  if (option === undefined) {
-    throw new InvalidOperationError(`${name} must be one of ${options.join(', ')}`)
-  }
-  return option
-}
-
-function readHexId(name: string, value: unknown): string {
-  if (typeof value !== 'string' || !isHexId(value)) {
-    throw new InvalidOperationError(`${name} must be lowercase hexadecimal`)
-  }
-  return value
-}
-
-function readInteger(
-  name: string,
-  value: unknown,
-  minimum: number,
-  maximum = Number.MAX_SAFE_INTEGER,
-): number {
-  if (
-    typeof value !== 'number' ||
-    !Number.isSafeInteger(value) ||
-    value < minimum ||
-    value > maximum
-  ) {
-    throw new InvalidOperationError(`${name} must be an integer from ${minimum} to ${maximum}`)
-  }
-  return value
 }
