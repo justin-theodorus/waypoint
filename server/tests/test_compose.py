@@ -15,6 +15,8 @@ import pytest
 from .conftest import STOP_SIGNALS, Address, SignedInUser, create_signed_in_users
 from .sync_client import Connection, ack_of, create_trip, join_trip, relay_of
 
+pytestmark = pytest.mark.containers
+
 ROOT = Path(__file__).parents[2]
 SERVERS = 2
 MAX_CONNECTIONS = 40

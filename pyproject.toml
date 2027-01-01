@@ -15,6 +15,7 @@ dev = [
 [tool.pytest.ini_options]
 testpaths = ["core/python/tests", "server/tests"]
 addopts = ["--import-mode=importlib", "--strict-markers"]
+markers = ["containers: starts containers, so scripts/check.sh runs it after the browser tests"]
 # For the load test, which starts processes that import it again.
 pythonpath = ["."]
 
