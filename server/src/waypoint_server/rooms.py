@@ -35,7 +35,7 @@ from waypoint_server.server_link import CHANNEL, LATEST_CHANNEL, ServerLink
 from waypoint_server.sessions import find_ended_sessions
 from waypoint_server.tracing import continue_trace, start_step
 from waypoint_server.users import User
-from waypoint_server.websocket_protocol import cut_off_after
+from waypoint_server.websocket_protocol import cut_off_after, pause
 
 MAX_OPERATIONS_PER_MESSAGE = 100
 COMPARE_TIMEOUT_SECONDS = 30
@@ -218,6 +218,10 @@ class Connection:
         if not isinstance(message, dict) or not isinstance(message.get("type"), str):
             raise malformed("The message has no type.")
         return message
+
+    async def pause(self, seconds: float) -> None:
+        """Read nothing for this long. Sending goes on."""
+        await pause(self._websocket, seconds)
 
     def finish(self) -> None:
         """Send what is left, then close, also if the replica does not take it in time."""

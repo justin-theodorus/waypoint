@@ -1,16 +1,23 @@
 """Reading the history of a trip page by page."""
 
+import asyncio
+import json
+from itertools import batched
 from typing import Any
 from uuid import uuid4
 
 import httpx
+import psycopg
 import pytest
-from waypoint_core import OperationId, Replica, operation_to_json
+from waypoint_core import Operation, OperationId, Replica, operation_to_json
+from waypoint_server.history import read_newest_page, read_page_back_to, read_page_before
 
 from .conftest import AddMember, CreateUsers, Server, SignedInUser
 from .sync_client import Connection, ack_of, create_trip, join_trip, now_ms
 
 PAGE_SIZE = 50
+# Of a request that is not for a page.
+MOST_AT_ONCE = 100
 
 
 def read_history(
@@ -142,6 +149,126 @@ def test_everything_back_to_an_operation_can_be_read_again(
     assert history["has_older"] is True
 
 
+def rename_often(connection: Connection, count: int) -> list[Operation]:
+    """Rename the trip this often, and wait until that is stored."""
+    operations = [
+        connection.replica.set_trip_field("name", f"Name {number}", now_ms=now_ms())
+        for number in range(count)
+    ]
+    for batch in batched(operations, 100, strict=False):
+        connection.send_operations(*batch)
+        assert connection.receive() == ack_of(*batch)
+    return operations
+
+
+def test_an_earlier_board_gets_only_the_newest_of_a_long_history_and_can_go_on(
+    server: Server, create_users: CreateUsers
+) -> None:
+    [ada] = create_users(1)
+    trip_id = create_trip(server, ada)
+    with join_trip(server, ada, trip_id) as connection:
+        rename(connection, "Older")
+        oldest = rename(connection, "Oldest that it has")
+        rename_often(connection, MOST_AT_ONCE * 2)
+
+        history = read_history(server, ada, trip_id, back_to=as_param(oldest)).json()
+        before = read_history(server, ada, trip_id, before=as_param(oldest)).json()
+
+    expected = [f"Name {number}" for number in reversed(range(MOST_AT_ONCE, MOST_AT_ONCE * 2))]
+    # It asks for what is older than the last one.
+    assert names_in(history) == [*expected, "Oldest that it has"]
+    assert history["has_older"] is True
+    assert names_in(before)[0] == "Older"
+
+
+def read_missing(
+    server: Server, user: SignedInUser | None, trip_id: str, version_vector: object
+) -> httpx.Response:
+    return server.client(user).post(
+        f"/api/trips/{trip_id}/history/missing", json={"version_vector": version_vector}
+    )
+
+
+def test_what_came_later_can_be_read_wherever_it_is(
+    server: Server, create_users: CreateUsers, add_member: AddMember
+) -> None:
+    [ada, grace] = create_users(2)
+    trip_id = create_trip(server, ada)
+    add_member(trip_id, grace)
+    with (
+        join_trip(server, ada, trip_id) as online,
+        join_trip(server, grace, trip_id) as offline,
+    ):
+        late = offline.replica.set_trip_field("name", "Late", now_ms=now_ms())
+        rename(online, "Known", at=late.timestamp.wall_ms + 1)
+        known = read_history(server, ada, trip_id).json()["version_vector"]
+        nothing = read_missing(server, ada, trip_id, known).json()
+
+        new = rename(online, "New", at=late.timestamp.wall_ms + 2)
+        offline.send_operations(late)
+        while offline.receive() != ack_of(late):
+            pass
+        missing = read_missing(server, ada, trip_id, known).json()
+
+    assert nothing == {"operations": [], "is_complete": True}
+    assert missing["is_complete"] is True
+    assert [OperationId(**each["id"]) for each in missing["operations"]] == [new, late.id]
+
+
+def test_too_much_that_came_later_is_not_sent(server: Server, create_users: CreateUsers) -> None:
+    [ada] = create_users(1)
+    trip_id = create_trip(server, ada)
+    known = read_history(server, ada, trip_id).json()["version_vector"]
+    with join_trip(server, ada, trip_id) as connection:
+        rename_often(connection, MOST_AT_ONCE)
+        complete = read_missing(server, ada, trip_id, known).json()
+        rename(connection, "One more")
+        incomplete = read_missing(server, ada, trip_id, known).json()
+
+    assert (len(complete["operations"]), complete["is_complete"]) == (MOST_AT_ONCE, True)
+    assert incomplete == {"operations": [], "is_complete": False}
+
+
+def test_a_page_is_read_without_the_rest_of_the_trip(
+    server: Server, create_users: CreateUsers, postgres_url: str
+) -> None:
+    [ada] = create_users(1)
+    trip_id = create_trip(server, ada)
+    with join_trip(server, ada, trip_id) as connection:
+        operations = rename_often(connection, 1_000)
+    middle, oldest = operations[500].id, operations[0].id
+
+    async def read_all_ways() -> list[dict[str, Any]]:
+        plans: list[dict[str, Any]] = []
+        async with await psycopg.AsyncConnection.connect(postgres_url) as database:
+            # Has Postgres say how it ran each query, and how many rows that took.
+            for setting in (
+                "LOAD 'auto_explain'",
+                "SET auto_explain.log_min_duration = 0",
+                "SET auto_explain.log_analyze = on",
+                "SET auto_explain.log_format = json",
+                "SET client_min_messages = log",
+            ):
+                await database.execute(setting)
+            database.add_notice_handler(
+                lambda notice: plans.append(
+                    json.loads((notice.message_primary or "").partition("plan:")[2])
+                )
+            )
+            await read_newest_page(database, trip_id)
+            await read_page_before(database, trip_id, middle)
+            await read_page_back_to(database, trip_id, oldest)
+        return plans
+
+    def most_rows(node: dict[str, Any]) -> float:
+        return max([node["Actual Rows"], *map(most_rows, node.get("Plans", []))])
+
+    plans = asyncio.run(read_all_ways())
+    assert len(plans) >= 3
+    for plan in plans:
+        assert most_rows(plan["Plan"]) <= MOST_AT_ONCE, plan
+
+
 def test_every_member_can_read_history(
     server: Server, create_users: CreateUsers, add_member: AddMember
 ) -> None:
@@ -171,6 +298,8 @@ def test_only_members_can_read_history(
     former = read_history(server, grace, trip_id)
     made_up = read_history(server, grace, uuid4().hex)
 
+    assert read_missing(server, grace, trip_id, {}).status_code == 404
+    assert read_missing(server, None, trip_id, {}).status_code == 401
     assert former.status_code == 404
     assert (former.status_code, former.json()) == (made_up.status_code, made_up.json())
     assert read_history(server, None, trip_id).status_code == 401
@@ -202,5 +331,18 @@ def test_a_malformed_place_is_refused(
     [ada] = create_users(1)
 
     answer = read_history(server, ada, create_trip(server, ada), **{name: value})
+
+    assert answer.status_code == 422
+
+
+@pytest.mark.parametrize(
+    "version_vector", [None, [], {"a": 1}, {"a" * 32: 0}, {"a" * 32: 10**15}, {"a" * 32: "x"}]
+)
+def test_a_malformed_version_vector_is_refused(
+    server: Server, create_users: CreateUsers, version_vector: object
+) -> None:
+    [ada] = create_users(1)
+
+    answer = read_missing(server, ada, create_trip(server, ada), version_vector)
 
     assert answer.status_code == 422
