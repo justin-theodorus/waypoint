@@ -4,10 +4,13 @@ import type { RunningServer } from '../e2e/server.ts'
 import { expect, test } from '../e2e/test.ts'
 import { createTrip, newEmail, openBrowser } from '../e2e/trips.ts'
 
+type Kind = 'planned' | 'added'
+
 const RUNS = Number(process.env.WAYPOINT_RUNS ?? 3)
-/** The most that a real trip may have, the last that the board changes, and a full one. */
-const SIZES = (process.env.WAYPOINT_OPERATIONS ?? '10000 19999 25000').split(' ').map(Number)
-const KINDS = ['planned', 'added'] as const
+/** How many operations, and what kind of trip (server/simulation/long_trip.py). */
+const TRIPS = (process.env.WAYPOINT_TRIPS ?? '10000 planned, 25000 planned, 25000 added')
+  .split(',')
+  .map((trip) => trip.trim().split(' ') as [string, Kind])
 // Text, because this is not compiled for a browser.
 const NEXT_FRAME = 'new Promise((done) => requestAnimationFrame(() => setTimeout(done)))'
 
@@ -25,12 +28,14 @@ test('how long a large trip takes to open', async ({ browser, server }) => {
   test.setTimeout(20 * 60_000)
   const load = loadavg()[0]?.toFixed(1)
   const rows: Row[] = []
-  for (const kind of KINDS)
-    for (const operations of SIZES) rows.push(await measure(browser, server, kind, operations))
+  /* oxlint-disable no-console -- this is the result */
+  for (const [operations, kind] of TRIPS) {
+    const row = await measure(browser, server, kind, Number(operations))
+    rows.push(row)
+    console.log(Object.values(row).join(' | '))
+  }
 
-  // oxlint-disable-next-line no-console -- this is the result
   console.table(rows)
-  // oxlint-disable-next-line no-console
   console.log(
     `Medians of ${RUNS} runs, with the fastest and the slowest. Chromium ${browser.version()}, ` +
       `${cpus()[0]?.model}, ${cpus().length} processors, load average ${load} before and ` +
@@ -41,7 +46,7 @@ test('how long a large trip takes to open', async ({ browser, server }) => {
 async function measure(
   browser: Browser,
   server: RunningServer,
-  kind: (typeof KINDS)[number],
+  kind: Kind,
   operations: number,
 ): Promise<Row> {
   const email = newEmail()
