@@ -72,6 +72,17 @@ class Connection:
             self.replica.receive(map(operation_from_json, message["ops"]))
         return message
 
+    def show(
+        self,
+        place: object = None,
+        pointer: object = None,
+        dragging: object = None,
+        **more: object,
+    ) -> None:
+        """Say where on the trip this person is."""
+        presence = {"place": place, "dragging": dragging, "pointer": pointer}
+        self.send({"type": "presence", **presence, **more})
+
     def receive_any(self, timeout: float = ANSWER_TIMEOUT_SECONDS) -> dict[str, Any]:
         message = json.loads(self.socket.recv(timeout=timeout))
         assert isinstance(message, dict)

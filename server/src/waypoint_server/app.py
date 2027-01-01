@@ -47,7 +47,12 @@ def create_app() -> FastAPI:
         open=False,
     )
     redis = Redis.from_url(settings.redis_url)
-    rooms = Rooms(postgres, ServerLink(settings.redis_url), settings.compare_interval_seconds)
+    rooms = Rooms(
+        postgres,
+        ServerLink(settings.redis_url),
+        settings.compare_interval_seconds,
+        settings.presence_check_seconds,
+    )
     snapshots = SnapshotBuilder(postgres)
 
     @asynccontextmanager

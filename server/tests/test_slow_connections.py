@@ -1,6 +1,8 @@
 """Replicas that read too slowly or connect too fast, and what the others notice of them."""
 
+import asyncio
 import contextlib
+import json
 import random
 import socket
 import subprocess
@@ -8,12 +10,16 @@ import threading
 import time
 from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import asdict
+from typing import Any, cast
 from urllib.parse import urlsplit
 from uuid import uuid4
 
 import psycopg
 import pytest
+from fastapi import WebSocket
 from waypoint_core import Operation, Replica, Trip
+from waypoint_server import rooms
 from websockets.exceptions import ConnectionClosed, InvalidHandshake, InvalidStatus
 from websockets.frames import CloseCode
 
@@ -48,6 +54,9 @@ CATCH_UP_MESSAGES = 10
 NOTES_PER_CATCH_UP_MESSAGE = 20
 # Several seconds for all of that, but much less for what the system takes on.
 SLOW_SECONDS_PER_READ = 0.02
+# Several times as often as the server tells anyone.
+MOVES = 100
+SECONDS_BETWEEN_MOVES = 0.02
 # Small, so that the system does not take much on behalf of a stalled reader.
 RECEIVE_BUFFER_BYTES = 65_536
 
@@ -101,6 +110,83 @@ def test_a_stalled_reader_takes_little_memory_and_nobody_waits_for_it(
 
         with join_trip(server, grace, trip_id, stalled.replica) as returned:
             assert returned.replica.trip() == author.replica.trip()
+
+
+def test_presence_does_not_pile_up_for_a_slow_reader(
+    server: Server, create_users: CreateUsers
+) -> None:
+    [ada] = create_users(1)
+    trip_id, _ = _create_long_trip(server, ada)
+
+    with (
+        join_trip(server, ada, trip_id) as mover,
+        join_trip(server, ada, trip_id) as watcher,
+        _open_plain(server, ada) as (slow, may_read),
+    ):
+        may_read.clear()
+        slow.say_hello(trip_id)
+        slow.show()
+        watcher.show()
+        place = {"type": "day", "id": asdict(mover.replica.trip().days[0].id)}
+        for step in range(MOVES + 1):
+            mover.show(place, {"x": step / MOVES, "y": 0})
+            time.sleep(SECONDS_BETWEEN_MOVES)
+        # So the server has told the others where the mover is now.
+        while not _has_pointer_at(watcher.receive(), 1):
+            pass
+        day = mover.add_day()
+        mover.send_operations(day)
+
+        may_read.set()
+        assert slow.receive(timeout=30)["type"] == "catchup"
+        received = [slow.receive()]
+        while received[-1]["type"] != "ops":
+            received.append(slow.receive())
+        assert received.pop() == relay_of(day)
+        # It may have been a check, and not where the mover is, that was being sent.
+        presence = [each for each in received if each["type"] == "presence"]
+        assert len(presence) <= 2
+        assert _has_pointer_at(presence[-1], 1)
+
+
+class _StalledSocket:
+    """A WebSocket that takes nothing until it may."""
+
+    def __init__(self) -> None:
+        self.may_take = asyncio.Event()
+        self.taken = asyncio.Queue[Any]()
+
+    async def send_text(self, text: str) -> None:
+        await self.may_take.wait()
+        self.taken.put_nowait(json.loads(text))
+
+
+def test_waiting_presence_takes_no_room_from_what_must_arrive() -> None:
+    async def scenario() -> None:
+        socket = _StalledSocket()
+        connection = rooms.Connection(cast(WebSocket, socket))
+        writing = asyncio.create_task(connection.write())
+        shown_length = 0
+        moves = 0
+        while shown_length < 2 * rooms.MAX_WAITING_LENGTH:
+            moves += 1
+            people = {str(each): {"moves": moves} for each in range(1_000)}
+            connection.show_people(people)
+            shown_length += len(json.dumps(people))
+            await asyncio.sleep(0)
+        # As much as may wait, with the quotes around it.
+        text = "x" * (rooms.MAX_WAITING_LENGTH - 2)
+        connection.send_text(json.dumps(text))
+        assert not connection.is_finished
+
+        socket.may_take.set()
+        [first, latest, other] = [await socket.taken.get() for _ in range(3)]
+        assert {each["moves"] for each in first["people"]} == {1}
+        assert {each["moves"] for each in latest["people"]} == {moves}
+        assert other == text
+        writing.cancel()
+
+    asyncio.run(asyncio.wait_for(scenario(), timeout=30))
 
 
 def test_a_long_catch_up_is_sent_however_much_is_already_waiting(
@@ -228,6 +314,10 @@ def test_connections_that_come_too_fast_are_turned_away_and_can_come_back(
         time.sleep(1)
         with join_trip(server, ada, trip_id, author.replica) as returned:
             assert returned.replica.trip() == author.replica.trip()
+
+
+def _has_pointer_at(message: dict[str, Any], x: float) -> bool:
+    return any(each["pointer"] == {"x": x, "y": 0} for each in message.get("people", ()))
 
 
 def _create_long_trip(server: Server, owner: SignedInUser) -> tuple[str, Trip | None]:
