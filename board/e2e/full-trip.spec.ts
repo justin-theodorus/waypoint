@@ -162,3 +162,31 @@ test('what a full trip does not take is listed with the reason, and the rest sta
     /^3 changes to Lisbon not accepted\n\nThis happens .+\n\n.+\nAdded Cascais to Day 1\n\nThe trip was full .+\n\n.+\nAdded Sintra to Day 1\n\n.+\nAdded Belém to Day 1\n$/,
   )
 })
+
+test('signing out asks before it deletes what a full trip did not take', async ({
+  browser,
+  server,
+}) => {
+  const email = newEmail()
+  const ada = await openBrowser(browser, server, email)
+  const link = await SyncLink.of(ada.context())
+  const tripId = await createTrip(ada, 'Lisbon')
+  await ada.goto(`/trips/${tripId}`)
+  await expect(connection(ada)).toHaveText('Online')
+  await link.cut()
+  await addStop(ada, 1, 'Alfama')
+  await expect(stopsOn(ada, 1)).toHaveText(['Alfama'])
+  await server.lengthenTrip(tripId, email, SERVER_LIMIT)
+  link.restore()
+  await expect(ada.getByText('The trip was full when they arrived.')).toBeVisible()
+
+  await ada.getByRole('link', { name: 'Your trips' }).click()
+  await ada.getByRole('button', { name: 'Sign out' }).click()
+  const question = ada.getByRole('alertdialog')
+  await expect(question).toContainText(
+    'You made changes to 1 trip that were not sent or not accepted.',
+  )
+  await question.getByRole('button', { name: 'Cancel' }).click()
+  await ada.goto(`/trips/${tripId}`)
+  await expect(notAccepted(ada)).toContainText('Added Alfama to Day 1')
+})
