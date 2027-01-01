@@ -3,11 +3,11 @@ import { idKey } from '@waypoint/core'
 import { type ReactNode, useId } from 'react'
 import { Button } from '@/components/ui/button'
 import { isLocated } from '@/map/location'
-import type { PlacedStop } from '@/map/placedStops'
+import type { ListedStop } from '@/map/listedStops'
 import { stopName } from '@/trip/stopName'
 
 interface Props {
-  stops: readonly PlacedStop[]
+  stops: readonly ListedStop[]
   onOpen: (stop: Stop, button: HTMLElement) => void
   /** Null for who may not place a stop on the map. */
   onPlace: ((stop: Stop) => void) | null
@@ -58,7 +58,7 @@ export function StopLists({ stops, onOpen, onPlace, canPlace }: Props) {
 
 interface NamesProps {
   title: string
-  stops: readonly PlacedStop[]
+  stops: readonly ListedStop[]
   whenEmpty?: string
   renderAction?: (stop: Stop) => ReactNode
   /** Shows the name of a stop. */
@@ -74,10 +74,10 @@ function StopNames({ title, stops, whenEmpty, renderAction, children }: NamesPro
       </h3>
       {stops.length === 0 && <p className="text-muted-foreground">{whenEmpty}</p>}
       <ul aria-labelledby={headingId} className="flex flex-col empty:hidden">
-        {stops.map(({ stop, place }) => (
+        {stops.map(({ stop, where }) => (
           <li key={idKey(stop.id)} className="flex min-h-9 items-center gap-2">
             {children(stop)}
-            <span className="ml-auto shrink-0 text-muted-foreground">{place}</span>
+            <span className="ml-auto shrink-0 text-muted-foreground">{where}</span>
             {renderAction?.(stop)}
           </li>
         ))}

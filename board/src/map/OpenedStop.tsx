@@ -10,11 +10,12 @@ import { stopName } from '@/trip/stopName'
 interface Props {
   stop: Stop
   /** The day it is on, or Ideas. Null once someone has deleted the stop. */
-  place: string | null
+  where: string | null
   votes: ReactNode
   /** Without these, the location cannot be changed. */
   locationActions: {
-    readonly onMove: () => void
+    /** Null without a map. */
+    readonly onMove: (() => void) | null
     /** Returns whether it was saved. */
     readonly onRemove: () => Promise<boolean>
   } | null
@@ -25,14 +26,14 @@ interface Props {
 /** All of a stop that was opened on the map. */
 export function OpenedStop({
   stop,
-  place,
+  where,
   votes,
   locationActions,
   onClose,
   onCloseAutoFocus,
 }: Props) {
   const [hasFailed, setHasFailed] = useState(false)
-  const isDeleted = place === null
+  const isDeleted = where === null
   return (
     <EditorDialog
       title={stopName(stop)}
@@ -48,13 +49,16 @@ export function OpenedStop({
         </Alert>
       )}
       <div className="flex flex-col items-start gap-1 text-sm">
-        {place && <p className="text-muted-foreground">{place}</p>}
+        {where && <p className="text-muted-foreground">{where}</p>}
         <StopFacts stop={stop} />
         {votes}
       </div>
       {locationActions && stop.location && (
         <div className="flex gap-2">
-          <Button disabled={isDeleted} onClick={locationActions.onMove}>
+          <Button
+            disabled={isDeleted || !locationActions.onMove}
+            onClick={() => locationActions.onMove?.()}
+          >
             Move pin
           </Button>
           <Button

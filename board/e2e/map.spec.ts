@@ -10,9 +10,11 @@ import { expect, test } from './test.ts'
 import {
   addIdea,
   addStop,
+  changeRole,
   connection,
   createTrip,
   day,
+  deleteStop,
   editor,
   newEmail,
   openBrowser,
@@ -197,6 +199,39 @@ test('a stop that someone deletes while it is open says so', async ({ browser, s
   await expect(pin(grace, 'Alfama')).toHaveCount(0)
 })
 
+test('a stop that is deleted and restored is not placed by the next click', async ({
+  browser,
+  server,
+}) => {
+  const [ada, grace] = await openSharedMap(browser, server)
+  await openPlan(grace)
+  await addIdea(grace, 'Sintra')
+  await button(ada, 'Place Sintra on the map').click()
+  await expect(button(ada, 'Drop the pin here')).toBeVisible()
+  await deleteStop(grace, 'Sintra')
+  await expect(button(ada, 'Drop the pin here')).toHaveCount(0)
+  await button(grace, 'Undo').click()
+  await expect(notOnMap(ada)).toHaveText([/^Sintra/])
+  await expect(button(ada, 'Add a stop on the map')).toBeVisible()
+})
+
+test('someone who becomes a viewer cannot finish adding a stop', async ({ browser, server }) => {
+  const { page: ada, tripId } = await openOwnMap(browser, server)
+  const graceEmail = newEmail()
+  const grace = await openBrowser(browser, server, graceEmail)
+  await server.addMember(tripId, graceEmail, 'editor')
+  await BaseMap.of(grace.context())
+  await grace.goto(`/trips/${tripId}`)
+  await openMap(grace)
+  await button(grace, 'Add a stop on the map').click()
+  // The second click of a double click does not take the pin back.
+  await map(grace).dblclick()
+  await expect(editor(grace).getByLabel('Name')).toBeVisible()
+  await changeRole(ada, tripId, graceEmail, 'viewer')
+  await expect(editor(grace)).toHaveCount(0)
+  await expect(button(grace, 'Add a stop on the map')).toHaveCount(0)
+})
+
 test('the keyboard is enough to add, open and move a stop', async ({ browser, server }) => {
   const { page } = await openOwnMap(browser, server)
   const { keyboard } = page
@@ -312,16 +347,25 @@ test('pins and stop names are there without a network', async ({ browser, server
 })
 
 test('a browser that cannot draw a map still lists the stops', async ({ browser, server }) => {
-  const page = await openBrowser(browser, server, newEmail())
-  await BaseMap.of(page.context())
-  await page.addInitScript('HTMLCanvasElement.prototype.getContext = () => null')
-  await page.goto(`/trips/${await createTrip(page)}`)
-  await addIdea(page, 'Alfama')
-  await openMap(page)
-  await expect(page.getByText('The map cannot be shown in this browser')).toBeVisible()
-  await expect(notOnMap(page)).toHaveText([/^Alfama/])
-  await expect(button(page, 'Add a stop on the map')).toBeDisabled()
-  await expect(button(page, 'Place Alfama on the map')).toBeDisabled()
+  const { page: ada, tripId } = await openOwnMap(browser, server)
+  await dropPin(ada, 'Sintra')
+  const graceEmail = newEmail()
+  const grace = await openBrowser(browser, server, graceEmail)
+  await server.addMember(tripId, graceEmail, 'editor')
+  await BaseMap.of(grace.context())
+  await grace.addInitScript('HTMLCanvasElement.prototype.getContext = () => null')
+  await grace.goto(`/trips/${tripId}`)
+  await addIdea(grace, 'Alfama')
+  await openMap(grace)
+  await expect(grace.getByText('The map cannot be shown in this browser')).toBeVisible()
+  await expect(notOnMap(grace)).toHaveText([/^Alfama/])
+  await expect(button(grace, 'Add a stop on the map')).toBeDisabled()
+  await expect(button(grace, 'Place Alfama on the map')).toBeDisabled()
+
+  await button(grace, 'Sintra').click()
+  await expect(editor(grace).getByRole('button', { name: 'Move pin' })).toBeDisabled()
+  await editor(grace).getByRole('button', { name: 'Remove location' }).click()
+  await expect(pin(ada, 'Sintra')).toHaveCount(0)
 })
 
 test('nothing is asked from the tile server before the map is opened', async ({
@@ -358,6 +402,7 @@ test('the address of the base map is a setting of the build', async ({
   await page.goto(`/trips/${await createTrip(page)}`)
   await openMap(page)
   await expect.poll(() => baseMap.answered).toContain('/styles/own')
+  await expect.poll(() => baseMap.answered.some((path) => path.endsWith('.pbf'))).toBe(true)
   await expect(missing(page)).toHaveCount(0)
   await board.stop()
 })

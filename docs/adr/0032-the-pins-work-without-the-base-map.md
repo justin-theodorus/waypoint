@@ -8,7 +8,7 @@ The base map is the Liberty style of OpenFreeMap, which needs no key. Its tile d
 
 ## Consequences
 
-The browser asks OpenFreeMap directly for the area that someone looks at. OpenFreeMap therefore learns that area and the address of the person, but not the trip or its stops. Nothing is asked before someone opens the map.
+The browser asks OpenFreeMap directly for the area that someone looks at. The map opens around the pins, so OpenFreeMap learns roughly where the trip goes, and the address of the person. It does not learn which trip it is, or the names and exact locations of its stops. Nothing is asked before someone opens the map.
 
 A pin is placed by clicking, or by moving the map under a pin in its middle. The second way needs no pointer, so nothing on the map has to be dragged.
 

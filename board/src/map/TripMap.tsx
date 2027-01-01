@@ -1,16 +1,15 @@
 import type { Location, OperationId, Stop, Trip } from '@waypoint/core'
 import { idKey } from '@waypoint/core'
 import type { LngLat } from 'maplibre-gl'
-import { MapPinPlus } from 'lucide-react'
 import { useRef, useState } from 'react'
-import { Alert, AlertAction, AlertDescription, AlertTitle } from '@/components/ui/alert'
-import { Button } from '@/components/ui/button'
 import { MAX_STOPS } from '@/limits'
+import { AimControls } from '@/map/AimControls'
+import { listedStops } from '@/map/listedStops'
 import { isLocated, toLngLat, toLocation } from '@/map/location'
+import { MapNotices } from '@/map/MapNotices'
 import { NameStop } from '@/map/NameStop'
 import { OpenedStop } from '@/map/OpenedStop'
 import { Pin, PinIcon } from '@/map/Pin'
-import { placedStops } from '@/map/placedStops'
 import { StopLists } from '@/map/StopLists'
 import { useAim } from '@/map/useAim'
 import { useBaseMap } from '@/map/useBaseMap'
@@ -37,7 +36,7 @@ interface Props {
 /** Every stop with a location as a pin, and for editors what changes locations. */
 export function TripMap({ trip, sync, userId, nameOf, canEdit }: Props) {
   const changes = stopChanges(sync)
-  const stops = placedStops(trip)
+  const stops = listedStops(trip)
   const located = stops.map(({ stop }) => stop).filter(isLocated)
   const { setContainer, openMap, hasFailed } = useMap(located.map(({ location }) => location))
   const { isMissing, retry } = useBaseMap(openMap)
@@ -50,6 +49,8 @@ export function TripMap({ trip, sync, userId, nameOf, canEdit }: Props) {
   const find = (id: OperationId) => stops.find(({ stop }) => isSameId(stop.id, id))
   const aimedStop = aim && aim !== 'new' ? find(aim)?.stop : undefined
   const isAiming = canEdit && (aim === 'new' || aimedStop !== undefined)
+  if (aim && !isAiming) setAim(null)
+  if (unnamed && !canEdit) setUnnamed(null)
   const canAddStop = stops.length < MAX_STOPS
 
   // The dialog keeps showing the last version of a stop that someone deletes.
@@ -70,11 +71,11 @@ export function TripMap({ trip, sync, userId, nameOf, canEdit }: Props) {
 
   async function drop(point: LngLat) {
     const location = toLocation(point)
-    if (aimedStop) {
-      if (!(await changes.setLocation(aimedStop.id, location))) return
-      announce(`Placed ${stopName(aimedStop)} on the map.`)
-    } else setUnnamed(location)
     stopAim()
+    if (!aimedStop) setUnnamed(location)
+    else if (await changes.setLocation(aimedStop.id, location)) {
+      announce(`Placed ${stopName(aimedStop)} on the map.`)
+    }
   }
 
   useAim(openMap, isAiming, { onDrop: (point) => void drop(point), onStop: stopAim })
@@ -123,52 +124,20 @@ export function TripMap({ trip, sync, userId, nameOf, canEdit }: Props) {
   return (
     <div className="flex flex-col gap-4">
       {canEdit && <SizeLimits trip={trip} />}
-      {canEdit &&
-        (isAiming ? (
-          <div className="flex flex-wrap items-center gap-2">
-            <p className="basis-full">
-              {aimedStop ? `Where is ${stopName(aimedStop)}?` : 'Where is the new stop?'} Click its
-              place, or move the map until the pin is there. The arrow keys move the map, and plus
-              and minus zoom.
-            </p>
-            <Button onClick={() => openMap && void drop(openMap.map.getCenter())}>
-              Drop the pin here
-            </Button>
-            <Button variant="ghost" onClick={stopAim}>
-              Cancel
-            </Button>
-          </div>
-        ) : (
-          <Button
-            variant="outline"
-            className="self-start"
-            disabled={!openMap || !canAddStop}
-            onClick={() => startAim('new')}
-          >
-            <MapPinPlus />
-            Add a stop on the map
-          </Button>
-        ))}
-      {hasFailed && (
-        <Alert>
-          <AlertTitle>The map cannot be shown in this browser.</AlertTitle>
-          <AlertDescription>Reload the page to try again. Your stops are below.</AlertDescription>
-        </Alert>
+      {canEdit && (
+        <AimControls
+          target={isAiming ? (aimedStop ? stopName(aimedStop) : 'the new stop') : null}
+          canAddStop={openMap !== null && canAddStop}
+          onAddStop={() => startAim('new')}
+          onDrop={() => openMap && void drop(openMap.map.getCenter())}
+          onCancel={stopAim}
+        />
       )}
-      {isMissing && (
-        <Alert>
-          <AlertTitle>The base map needs a connection, and some of it is missing.</AlertTitle>
-          <AlertDescription>Your pins and the names of your stops are still here.</AlertDescription>
-          <AlertAction>
-            <Button size="xs" variant="outline" onClick={retry}>
-              Try again
-            </Button>
-          </AlertAction>
-        </Alert>
-      )}
+      <MapNotices hasFailed={hasFailed} isBaseMapMissing={isMissing} onRetry={retry} />
       <div className="grid gap-4 lg:grid-cols-[1fr_20rem]">
         {!hasFailed && (
-          <div className="relative h-[60svh] min-h-80 overflow-hidden rounded-lg border bg-muted has-[canvas:focus-visible]:ring-3 has-[canvas:focus-visible]:ring-ring/50">
+          // Contained, so that nothing in the attribution of the tile server can leave the map.
+          <div className="relative h-[60svh] min-h-80 contain-paint rounded-lg border bg-muted has-[canvas:focus-visible]:ring-3 has-[canvas:focus-visible]:ring-ring/50">
             <div ref={setContainer} className="size-full" />
             {isAiming && (
               <div className="pointer-events-none absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-full">
@@ -212,11 +181,14 @@ export function TripMap({ trip, sync, userId, nameOf, canEdit }: Props) {
       {opened && (
         <OpenedStop
           stop={opened}
-          place={openedNow?.place ?? null}
+          where={openedNow?.where ?? null}
           votes={<VoteTally stop={opened} userId={userId} nameOf={nameOf} />}
           locationActions={
             canEdit
-              ? { onMove: () => movePin(opened), onRemove: () => removeLocation(opened) }
+              ? {
+                  onMove: openMap && (() => movePin(opened)),
+                  onRemove: () => removeLocation(opened),
+                }
               : null
           }
           onClose={() => setOpened(null)}

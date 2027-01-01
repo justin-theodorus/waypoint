@@ -18,7 +18,7 @@ const UNNAMED = { name: null }
 
 /** Asks for the name of the stop that a dropped pin becomes. */
 export function NameStop({ canAddStop, onSave, onClose, onCloseAutoFocus }: Props) {
-  const { id, field, run, hasFailed, hasTyped } = useDraft<'name'>(UNNAMED)
+  const { id, field, run, hasFailed } = useDraft<'name'>(UNNAMED)
   const name = field('name')
 
   function onSubmit(event: SyntheticEvent) {
@@ -30,7 +30,8 @@ export function NameStop({ canAddStop, onSave, onClose, onCloseAutoFocus }: Prop
     <EditorDialog
       title="Name this stop"
       description="Name the stop at the place where you dropped the pin."
-      hasTyped={hasTyped}
+      // The pin would be lost, for example by a double click on the map.
+      hasTyped
       hasFailed={hasFailed}
       onClose={onClose}
       onCloseAutoFocus={onCloseAutoFocus}

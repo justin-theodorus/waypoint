@@ -56,5 +56,6 @@ async function loadStyle(signal: AbortSignal): Promise<StyleSpecification> {
   if (!response.ok) throw new Error(`${STYLE_URL} answered ${response.status}`)
   const style = (await response.json()) as StyleSpecification
   signal.throwIfAborted()
+  if (style.version !== 8) throw new Error(`${STYLE_URL} did not answer with a style`)
   return style
 }

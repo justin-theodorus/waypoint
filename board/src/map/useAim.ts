@@ -17,6 +17,8 @@ export function useAim(
     const canvas = map.getCanvas()
 
     function onKeyDown(event: KeyboardEvent) {
+      // The key may still be down from the button that started this.
+      if (event.repeat) return
       if (event.key === 'Enter') {
         // Otherwise the same key press also submits the dialog that opens.
         event.preventDefault()
