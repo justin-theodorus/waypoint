@@ -15,7 +15,7 @@ export interface ShownTravellers {
 
 const NAMELESS = 'Unnamed traveller'
 
-export const travellerName = ({ name }: Traveller) => name.trim() || NAMELESS
+export const travellerName = ({ name }: Pick<Traveller, 'name'>) => name.trim() || NAMELESS
 
 /** Everyone who can be part of an expense, as this user should see them. */
 export function showTravellers(trip: Trip, userId: string): ShownTravellers {

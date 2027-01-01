@@ -1,6 +1,5 @@
 import { type Expense, idKey, type OperationId, type Traveller, type Trip } from '@waypoint/core'
 import { type MouseEvent, useCallback, useRef, useState } from 'react'
-import type { Role, User } from '@/api'
 import { Button } from '@/components/ui/button'
 import { AddTraveller } from '@/expenses/AddTraveller'
 import { Balances } from '@/expenses/Balances'
@@ -19,6 +18,7 @@ import { TravellerList } from '@/expenses/TravellerList'
 import { showTravellers, travellerName } from '@/expenses/travellers'
 import { MAX_TRAVELLERS } from '@/limits'
 import { DeletedNotice } from '@/trip/DeletedNotice'
+import type { Names } from '@/trip/MemberNames'
 import type { TripSync } from '@/trip/TripSync'
 
 type Opened =
@@ -31,14 +31,13 @@ type Deleted = Extract<Opened, { type: 'expense' | 'traveller' }>
 
 interface Props {
   trip: Trip
-  tripId: string
   sync: TripSync
-  user: User
-  role: Role
+  userId: string
+  names: Names
 }
 
 /** The expenses, balances and travellers of a trip, and everything that changes them. */
-export function EditableExpenses({ trip, tripId, sync, user, role }: Props) {
+export function EditableExpenses({ trip, sync, userId, names }: Props) {
   const changes = expenseChanges(sync)
   const undoButton = useRef<HTMLButtonElement>(null)
   const addButton = useRef<HTMLButtonElement>(null)
@@ -49,7 +48,7 @@ export function EditableExpenses({ trip, tripId, sync, user, role }: Props) {
   const [restoredKey, setRestoredKey] = useState<string | null>(null)
   const clearRestored = useCallback(() => setRestoredKey(null), [setRestoredKey])
 
-  const travellers = showTravellers(trip, user.id)
+  const travellers = showTravellers(trip, userId)
   const present = travellers.all.filter(({ isRemoved }) => !isRemoved)
   const usedCurrencies = [
     ...new Set(trip.expenses.toReversed().map(({ revision }) => revision.currency)),
@@ -130,7 +129,7 @@ export function EditableExpenses({ trip, tripId, sync, user, role }: Props) {
                   }
                 : null
             }
-            blank={newDraft(present, user.id, usedCurrencies[0] ?? '')}
+            blank={newDraft(present, userId, usedCurrencies[0] ?? '')}
             travellers={travellers.all}
             usedCurrencies={usedCurrencies}
             onSave={(revision) =>
@@ -155,9 +154,8 @@ export function EditableExpenses({ trip, tripId, sync, user, role }: Props) {
         return (
           <TravellerEditor
             traveller={shown.traveller}
-            tripId={tripId}
-            user={user}
-            role={role}
+            userId={userId}
+            names={names}
             isRemoved={isGone}
             canRestore={canAddTraveller}
             onSave={(change) => changes.changeTraveller(shown.traveller.id, change)}
@@ -217,7 +215,8 @@ export function EditableExpenses({ trip, tripId, sync, user, role }: Props) {
           <>
             <TravellerList
               travellers={present}
-              userId={user.id}
+              userId={userId}
+              nameOf={names.nameOf}
               renderName={(traveller) => (
                 <OpenButton
                   isRestored={restoredKey === traveller.key}

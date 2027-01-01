@@ -1,5 +1,6 @@
 import type { Browser, Page } from '@playwright/test'
 import type { RunningServer } from './server.ts'
+import { SyncLink } from './sync-link.ts'
 import { expect, test } from './test.ts'
 import {
   changeRole,
@@ -75,9 +76,12 @@ const openExpense = (page: Page, name: string) =>
 
 const dinner = { what: 'Dinner', amount: '10', currency: 'EUR', by: 'Ada' }
 
-test('travellers are added, renamed and linked to members', async ({ browser, server }) => {
-  const adaEmail = newEmail()
-  const graceEmail = newEmail()
+const nameIn = (email: string) => email.split('@')[0] ?? ''
+const memberOptions = (page: Page) => page.getByLabel('Member').getByRole('option')
+
+/** An owner and an editor who have the expenses of the same trip open, with their names. */
+async function openWithNames(browser: Browser, server: RunningServer) {
+  const [adaEmail, graceEmail] = [newEmail(), newEmail()]
   const ada = await openBrowser(browser, server, adaEmail)
   const grace = await openBrowser(browser, server, graceEmail)
   const tripId = await createTrip(ada)
@@ -86,27 +90,60 @@ test('travellers are added, renamed and linked to members', async ({ browser, se
     await page.goto(`/trips/${tripId}`)
     await openExpenses(page)
   }
-  await expect(ada.getByRole('button', { name: 'Add an expense' })).toBeDisabled()
-  await addTravellers(ada, 'Ada', 'Gracie')
+  return { ada, grace, adaEmail, adaName: nameIn(adaEmail) }
+}
 
-  await ada.getByRole('button', { name: 'Gracie' }).click()
-  await ada.getByLabel('Name').fill('Grace')
-  await ada.getByLabel('Member').selectOption(graceEmail)
-  await save(ada)
-  await expect(travellers(ada)).toHaveText(['Ada', /^Grace\s*Linked to a member$/])
-  await expect(ada.getByRole('button', { name: 'Grace' })).toBeFocused()
-  await expect(travellers(grace)).toHaveText(['Ada', 'Grace (you)'])
+/** Link a traveller to a member, from the list of travellers. */
+async function linkTraveller(page: Page, traveller: string, member: string) {
+  await travellers(page).getByRole('button', { name: traveller, exact: true }).click()
+  await page.getByLabel('Member').selectOption(member)
+  await save(page)
+  await expect(editor(page)).toHaveCount(0)
+}
+
+test('travellers are added, renamed and linked to members', async ({ browser, server }) => {
+  const { ada, grace, adaEmail, adaName } = await openWithNames(browser, server)
+  await expect(ada.getByRole('button', { name: 'Add an expense' })).toBeDisabled()
+  await addTravellers(ada, 'Adah', 'Grace')
+  await expect(travellers(grace)).toHaveText(['Adah', 'Grace'])
+
+  // Grace is an editor, and can link others too.
+  await grace.getByRole('button', { name: 'Adah' }).click()
+  await expect(memberOptions(grace)).toHaveText(['Not a member', 'You', adaName])
+  await grace.getByLabel('Name').fill('Ada')
+  await grace.getByLabel('Member').selectOption(adaName)
+  await save(grace)
+  await expect(grace.getByRole('button', { name: 'Ada' })).toBeFocused()
+  await expect(travellers(grace)).toHaveText([`Ada${adaName}`, 'Grace'])
+  await expect(travellers(ada)).toHaveText(['Ada (you)', 'Grace'])
 
   // Two travellers can be linked to one member, for example a parent who pays for a child.
-  await grace.getByRole('button', { name: 'Ada' }).click()
-  await grace.getByLabel('Member').selectOption(`You, ${graceEmail}`)
-  await save(grace)
-  await expect(travellers(grace)).toHaveText(['Ada (you)', 'Grace (you)'])
+  await linkTraveller(ada, 'Grace', 'You')
+  await expect(travellers(ada)).toHaveText(['Ada (you)', 'Grace (you)'])
+  await linkTraveller(ada, 'Grace (you)', 'Not a member')
+  await expect(travellers(ada)).toHaveText(['Ada (you)', 'Grace'])
+  // Their name is the part of their email before the @, and the rest stays with the owner.
+  await expect(grace.getByText(adaEmail)).toHaveCount(0)
+})
 
-  await grace.getByRole('button', { name: 'Ada (you)' }).click()
-  await grace.getByLabel('Member').selectOption('Not a member')
-  await save(grace)
-  await expect(travellers(grace)).toHaveText(['Ada', 'Grace (you)'])
+test('an editor links travellers to members offline', async ({ browser, server }) => {
+  const { ada, grace, adaName } = await openWithNames(browser, server)
+  await addTravellers(ada, 'Ada')
+  await travellers(grace).getByRole('button', { name: 'Ada' }).click()
+  await expect(memberOptions(grace)).toHaveCount(3)
+  await grace.keyboard.press('Escape')
+  const link = await SyncLink.of(grace.context())
+  await grace.context().route('**/member-names', (route) => route.abort())
+  await grace.reload()
+  await openExpenses(grace)
+  await link.cut()
+  await expect(connection(grace)).toHaveText('Offline')
+
+  await linkTraveller(grace, 'Ada', adaName)
+  await expect(travellers(grace)).toHaveText([`Ada${adaName}`])
+  link.restore()
+
+  await expect(travellers(ada)).toHaveText(['Ada (you)'])
 })
 
 test('travellers with the same name can be told apart', async ({ browser, server }) => {
@@ -499,10 +536,7 @@ test('expenses are added offline and survive a reload', async ({ browser, server
   await expect(connection(ada)).toHaveText('Online')
   await ada.context().setOffline(true)
   await expect(connection(ada)).toHaveText('Offline')
-  await travellers(ada).getByRole('button', { name: 'Ada' }).click()
-  await expect(editor(ada).getByText('The other members cannot be listed right now.')).toBeVisible()
-  await ada.getByLabel('Member').selectOption({ index: 1 })
-  await save(ada)
+  await linkTraveller(ada, 'Ada', 'You')
   await addExpense(ada, { ...dinner, by: 'Ada (you)' })
   await ada.context().setOffline(false)
 

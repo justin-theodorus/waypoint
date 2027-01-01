@@ -1,22 +1,20 @@
 import type { Traveller } from '@waypoint/core'
 import type { SyntheticEvent } from 'react'
-import type { Role, User } from '@/api'
 import { Button } from '@/components/ui/button'
 import { Field, FieldDescription, FieldGroup, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
 import type { TravellerChange } from '@/expenses/expenseChanges'
 import { GoneNotice } from '@/expenses/GoneNotice'
-import { useLinkableMembers } from '@/expenses/useLinkableMembers'
 import { MAX_TITLE_LENGTH } from '@/limits'
 import { EditorDialog } from '@/trip/EditorDialog'
+import type { Names } from '@/trip/MemberNames'
 import { useDraft } from '@/trip/useDraft'
 
 interface Props {
   traveller: Traveller
-  tripId: string
-  user: User
-  role: Role
+  userId: string
+  names: Names
   /** Whether someone removed the traveller since they were opened. */
   isRemoved: boolean
   /** Whether the trip has room for the traveller to come back. */
@@ -32,9 +30,8 @@ interface Props {
 
 /** Renames a traveller, links them to a member or removes them. */
 export function TravellerEditor(props: Props) {
-  const { traveller, tripId, user, role, isRemoved, onRemove, onRestore, onClose } = props
+  const { traveller, userId, names, isRemoved, onRemove, onRestore, onClose } = props
   const { id, typed, field, run, hasFailed, hasTyped } = useDraft<'name' | 'member'>(traveller)
-  const { members, isEveryone, hasFailed: isIncomplete } = useLinkableMembers(tripId, user, role)
 
   async function save() {
     const name = typed.name?.trim()
@@ -53,7 +50,8 @@ export function TravellerEditor(props: Props) {
   }
 
   const linked = field('member').value
-  const isLinkedShown = linked === '' || members.some((member) => member.id === linked)
+  const others = names.members.filter((member) => member.id !== userId)
+  const isLinkedShown = ['', userId, ...others.map((member) => member.id)].includes(linked)
   return (
     <EditorDialog
       title="Edit traveller"
@@ -86,20 +84,19 @@ export function TravellerEditor(props: Props) {
             <FieldLabel htmlFor={`${id}-member`}>Member</FieldLabel>
             <NativeSelect {...field('member')} aria-describedby={`${id}-member-help`}>
               <NativeSelectOption value="">Not a member</NativeSelectOption>
-              {members.map((member) => (
+              <NativeSelectOption value={userId}>{names.nameOf(userId)}</NativeSelectOption>
+              {others.map((member) => (
                 <NativeSelectOption key={member.id} value={member.id}>
-                  {member.id === user.id ? `You, ${member.email}` : member.email}
+                  {member.name}
                 </NativeSelectOption>
               ))}
               {!isLinkedShown && (
-                <NativeSelectOption value={linked}>
-                  {isEveryone ? 'Someone who left the trip' : 'Another member'}
-                </NativeSelectOption>
+                <NativeSelectOption value={linked}>{names.nameOf(linked)}</NativeSelectOption>
               )}
             </NativeSelect>
             <FieldDescription id={`${id}-member-help`}>
-              {isIncomplete
-                ? 'The other members cannot be listed right now. Try again when you are online.'
+              {names.members.length === 0
+                ? 'The other members show here once you have been online.'
                 : 'Their balance is then marked as theirs.'}
             </FieldDescription>
           </Field>

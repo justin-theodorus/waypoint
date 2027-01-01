@@ -26,7 +26,7 @@ export function ExpenseList({ expenses, travellers, renderName }: Props) {
                 <p className="py-1 leading-snug font-medium break-words">{name}</p>
               )}
               <p className="break-words text-muted-foreground">
-                {describeSplit(revision, travellers)}
+                {describeSplit(revision, travellers.labelOf)}
               </p>
             </div>
             <span className="shrink-0 py-1 font-medium tabular-nums">

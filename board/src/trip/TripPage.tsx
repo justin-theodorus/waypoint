@@ -43,7 +43,7 @@ function OpenTrip({
   const isUsable = status === 'open' || status === 'signed-out'
   // The names are saved only for a trip whose role is.
   const canAskForNames = connection !== 'offline' && role !== null
-  const { members, nameOf } = useMemberNames(tripId, user.id, canAskForNames)
+  const names = useMemberNames(tripId, user.id, canAskForNames)
   const [isSharing, setIsSharing] = useState(false)
   const navigate = useNavigate()
 
@@ -114,9 +114,9 @@ function OpenTrip({
             </TabsList>
             <TripTab value="plan">
               {canEdit(role) ? (
-                <Board trip={trip} sync={sync} userId={user.id} nameOf={nameOf} />
+                <Board trip={trip} sync={sync} userId={user.id} nameOf={names.nameOf} />
               ) : (
-                <ReadOnlyBoard trip={trip} userId={user.id} nameOf={nameOf} />
+                <ReadOnlyBoard trip={trip} userId={user.id} nameOf={names.nameOf} />
               )}
             </TripTab>
             <TripTab value="expenses">
@@ -124,7 +124,7 @@ function OpenTrip({
                 trip={trip}
                 sync={sync}
                 userId={user.id}
-                members={members}
+                names={names}
                 canEdit={canEdit(role)}
               />
             </TripTab>
