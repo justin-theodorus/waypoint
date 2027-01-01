@@ -269,6 +269,17 @@ test('the keyboard is enough to add, open and move a stop', async ({ browser, se
   expect(await distanceFrom(page, 'Cabo da Roca', { x: 0, y: 0 })).toBeLessThan(5)
 })
 
+test('the map fits again after another tab was open', async ({ browser, server }) => {
+  const { page } = await openOwnMap(browser, server)
+  await dropPin(page, 'Alfama')
+  await page.getByRole('tab', { name: 'Expenses' }).click()
+  await expect(pin(page, 'Alfama')).toBeHidden()
+  await page.setViewportSize({ width: 600, height: 900 })
+  await openMap(page)
+  await expect.poll(async () => (await boxOf(map(page))).width).toBeLessThan(600)
+  await expect.poll(() => distanceFrom(page, 'Alfama', { x: 0, y: 0 })).toBeLessThan(5)
+})
+
 test('locations are sent as whole millionths of a degree', async ({ browser, server }) => {
   const page = await openBrowser(browser, server, newEmail())
   await BaseMap.of(page.context())
