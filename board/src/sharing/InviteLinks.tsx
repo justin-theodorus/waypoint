@@ -28,6 +28,9 @@ export function InviteLinks({ invites, newLink, onCreate, onRevoke }: Props) {
   return (
     <div className="flex flex-col gap-4">
       <h4 className="font-medium">Invite links</h4>
+      <FieldDescription id="invite-access">
+        Whoever joins can read everything ever written on this trip, also what was deleted.
+      </FieldDescription>
       <form onSubmit={onSubmit} className="flex flex-wrap items-end gap-3">
         <Field className="w-auto">
           <FieldLabel htmlFor="invite-role">Role</FieldLabel>
@@ -43,7 +46,7 @@ export function InviteLinks({ invites, newLink, onCreate, onRevoke }: Props) {
             <NativeSelectOption value={30 * DAY_SECONDS}>30 days</NativeSelectOption>
           </NativeSelect>
         </Field>
-        <Button type="submit" disabled={isBusy}>
+        <Button type="submit" disabled={isBusy} aria-describedby="invite-access">
           Create link
         </Button>
       </form>

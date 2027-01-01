@@ -12,6 +12,7 @@ import {
   editor,
   handle,
   ideas,
+  KEPT_IN_HISTORY,
   newEmail,
   openBrowser,
   openSharedTrip,
@@ -246,6 +247,7 @@ test('the stops of a deleted day are in Ideas until Undo puts them back', async 
     await expect(stopsOn(page, 2)).toHaveText(['Stop 3'])
   }
   await expect(ada.getByText('Deleted Day 2. Its stops are in Ideas.')).toBeVisible()
+  await expect(ada.getByText(KEPT_IN_HISTORY)).toBeVisible()
   await expect(undo(grace)).toHaveCount(0)
 
   // Stops in Ideas can be changed and deleted, too.
