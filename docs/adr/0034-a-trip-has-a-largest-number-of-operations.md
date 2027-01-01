@@ -36,7 +36,7 @@ Two servers must not pass the limit together. While a trip has room, those that 
 
 Past half of the limit, operations of one trip are stored one after the other. A server that loses its network while it stores some would keep everyone else waiting, so Postgres ends its transaction after ten seconds of silence. Only those who add operations wait for each other, so a viewer who sends some again and again holds nobody up.
 
-Any editor can fill a trip with a script, and removing them afterwards does not make room. They could also delete everything on it, but that can be restored.
+Any editor can fill a trip with a script, and removing them afterwards does not make room. The server slows them down (ADR 0033), so it takes them some minutes. They could also delete everything on it, but that can be restored.
 
 The limit says nothing about bytes. An operation can have 32 KiB, so a changed app could still make a trip of hundreds of megabytes, which may be too large to open. In the app that takes far more effort, because a trip has at most 500 stops at a time.
 

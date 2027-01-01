@@ -168,6 +168,8 @@ These are fixed, and the same for everyone, including the load test and the chao
 | Asking for sign-in codes | 5 an hour for an email from one address, 20 for an email and 20 from an address | Status 429 |
 | Entering sign-in codes | 50 an hour from an address | Status 429 |
 
+The size of a trip has a limit too, for everyone on it together: 25,000 operations. Over it they are rejected ([ADR 0034](adr/0034-a-trip-has-a-largest-number-of-operations.md)).
+
 An open history reads at most once a second. One answer has a page of 50 operations, or up to 101 when a board asks for what is new.
 
 If Redis does not answer, each server counts the first two by itself, so trips and history still work. Signing in does not. [ADR 0033](adr/0033-requests-are-refused-and-operations-only-slowed-down.md) has the reasons.
