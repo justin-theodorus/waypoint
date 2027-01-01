@@ -35,7 +35,7 @@ flowchart LR
 | **Trip board** | What people see, a web app that can be installed. It keeps everything in the browser's database, IndexedDB |
 | **Sync server** | Checks who may do what, stores operations and passes them on. It reads trips with the Python core to build snapshots, but it never picks the winner of a conflict ([ADR 0006](adr/0006-server-reads-trips-and-keeps-every-operation.md)) |
 | **Postgres** | Keeps every operation forever, and users, roles and invites |
-| **Redis** | Carries messages between servers quickly. It may lose some, and nothing depends on it ([ADR 0007](adr/0007-any-server-serves-any-trip.md)) |
+| **Redis** | Carries operations and presence between servers quickly, and counts attempts to sign in. It may lose messages, and no operation depends on it ([ADR 0007](adr/0007-any-server-serves-any-trip.md)) |
 
 ## How an edit travels
 
@@ -59,7 +59,7 @@ sequenceDiagram
 ```
 
 1. **Ada's browser saves the operation and then shows the change.** Saving comes first, so that nothing that was on the screen can disappear after a crash ([ADR 0013](adr/0013-the-browser-saves-before-it-shows-or-sends.md)). Without a connection, it ends here for now. The operation is **pending**: it exists only on this replica.
-2. **The server checks it.** Is it valid, is its author the person who is signed in, and may they change this trip right now? If not, it is **rejected** ([ADR 0004](adr/0004-check-access-on-arrival.md)).
+2. **The server checks it.** Is it valid, is its author the person who is signed in, and may they change this trip right now? An operation that its author had no right to make is **rejected** ([ADR 0004](adr/0004-check-access-on-arrival.md)). One that is not valid is refused, which happens only if an app is broken.
 3. **The server stores it in Postgres and only then acknowledges it.** From here on, an **acknowledged** operation is never lost, even if this server dies in the next moment.
 4. **Everyone else gets it.** The server sends it to its own connections on the trip, and through Redis to the other servers, which do the same.
 5. **Grace's browser merges it** into her replica and shows the result.
@@ -70,8 +70,8 @@ sequenceDiagram
 - **An acknowledgement got lost.** Ada's browser sends the operation again. The server knows its ID and does not store it twice.
 - **Redis lost a message.** Every few seconds, each server reads from Postgres what is stored and tells its replicas if that has changed. Whoever lacks something asks for it ([ADR 0017](adr/0017-the-server-says-what-is-stored-and-replicas-ask.md)).
 - **A server died.** Any server serves any trip, so its replicas connect to another one and catch up. They come back at random moments, so that they do not overwhelm it. A connection that is too slow is closed and catches up the same way ([ADR 0026](adr/0026-slow-connections-are-closed-and-reconnects-are-spread.md)).
-- **Ada's sign-in expired on the way.** She keeps her trips and can go on changing them. Only sending waits until she signs in again ([ADR 0020](adr/0020-the-app-opens-from-the-browser.md)).
-- **Her app is weeks old.** The server accepts operations in every older format. When all of hers are stored, the app asks her to update ([ADR 0009](adr/0009-versioned-json-operations.md), [ADR 0024](adr/0024-an-outdated-app-sends-but-does-not-receive.md)).
+- **Ada's sign-in expired on the way.** She keeps her trips and can go on changing them. Sending hers and getting those of others waits until she signs in again ([ADR 0020](adr/0020-the-app-opens-from-the-browser.md)).
+- **Her app is weeks old.** The server accepts operations in every older format. If the trip has something that her app cannot read, the app first sends all of hers and then asks her to update ([ADR 0009](adr/0009-versioned-json-operations.md), [ADR 0024](adr/0024-an-outdated-app-sends-but-does-not-receive.md)).
 
 Two shortcuts keep this quick. A replica that lacks a lot starts from a **snapshot**, a trip saved together with what it covers, and not from every single operation ([ADR 0010](adr/0010-snapshots-hold-the-operations-that-still-matter.md), [ADR 0016](adr/0016-snapshots-are-built-by-another-process.md), [ADR 0025](adr/0025-the-browser-compacts-its-own-copy.md)). And all tabs of a browser share one replica and one connection for each trip ([ADR 0018](adr/0018-one-tab-connects-for-all.md)).
 
@@ -130,8 +130,8 @@ Some things need one answer at once, and a merge could not give it:
 | The later change wins | Nobody has to resolve a conflict | Of two changes to the same field only one shows, also in long notes. The other is in the history ([ADR 0001](adr/0001-hybrid-logical-clock-for-last-writer-wins.md)) |
 | Deleting wins over editing | What was deleted stays away | An edit may go to a stop that is gone, until someone restores it ([ADR 0003](adr/0003-delete-wins-with-restore.md)) |
 | Access is checked when an operation arrives | Nobody can get around a removal with a wrong clock | Honest offline work is rejected too, if the right to it ended before it arrived. Its author can save it as a file ([ADR 0004](adr/0004-check-access-on-arrival.md)) |
-| Every operation is kept forever | Everything can be restored, and no abandoned phone blocks anything | Storage for a trip only grows ([ADR 0006](adr/0006-server-reads-trips-and-keeps-every-operation.md)) |
-| The server can read trips | Quick joining, and history | No end-to-end encryption ([ADR 0006](adr/0006-server-reads-trips-and-keeps-every-operation.md)) |
+| Every operation is kept forever | Earlier values and deleted stops can be restored, and no abandoned phone blocks anything | Storage for a trip only grows ([ADR 0006](adr/0006-server-reads-trips-and-keeps-every-operation.md)) |
+| The server can read trips | Quick joining, from snapshots that the server builds | No end-to-end encryption ([ADR 0006](adr/0006-server-reads-trips-and-keeps-every-operation.md)) |
 | Any server serves any trip | A server can die at any time, without a handover | Every server reads the messages of all trips, which limits how far adding servers helps ([ADR 0017](adr/0017-the-server-says-what-is-stored-and-replicas-ask.md)) |
 | Operations as readable JSON | Both languages can share test vectors that people can read | More bytes than a binary format ([ADR 0009](adr/0009-versioned-json-operations.md)) |
 | Our own CRDT, in two languages | It fits trips exactly, such as moves that never duplicate | Each change to it has to be made and tested twice |

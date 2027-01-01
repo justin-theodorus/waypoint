@@ -1,11 +1,21 @@
 import { fileURLToPath } from 'node:url'
-import { type Browser, devices, expect, type Locator, type Page, test } from '@playwright/test'
+import {
+  type Browser,
+  type BrowserContextOptions,
+  devices,
+  expect,
+  type Locator,
+  type Page,
+  test,
+} from '@playwright/test'
 import { day, stopsInIdeas, stopsOn } from '../e2e/trips.ts'
 import { openSampleTrip, signInAs } from './stack.ts'
 
 // Wide enough for Ideas and every day of the sample trip.
 const LAPTOP = { viewport: { width: 1600, height: 900 }, deviceScaleFactor: 1.5 }
 const MAP_TIMEOUT_MS = 30_000
+// The page does not say when it has drawn the tiles.
+const MAP_DRAWING_MS = 5_000
 
 const save = (page: Page, file: string) =>
   page.screenshot({
@@ -13,7 +23,11 @@ const save = (page: Page, file: string) =>
     animations: 'disabled',
   })
 
-async function open(browser: Browser, name: string, options: object = LAPTOP): Promise<Page> {
+async function open(
+  browser: Browser,
+  name: string,
+  options: BrowserContextOptions = LAPTOP,
+): Promise<Page> {
   const page = await signInAs(browser, name, options)
   await openSampleTrip(page)
   return page
@@ -50,8 +64,7 @@ test('the map', async ({ browser }) => {
   })
   await ada.getByRole('tab', { name: 'Map' }).click()
   await tiles
-  // Until the tiles are drawn, which the page does not say.
-  await ada.waitForTimeout(5_000)
+  await ada.waitForTimeout(MAP_DRAWING_MS)
   await save(ada, 'map.jpg')
 })
 

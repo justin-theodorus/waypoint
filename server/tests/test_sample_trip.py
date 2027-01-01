@@ -101,16 +101,32 @@ def test_making_it_again_does_not_bring_back_a_deleted_one(
     assert client.get("/api/trips").json() == []
 
 
+def test_it_is_not_made_in_a_public_database(
+    sample_env: dict[str, str], start_server: StartServer
+) -> None:
+    result = _run_script(sample_env, WAYPOINT_LOCAL="")
+
+    assert result.returncode != 0
+    server = start_server(WAYPOINT_DATABASE_URL=sample_env["WAYPOINT_DATABASE_URL"])
+    assert sign_in(server, "ada@example.com").get("/api/trips").json() == []
+
+
 def _make_sample_trip(env: dict[str, str]) -> None:
-    # As in the container, where only the database is known.
+    result = _run_script(env)
+    assert result.returncode == 0, result.stderr
+
+
+def _run_script(env: dict[str, str], **more: str) -> subprocess.CompletedProcess[str]:
+    # As in the container, which has no other settings.
     only = {
         "PATH": os.environ["PATH"],
         "WAYPOINT_DATABASE_URL": env["WAYPOINT_DATABASE_URL"],
+        "WAYPOINT_LOCAL": "1",
+        **more,
     }
-    result = subprocess.run(
+    return subprocess.run(
         [sys.executable, SCRIPT], env=only, capture_output=True, text=True, check=False
     )
-    assert result.returncode == 0, result.stderr
 
 
 def _sign_in_as_ada(server: Server) -> tuple[SignedInUser, str]:

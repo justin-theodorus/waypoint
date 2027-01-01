@@ -26,6 +26,7 @@ services:
     command: ['python', '/sample_trip.py']
     environment:
       WAYPOINT_DATABASE_URL: postgresql://waypoint:waypoint@postgres:5432/waypoint
+      WAYPOINT_LOCAL: '1'
     volumes:
       - ./server/simulation/sample_trip.py:/sample_trip.py:ro
     depends_on:

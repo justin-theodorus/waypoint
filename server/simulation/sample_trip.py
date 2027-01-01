@@ -1,6 +1,7 @@
 """Make a sample trip with four people, for someone who tries Waypoint (compose.try.yaml).
 
-Usage: python server/simulation/sample_trip.py, with the database in WAYPOINT_DATABASE_URL
+Usage: python server/simulation/sample_trip.py, with the database in WAYPOINT_DATABASE_URL and
+WAYPOINT_LOCAL=1, so that nobody gets sample people in a public database by mistake
 
 It does nothing if one of the people is already there, so it never changes what was done since.
 It runs on its own in the image of the server, which has only the server and the core.
@@ -8,6 +9,7 @@ It runs on its own in the image of the server, which has only the server and the
 
 import asyncio
 import os
+import sys
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import date, timedelta
@@ -23,6 +25,7 @@ from waypoint_core import (
     Replica,
     Revision,
     Share,
+    StopField,
 )
 from waypoint_server.history import append_operations, now_ms
 from waypoint_server.members import Role, add_member
@@ -50,6 +53,7 @@ class SampleStop:
     location: Location | None = None
 
 
+CASTLE = "São Jorge Castle"
 DAYS: Sequence[Sequence[SampleStop]] = [
     [
         SampleStop("Lunch at the market", "13:00", location=Location(38_706_940, -9_145_870)),
@@ -83,7 +87,7 @@ DAYS: Sequence[Sequence[SampleStop]] = [
         SampleStop("Cabo da Roca", "16:00", location=Location(38_780_830, -9_498_890)),
     ],
     [
-        SampleStop("São Jorge Castle", "14:00", location=Location(38_713_909, -9_133_476)),
+        SampleStop(CASTLE, "14:00", location=Location(38_713_909, -9_133_476)),
         SampleStop("Farewell dinner in Alfama", "20:00", location=Location(38_711_900, -9_129_600)),
     ],
 ]
@@ -117,17 +121,22 @@ class Planning:
         self, user: User, stop: SampleStop, day: OperationId | None, after: OperationId | None
     ) -> OperationId:
         added = self.change(user, lambda r, now: r.add_stop(day=day, after=after, now_ms=now))
-        self.change(user, lambda r, now: r.set_stop_field(added, "name", stop.name, now_ms=now))
-        if time := stop.time:
-            self.change(user, lambda r, now: r.set_stop_field(added, "time", time, now_ms=now))
-        if notes := stop.notes:
-            self.change(user, lambda r, now: r.set_stop_field(added, "notes", notes, now_ms=now))
-        if link := stop.link:
-            self.change(user, lambda r, now: r.set_stop_field(added, "link", link, now_ms=now))
+        fields: dict[StopField, str | None] = {
+            "name": stop.name,
+            "time": stop.time,
+            "notes": stop.notes,
+            "link": stop.link,
+        }
+        for field, value in fields.items():
+            if value:
+                self.set_stop_field(user, added, field, value)
         if location := stop.location:
             self.change(user, lambda r, now: r.set_stop_location(added, location, now_ms=now))
         self.pause()
         return added
+
+    def set_stop_field(self, user: User, stop: OperationId, field: StopField, value: str) -> None:
+        self.change(user, lambda r, now: r.set_stop_field(stop, field, value, now_ms=now))
 
     def vote(self, user: User, stop: OperationId, is_yes: bool) -> None:
         self.change(user, lambda r, now: r.set_vote(stop, is_yes, now_ms=now))
@@ -156,18 +165,18 @@ def _plan_days(planning: Planning, ada: User, grace: User, mary: User) -> None:
         days.append(add_day(days[-1] if days else None))
     planning.pause()
 
-    added: list[OperationId] = []
+    added: dict[str, OperationId] = {}
     for day, stops, user in zip(days, DAYS, (ada, grace, mary, ada), strict=True):
         last_stop = None
         for stop in stops:
             last_stop = planning.add_stop(user, stop, day, last_stop)
-            added.append(last_stop)
+            added[stop.name] = last_stop
 
     # For the history: a value that was replaced, and a stop that can be restored.
-    castle = added[-2]
-    planning.change(grace, lambda r, now: r.set_stop_field(castle, "time", "10:00", now_ms=now))
+    castle = added[CASTLE]
+    planning.set_stop_field(grace, castle, "time", "10:00")
     planning.pause()
-    bus_tour = planning.add_stop(mary, SampleStop("Bus tour", "14:00"), days[3], castle)
+    bus_tour = planning.add_stop(mary, SampleStop("Bus tour", "14:00"), days[-1], castle)
     planning.change(ada, lambda r, now: r.delete_stop(bus_tour, now_ms=now))
     planning.pause()
 
@@ -206,7 +215,7 @@ def _share_costs(planning: Planning, ada: User, grace: User, mary: User) -> None
         add_traveller(name, member)
         for name, member in (("Ada", ada), ("Grace", grace), ("Mary", mary))
     )
-    # A child, who has no account.
+    # A child, who is not a user.
     max_ = add_traveller("Max", None)
     planning.pause()
 
@@ -248,6 +257,8 @@ async def make_sample_trip(connection: AsyncConnection) -> bool:
 
 
 async def main() -> None:
+    if os.environ.get("WAYPOINT_LOCAL") != "1":
+        sys.exit("the sample trip is only for a local setup, with WAYPOINT_LOCAL=1")
     url = os.environ["WAYPOINT_DATABASE_URL"]
     async with await AsyncConnection.connect(url) as connection:
         is_new = await make_sample_trip(connection)
