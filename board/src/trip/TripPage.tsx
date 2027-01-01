@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/button'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Expenses } from '@/expenses/Expenses'
 import { lookForUpdate } from '@/lookForUpdate'
+import { TripMap } from '@/map/TripMap'
 import { NotAcceptedChanges } from '@/not-accepted/NotAcceptedChanges'
 import { StorageWarning } from '@/offline/StorageWarning'
 import { Sharing } from '@/sharing/Sharing'
@@ -45,6 +46,7 @@ function OpenTrip({
   const canAskForNames = connection !== 'offline' && role !== null
   const names = useMemberNames(tripId, user.id, canAskForNames)
   const [isSharing, setIsSharing] = useState(false)
+  const [isMapOpened, setIsMapOpened] = useState(false)
   const navigate = useNavigate()
 
   useEffect(() => {
@@ -107,9 +109,14 @@ function OpenTrip({
           {isSharing && role === 'owner' && (
             <Sharing key={signIns} tripId={tripId} onSignedOut={onSignedOut} />
           )}
-          <Tabs defaultValue="plan" className="gap-4">
+          <Tabs
+            defaultValue="plan"
+            className="gap-4"
+            onValueChange={(tab) => tab === 'map' && setIsMapOpened(true)}
+          >
             <TabsList>
               <TabsTrigger value="plan">Plan</TabsTrigger>
+              <TabsTrigger value="map">Map</TabsTrigger>
               <TabsTrigger value="expenses">Expenses</TabsTrigger>
             </TabsList>
             <TripTab value="plan">
@@ -117,6 +124,17 @@ function OpenTrip({
                 <Board trip={trip} sync={sync} userId={user.id} nameOf={names.nameOf} />
               ) : (
                 <ReadOnlyBoard trip={trip} userId={user.id} nameOf={names.nameOf} />
+              )}
+            </TripTab>
+            <TripTab value="map">
+              {isMapOpened && (
+                <TripMap
+                  trip={trip}
+                  sync={sync}
+                  userId={user.id}
+                  nameOf={names.nameOf}
+                  canEdit={canEdit(role)}
+                />
               )}
             </TripTab>
             <TripTab value="expenses">

@@ -90,12 +90,22 @@ function StopDetails({ stop, votes, name, onOpen }: DetailsProps) {
       ) : (
         <p className="w-full py-1.5 leading-snug font-medium break-words">{stopName(stop)}</p>
       )}
+      <StopFacts stop={stop} areNotesCut={onOpen !== undefined} />
+      {votes}
+    </div>
+  )
+}
+
+/** What is known about a stop besides its name. */
+export function StopFacts({ stop, areNotesCut = false }: { stop: Stop; areNotesCut?: boolean }) {
+  return (
+    <>
       {stop.time && <p className="text-muted-foreground">{stop.time}</p>}
       {stop.notes && (
         <p
           className={cn(
             'w-full break-words whitespace-pre-line text-muted-foreground',
-            onOpen && 'line-clamp-3',
+            areNotesCut && 'line-clamp-3',
           )}
         >
           {stop.notes}
@@ -109,7 +119,6 @@ function StopDetails({ stop, votes, name, onOpen }: DetailsProps) {
           </a>
         </Button>
       )}
-      {votes}
-    </div>
+    </>
   )
 }

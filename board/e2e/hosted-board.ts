@@ -18,8 +18,13 @@ export class HostedBoard {
     this.directory = directory
   }
 
-  static async start(server: RunningServer, directory: string): Promise<HostedBoard> {
-    await cp(join(root, 'dist'), directory, { recursive: true })
+  /** Serve a copy of what was built, by default by the command that runs the tests. */
+  static async start(
+    server: RunningServer,
+    directory: string,
+    built = join(root, 'dist'),
+  ): Promise<HostedBoard> {
+    await cp(built, directory, { recursive: true })
     const board = new HostedBoard(server, directory)
     await board.start()
     return board
