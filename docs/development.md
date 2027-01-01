@@ -11,10 +11,11 @@ How to set up a checkout, run the checks and start the parts one by one. To only
 | `core/vectors` | Test vectors that both cores must pass |
 | `server` | Sync server, FastAPI (`waypoint_server`), and in `server/loadtest` its load test |
 | `board` | Trip board, React and Vite (`@waypoint/board`) |
-| `server/simulation` | Simulated members, on the Python core and the real protocol, and the users and trips of the chaos and load tests |
+| `server/simulation` | Simulated members, on the Python core and the real protocol, the users and trips of the chaos and load tests, and the sample trip |
 | `server/chaos` | Chaos tests |
-| `deploy` | Container image of the server, the proxy in front of several, and the setup of Prometheus, Tempo, Grafana and Toxiproxy. `deploy/kind` runs the servers on Kubernetes |
-| `scripts` | Setup, checks and the load test, the same for people and CI |
+| `compose.yaml`, `compose.try.yaml` | Postgres, Redis and the servers in Docker, and everything together with the sample trip |
+| `deploy` | Container images of the server and of the board, the proxy in front of both, and the setup of Prometheus, Tempo, Grafana and Toxiproxy. `deploy/kind` runs the servers on Kubernetes |
+| `scripts` | Setup, checks, the load test and the test of `compose.try.yaml`, the same for people and CI |
 
 ## Install
 
@@ -54,6 +55,8 @@ scripts/with-services.sh pnpm test:browser install expired-session storage-warni
 The benchmark below passes there too, as `benchmark`.
 
 `scripts/with-services.sh` starts Postgres and Redis from `compose.yaml` for one command, on free ports, and removes them afterwards. The server's tests also build the server's image and start the Compose stack with two servers, Prometheus, Tempo and Grafana, under a project name of its own. The cores' tests need neither: `uv run pytest core/python` and `pnpm --filter @waypoint/core test`.
+
+`scripts/try-test.sh` runs the command that the README gives to people who want to try Waypoint, signs in as the sample people in a browser and removes everything again. It has a CI job of its own. With `--screenshots` it takes the pictures in `docs/images` instead.
 
 The convergence tests make random changes on several replicas and deliver them in random orders with duplicates. In one test all replicas are Python, and in the other Python and TypeScript replicas exchange operations and snapshots, which needs Node.js. Each does a quick 200 runs by default, in CI too, or as many as `WAYPOINT_CONVERGENCE_RUNS` says. To do a very large number of runs in Python, on half of the processors, and report how many converged:
 

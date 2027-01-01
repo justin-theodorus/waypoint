@@ -1,4 +1,4 @@
-"""What each server measures, for Prometheus. The README says what the metrics mean.
+"""What each server measures, for Prometheus. docs/operating.md says what the metrics mean.
 
 Nothing here may name a user or a trip, also not by ID.
 """

@@ -10,6 +10,8 @@ docker compose --profile servers up --build --detach --wait
 
 This starts two sync servers behind one address, `http://127.0.0.1:8080`. Any of them serves any trip, and the proxy sends each connection to one of those that are running. `WAYPOINT_SERVERS` sets how many there are, and `WAYPOINT_PORT` the port. To use them, start the board with `WAYPOINT_SERVER_URL=http://127.0.0.1:8080 pnpm --filter @waypoint/board dev`. Sign-in codes are in `docker compose --profile servers logs server`, and `docker compose --profile servers down --volumes` removes everything.
 
+This does not serve the board. `compose.try.yaml` does, with the same servers and the same proxy, as the README describes. There the proxy runs from the image in `deploy/board.Dockerfile`, which has the built board in it.
+
 A proxy of your own must pass the `Host` header on, because a server accepts live connections only from pages of the same address.
 
 ## Watch the servers

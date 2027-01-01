@@ -1,4 +1,4 @@
-"""Traces of operations on their way through the servers. The README says what they cover.
+"""Traces of operations on their way through the servers. docs/operating.md says what they cover.
 
 Nothing here may name a user, a replica or a trip, also not by ID, or hold what is in a trip.
 """
