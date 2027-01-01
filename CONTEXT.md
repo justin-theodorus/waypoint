@@ -57,7 +57,7 @@ A named person on the trip whom expenses can be split between. A traveller may b
 _Avoid_: Participant, guest, payer
 
 **Presence**:
-Who is on a trip right now and which day or stop they are on. It is momentary and never part of the trip or its history.
+Who is on a trip right now, which day or stop they are on, and where they point. It is momentary and never part of the trip or its history.
 _Avoid_: Status, activity
 
 ### Money
