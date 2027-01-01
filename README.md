@@ -88,6 +88,7 @@ With `--volumes` at the end, it also **deletes every trip and user**, and the ne
 - **Changes that were never sent exist only on your device.** If you lose the device, they are gone. The promise that nothing is lost begins when a server has acknowledged a change.
 - **If two people change the same field, the later change shows.** Both are in the history, but they are not blended, also not in notes.
 - **If you lose the right to change a trip while you are offline, your changes are not accepted.** The board lists them and lets you save them as a file.
+- **Deleting does not hide anything from the others on a trip, or from those who join later.** Whoever joins can read everything ever written on the trip, also what was deleted or changed before they came. The board says so where the owner makes an invite link.
 - **Removing someone cannot erase what they have seen.** Their browser deletes its copy when it next connects.
 - **No end-to-end encryption.** Whoever runs the servers can read the trips.
 - **Some things need a connection.** These are creating and deleting a trip, inviting and removing people, signing in, and reading the history.
