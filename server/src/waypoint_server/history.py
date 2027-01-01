@@ -30,6 +30,9 @@ MAX_TRIP_OPERATIONS = 25_000
 # From here on, operations are added to a trip one transaction at a time. What is being stored at
 # the same moment must fit between the two, which is 125 full messages.
 NEARLY_FULL_OPERATIONS = MAX_TRIP_OPERATIONS // 2
+# Postgres ends a transaction that adds operations once its server has sent nothing for this long.
+# Otherwise a server that lost its network would keep everyone else from adding to the trip.
+STALLED_AFTER_MS = 10_000
 
 # For a request that is not for a page. An older board may have loaded more than this.
 MAX_UNPAGED_OPERATIONS = 100
@@ -146,7 +149,10 @@ async def _append(
             return Appended(0, [], RejectedError("The replica belongs to someone else."))
         vector = await read_version_vector(connection, trip_id)
         count = count_operations(vector)
-        if not is_alone and count + len(operations) > NEARLY_FULL_OPERATIONS:
+        # Nobody has to wait for those who add nothing, such as a viewer who tries again and again.
+        last_seq = vector.get(replica_id, 0)
+        adding = sum(operation.id.seq > last_seq for operation in operations) if may_edit else 0
+        if not is_alone and adding and count + adding > NEARLY_FULL_OPERATIONS:
             # This also gives up the lock, which could not become the other kind without a deadlock.
             raise Rollback(transaction)
 
@@ -159,7 +165,7 @@ async def _append(
                 break
             if operation.id.seq > vector.get(replica_id, 0):
                 has_room = count + len(new) < MAX_TRIP_OPERATIONS
-                refusal = _refuse_new(operation, may_edit, has_room, vector)
+                refusal = _refuse_new(operation, vector, may_edit=may_edit, has_room=has_room)
                 if refusal:
                     break
                 new.append(operation)
@@ -370,7 +376,12 @@ async def _lock_size(connection: AsyncConnection, trip_id: str, *, is_alone: boo
     """Wait for whoever is alone in adding operations to the trip, or for everyone who adds some."""
     lock = "pg_advisory_xact_lock" if is_alone else "pg_advisory_xact_lock_shared"
     await connection.execute(
-        SQL("SELECT {}(hashtextextended(%s, 0))").format(Identifier(lock)), [f"{trip_id} size"]
+        SQL("""
+            SELECT
+              set_config('idle_in_transaction_session_timeout', %s, true),
+              {}(hashtextextended(%s, 0))
+        """).format(Identifier(lock)),
+        [str(STALLED_AFTER_MS), f"{trip_id} size"],
     )
 
 
@@ -393,7 +404,7 @@ async def _find_replica_owner(
 
 
 def _refuse_new(
-    operation: Operation, may_edit: bool, has_room: bool, vector: Mapping[str, int]
+    operation: Operation, vector: Mapping[str, int], *, may_edit: bool, has_room: bool
 ) -> Refusal | None:
     if not may_edit:
         return RejectedError("You cannot change this trip.")
