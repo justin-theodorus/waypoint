@@ -243,8 +243,8 @@ test('changes that arrive while history loads are asked for afterwards', async (
   const asked: string[] = []
   let release = () => {}
   const isReleased = new Promise<void>((resolve) => (release = resolve))
-  await ada.route('**/history*', async (route) => {
-    asked.push(new URL(route.request().url()).search)
+  await ada.route('**/history**', async (route) => {
+    asked.push(new URL(route.request().url()).pathname.split('/history')[1] ?? '')
     if (asked.length === 1) await isReleased
     await route.continue()
   })
@@ -259,7 +259,55 @@ test('changes that arrive while history loads are asked for afterwards', async (
   release()
 
   await expect(entries(ada).first()).toContainText('Porto')
-  expect(asked[1]).toContain('back_to=')
+  await expect.poll(() => asked[1]).toBe('/missing')
+})
+
+test('a change that arrives late gets its place among those that are shown', async ({
+  browser,
+  server,
+}) => {
+  const [ada, grace] = await openSharedTrip(browser, server)
+  await showHistory(ada)
+  await expect(entries(ada)).toHaveCount(4)
+  await grace.context().setOffline(true)
+  await expect(connection(grace)).toHaveText('Offline')
+  await addStop(grace, 1, 'Sintra')
+  await expect(stopsOn(grace, 1)).toHaveText(['Sintra'])
+  await showPlan(ada)
+  await addStop(ada, 1, 'Belém Tower')
+  await showHistory(ada)
+  await expect(entries(ada).first()).toContainText('You added Belém Tower')
+
+  await grace.context().setOffline(false)
+
+  await expect(entries(ada).nth(1)).toContainText(`${await nameOf(grace)} added Sintra to Day 1`)
+  await expect(entries(ada).first()).toContainText('You added Belém Tower')
+})
+
+test('after many changes by others, history starts again from the newest', async ({
+  browser,
+  server,
+}) => {
+  const ada = await openBrowser(browser, server, newEmail())
+  const graceEmail = newEmail()
+  const tripId = await createTrip(ada)
+  await server.addMember(tripId, graceEmail, 'editor')
+  await ada.goto(`/trips/${tripId}`)
+  await showHistory(ada)
+  await expect(entries(ada)).toHaveCount(4)
+  await expect(older(ada)).toHaveCount(0)
+
+  await server.addHistory(tripId, graceEmail, 'Sintra', 150)
+
+  await expect(entries(ada).first()).toContainText('Sintra')
+  await expect(entry(ada, /changed the name of Sintra/)).toHaveCount(50)
+  // The first name is part of adding the stop.
+  for (const count of [100, 149]) {
+    await older(ada).click()
+    await expect(entry(ada, /changed the name of Sintra/)).toHaveCount(count)
+  }
+  await expect(entry(ada, 'You added 3 days')).toBeVisible()
+  await expect(older(ada)).toHaveCount(0)
 })
 
 test('restoring twice at once restores once', async ({ browser, server }) => {
@@ -325,6 +373,25 @@ test('history that could not be loaded can be tried again', async ({ browser, se
   await history(ada).getByRole('button', { name: 'Retry' }).click()
 
   await expect(entries(ada).first()).toContainText('You added 3 days')
+})
+
+test('history says how long to wait when it was loaded too often', async ({ browser, server }) => {
+  const [ada, grace] = await openSharedTrip(browser, server)
+  const path = `/api${new URL(ada.url()).pathname}/history`
+  let answer = await ada.request.get(path)
+  while (answer.ok()) answer = await ada.request.get(path)
+  expect(answer.status()).toBe(429)
+
+  await showHistory(ada)
+
+  await expect(
+    history(ada).getByText(
+      /^You have loaded history very often\. Try again in \d+ (second|seconds)\.$/,
+    ),
+  ).toBeVisible()
+  await expect(history(ada).getByRole('button', { name: 'Retry' })).toBeVisible()
+  await showHistory(grace)
+  await expect(entries(grace).first()).toContainText('added 3 days')
 })
 
 test('everything is there once nothing older is left', async ({ browser, server }) => {

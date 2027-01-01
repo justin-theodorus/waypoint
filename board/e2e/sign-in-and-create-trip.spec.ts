@@ -1,6 +1,15 @@
 import type { Page } from '@playwright/test'
 import { expect, test } from './test.ts'
 import type { RunningServer } from './server.ts'
+import { newEmail, openBrowser } from './trips.ts'
+
+async function fillInTrip(page: Page, name: string) {
+  await page.getByRole('button', { name: 'New trip' }).click()
+  await page.getByLabel('Name').fill(name)
+  await page.getByLabel('Destination').fill('Porto')
+  await page.getByLabel('Start date').fill('2027-05-01')
+  await page.getByLabel('Number of days').fill('2')
+}
 
 async function signIn(page: Page, server: RunningServer, email: string) {
   await page.goto('/')
@@ -47,15 +56,31 @@ test('a wrong code can be corrected', async ({ page, server }) => {
 
 test('someone whose session has ended is asked to sign in again', async ({ page, server }) => {
   await signIn(page, server, 'katherine@example.com')
-  await page.getByRole('button', { name: 'New trip' }).click()
-  await page.getByLabel('Name').fill('Porto')
-  await page.getByLabel('Destination').fill('Porto')
-  await page.getByLabel('Start date').fill('2027-05-01')
-  await page.getByLabel('Number of days').fill('2')
+  await fillInTrip(page, 'Porto')
   await page.context().clearCookies()
 
   await page.getByRole('button', { name: 'Create trip' }).click()
   await page.getByRole('button', { name: 'Sign in' }).click()
 
   await expect(page.getByLabel('Email')).toHaveValue('katherine@example.com')
+})
+
+test('someone who created very many trips is told how long to wait', async ({
+  browser,
+  server,
+}) => {
+  const page = await openBrowser(browser, server, newEmail())
+  await page.goto('/')
+  await fillInTrip(page, 'One too many')
+  const data = { name: 'Porto', destination: 'Porto', start_date: '2027-05-01', day_count: 1 }
+  let answer = await page.request.post('/api/trips', { data })
+  while (answer.ok()) answer = await page.request.post('/api/trips', { data })
+  expect(answer.status()).toBe(429)
+
+  await page.getByRole('button', { name: 'Create trip' }).click()
+
+  await expect(page.getByRole('alert')).toHaveText(
+    /^You have created many trips\. Try again in \d+ minutes\.$/,
+  )
+  await expect(page.getByLabel('Name')).toHaveValue('One too many')
 })

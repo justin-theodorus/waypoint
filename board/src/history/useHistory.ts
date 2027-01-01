@@ -1,13 +1,11 @@
-import type { Operation, OperationId, Trip } from '@waypoint/core'
-import { comparePrecedence, idKey, InvalidOperationError, operationFromJson } from '@waypoint/core'
+import type { Trip } from '@waypoint/core'
+import { InvalidOperationError } from '@waypoint/core'
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { ApiError, getHistory, type HistoryRange } from '@/api'
+import { ApiError } from '@/api'
+import { type LoadedHistory, readMissing, readNewest, readOlder } from '@/history/pages'
 
-interface Loaded {
-  /** Newest first, with none missing between the first and the last. */
-  readonly operations: readonly Operation[]
-  readonly hasOlder: boolean
-}
+// Others can make many changes a second, and the server limits how often history is read (ADR 0033).
+const REFRESH_INTERVAL_MS = 1_000
 
 interface Options {
   /** The trip as it is shown, which changes when there may be more history. */
@@ -19,27 +17,27 @@ interface Options {
 
 /** The history of a trip from the server, kept up to date from its newest change on. */
 export function useHistory(tripId: string, { trip, isOnline, onSignedOut }: Options) {
-  const [loaded, setLoaded] = useState<Loaded | null>(null)
+  const [loaded, setLoaded] = useState<LoadedHistory | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [isLoadingOlder, setIsLoadingOlder] = useState(false)
-  const oldest = useRef<OperationId | null>(null)
+  // The same as the state, for the next one to start from.
+  const latest = useRef<LoadedHistory | null>(null)
   const queue = useRef(Promise.resolve())
   const isRefreshWaiting = useRef(false)
+  const refreshedAt = useRef(-REFRESH_INTERVAL_MS)
 
   const load = useCallback(
-    async (range?: HistoryRange) => {
+    async (read: (before: LoadedHistory | null) => Promise<LoadedHistory>) => {
       try {
-        const page = await readHistory(tripId, range)
-        // Everything back to the oldest has the same oldest again.
-        oldest.current = page.operations.at(-1)?.id ?? oldest.current
-        setLoaded((before) => merge(before, page))
+        latest.current = await read(latest.current)
+        setLoaded(latest.current)
         setError(null)
       } catch (cause) {
         if (cause instanceof ApiError && cause.isSignedOut) onSignedOut()
         else setError(explain(cause))
       }
     },
-    [tripId, onSignedOut],
+    [onSignedOut],
   )
 
   /** One after the other, because each has to start from what the one before has loaded. */
@@ -55,40 +53,25 @@ export function useHistory(tripId: string, { trip, isOnline, onSignedOut }: Opti
     isRefreshWaiting.current = true
     await inTurn(() => {
       isRefreshWaiting.current = false
-      return load(oldest.current ? { back_to: idKey(oldest.current) } : undefined)
+      refreshedAt.current = performance.now()
+      return load((before) => (before ? readMissing(tripId, before) : readNewest(tripId)))
     })
-  }, [inTurn, load])
+  }, [inTurn, load, tripId])
 
   useEffect(() => {
-    if (isOnline) void refresh()
+    if (!isOnline) return
+    const nextAt = refreshedAt.current + REFRESH_INTERVAL_MS
+    const timer = setTimeout(() => void refresh(), Math.max(0, nextAt - performance.now()))
+    return () => clearTimeout(timer)
   }, [refresh, trip, isOnline])
 
   async function loadOlder() {
     setIsLoadingOlder(true)
-    await inTurn(async () => {
-      if (oldest.current) await load({ before: idKey(oldest.current) })
-    })
+    await inTurn(() => load((before) => (before ? readOlder(tripId, before) : readNewest(tripId))))
     setIsLoadingOlder(false)
   }
 
   return { loaded, error, isLoadingOlder, loadOlder, refresh }
-}
-
-async function readHistory(tripId: string, range?: HistoryRange): Promise<Loaded> {
-  const page = await getHistory(tripId, range)
-  return { operations: page.operations.map(operationFromJson), hasOlder: page.has_older }
-}
-
-/** Both together, whichever was asked for first, because operations never change. */
-function merge(before: Loaded | null, page: Loaded): Loaded {
-  if (!before) return page
-  const all = new Map(
-    [...before.operations, ...page.operations].map((each) => [idKey(each.id), each]),
-  )
-  const operations = [...all.values()].toSorted((a, b) => comparePrecedence(b, a))
-  const last = page.operations.at(-1)
-  const reachesEnd = !last || last === operations.at(-1)
-  return { operations, hasOlder: reachesEnd ? page.hasOlder : before.hasOlder }
 }
 
 function explain(cause: unknown): string {
