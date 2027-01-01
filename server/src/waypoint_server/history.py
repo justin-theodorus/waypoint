@@ -37,6 +37,8 @@ _ORDER: tuple[LiteralString, ...] = (
 )
 _PRECEDENCE = ", ".join(_ORDER)
 _NEWEST_FIRST = ", ".join([each + " DESC" for each in _ORDER])
+_IS_OLDER: LiteralString = f"AND ({_PRECEDENCE}) < (%s, %s, %s, %s)"
+_IS_NEWER: LiteralString = f"AND ({_PRECEDENCE}) > (%s, %s, %s, %s)"
 
 type Precedence = tuple[int, int, str, int]
 
@@ -203,11 +205,7 @@ class HistoryPage:
 
 
 async def read_newest_page(connection: AsyncConnection, trip_id: str) -> HistoryPage:
-    cursor = await connection.execute(
-        f"SELECT operation FROM operations WHERE trip_id = %s ORDER BY {_NEWEST_FIRST} LIMIT %s",
-        [trip_id, OPERATIONS_PER_PAGE + 1],
-    )
-    return _page_of([operation for (operation,) in await cursor.fetchall()])
+    return _page_of(await _read_newest_first(connection, trip_id, "", [], OPERATIONS_PER_PAGE + 1))
 
 
 async def read_page_before(
@@ -218,7 +216,11 @@ async def read_page_before(
     if found is None:
         return HistoryPage([], has_older=False)
     _, precedence = found
-    return _page_of(await _read_before(connection, trip_id, precedence, OPERATIONS_PER_PAGE + 1))
+    return _page_of(
+        await _read_newest_first(
+            connection, trip_id, _IS_OLDER, precedence, OPERATIONS_PER_PAGE + 1
+        )
+    )
 
 
 async def read_page_back_to(
@@ -232,16 +234,10 @@ async def read_page_back_to(
     if found is None:
         return HistoryPage([], has_older=False)
     operation, precedence = found
-    cursor = await connection.execute(
-        f"""
-        SELECT operation FROM operations
-        WHERE trip_id = %s AND ({_PRECEDENCE}) > (%s, %s, %s, %s)
-        ORDER BY {_NEWEST_FIRST} LIMIT %s
-        """,
-        [trip_id, *precedence, MAX_UNPAGED_OPERATIONS],
+    newer = await _read_newest_first(
+        connection, trip_id, _IS_NEWER, precedence, MAX_UNPAGED_OPERATIONS
     )
-    newer = [each for (each,) in await cursor.fetchall()]
-    older = await _read_before(connection, trip_id, precedence, 1)
+    older = await _read_newest_first(connection, trip_id, _IS_OLDER, precedence, 1)
     return HistoryPage([*newer, operation], has_older=bool(older))
 
 
@@ -268,10 +264,19 @@ async def read_missing(
         """
         SELECT operation
         FROM unnest(%s::text[], %s::bigint[], %s::bigint[]) AS wanted (replica_id, first, last)
-        JOIN operations USING (replica_id)
-        WHERE trip_id = %s AND seq BETWEEN first AND last
+        CROSS JOIN LATERAL (
+          SELECT operation FROM operations
+          WHERE trip_id = %s AND operations.replica_id = wanted.replica_id
+            AND seq BETWEEN first AND last
+          -- Keeps Postgres from reading the whole trip once and comparing it with what is wanted.
+          ORDER BY seq LIMIT %s
+        ) AS found
         """,
-        [*([each[column] for each in wanted] for column in range(3)), trip_id],
+        [
+            *([each[column] for each in wanted] for column in range(3)),
+            trip_id,
+            MAX_UNPAGED_OPERATIONS,
+        ],
     )
     return [operation for (operation,) in await cursor.fetchall()]
 
@@ -281,16 +286,22 @@ def _page_of(operations: list[dict[str, object]]) -> HistoryPage:
     return HistoryPage(operations[:OPERATIONS_PER_PAGE], len(operations) > OPERATIONS_PER_PAGE)
 
 
-async def _read_before(
-    connection: AsyncConnection, trip_id: str, precedence: Precedence, limit: int
+async def _read_newest_first(
+    connection: AsyncConnection,
+    trip_id: str,
+    condition: LiteralString,
+    compared_with: Sequence[object],
+    limit: int,
 ) -> list[dict[str, object]]:
+    # Where most trips are short, Postgres expects that of a long one too, and would rather sort
+    # all of it than follow the index. This lasts until the transaction ends.
+    await connection.execute("SET LOCAL enable_sort = off")
     cursor = await connection.execute(
         f"""
         SELECT operation FROM operations
-        WHERE trip_id = %s AND ({_PRECEDENCE}) < (%s, %s, %s, %s)
-        ORDER BY {_NEWEST_FIRST} LIMIT %s
+        WHERE trip_id = %s {condition} ORDER BY {_NEWEST_FIRST} LIMIT %s
         """,
-        [trip_id, *precedence, limit],
+        [trip_id, *compared_with, limit],
     )
     return [operation for (operation,) in await cursor.fetchall()]
 

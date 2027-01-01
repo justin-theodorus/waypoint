@@ -246,46 +246,88 @@ def test_much_that_came_later_is_sent_in_parts(
     assert sorted(found) == sorted(as_param(each.id) for each in made)
 
 
-def test_a_page_is_read_without_the_rest_of_the_trip(
-    server: Server, create_users: CreateUsers, postgres_url: str
-) -> None:
-    [ada] = create_users(1)
-    trip_id = create_trip(server, ada)
-    with join_trip(server, ada, trip_id) as connection:
-        operations = rename_often(connection, 1_000)
-    middle, oldest = operations[500].id, operations[0].id
+# Many short trips, as Postgres knows, and a long one that it does not know of yet.
+ADD_TRIPS = """
+WITH
+  made AS (
+    SELECT md5('trip' || trip) AS trip_id, md5('replica' || trip) AS replica_id
+    FROM generate_series(%(first)s::int, %(last)s::int) AS trip
+  ),
+  author AS (
+    INSERT INTO users (id, email) VALUES (md5(%(first)s::text), %(first)s::text) RETURNING id
+  ),
+  trip AS (INSERT INTO trips (id) SELECT trip_id FROM made RETURNING id),
+  replica AS (
+    INSERT INTO replicas (trip_id, replica_id, user_id, last_seq)
+    SELECT trip_id, replica_id, author.id, %(operations)s FROM made, author
+  )
+INSERT INTO operations (trip_id, replica_id, seq, operation)
+SELECT trip_id, replica_id, seq, jsonb_build_object(
+  'id', jsonb_build_object('replica_id', replica_id, 'seq', seq),
+  'timestamp', jsonb_build_object('wall_ms', 1800000000000 + seq, 'counter', 0)
+)
+FROM made, generate_series(1, %(operations)s::int) AS seq
+"""
 
-    async def read_all_ways() -> list[dict[str, Any]]:
-        plans: list[dict[str, Any]] = []
-        async with await psycopg.AsyncConnection.connect(postgres_url) as database:
-            # Has Postgres say how it ran each query, and how many rows that took.
-            for setting in (
-                "LOAD 'auto_explain'",
-                "SET auto_explain.log_min_duration = 0",
-                "SET auto_explain.log_analyze = on",
-                "SET auto_explain.log_format = json",
-                "SET client_min_messages = log",
-            ):
-                await database.execute(setting)
-            database.add_notice_handler(
-                lambda notice: plans.append(
-                    json.loads((notice.message_primary or "").partition("plan:")[2])
-                )
+
+# With few operations Postgres would rather read all of the trip for the missing ones, and with
+# more of them for a page.
+@pytest.mark.parametrize(("short_trips", "operations_each"), [(20, 6), (300, 40)])
+@pytest.mark.usefixtures("migrated")
+def test_a_page_is_read_without_the_rest_of_a_long_trip(
+    postgres_url: str, short_trips: int, operations_each: int
+) -> None:
+    plans: list[dict[str, Any]] = []
+
+    async def read_in_every_way(database: psycopg.AsyncConnection) -> None:
+        trips = {"first": 1, "last": short_trips, "operations": operations_each}
+        await database.execute(ADD_TRIPS, trips)
+        await database.execute("ANALYZE operations")
+        number = short_trips + 1
+        await database.execute(ADD_TRIPS, {"first": number, "last": number, "operations": 1_000})
+        cursor = await database.execute(
+            "SELECT md5('trip' || %(number)s::int), md5('replica' || %(number)s::int)",
+            {"number": number},
+        )
+        row = await cursor.fetchone()
+        assert row is not None
+        trip_id, replica_id = row
+
+        # Has Postgres say how it ran each query, and how many rows that took.
+        for setting in (
+            "LOAD 'auto_explain'",
+            "SET auto_explain.log_min_duration = 0",
+            "SET auto_explain.log_analyze = on",
+            "SET auto_explain.log_format = json",
+            "SET client_min_messages = log",
+        ):
+            await database.execute(setting)
+        database.add_notice_handler(
+            lambda notice: plans.append(
+                json.loads((notice.message_primary or "").partition("plan:")[2])
             )
-            await read_newest_page(database, trip_id)
-            await read_page_before(database, trip_id, middle)
-            await read_page_back_to(database, trip_id, oldest)
-            await read_missing_operations(
-                *(database, trip_id),
-                stored={oldest.replica_id: 1_000},
-                held={oldest.replica_id: 100},
-            )
-        return plans
+        )
+        # First, because the others tell Postgres not to sort.
+        missing = await read_missing_operations(
+            database, trip_id, stored={replica_id: 1_000}, held={replica_id: 100}
+        )
+        newest = await read_newest_page(database, trip_id)
+        before = await read_page_before(database, trip_id, OperationId(replica_id, 500))
+        back_to = await read_page_back_to(database, trip_id, OperationId(replica_id, 1))
+        found = [missing, newest.operations, before.operations, back_to.operations]
+        assert list(map(len, found)) == [MOST_AT_ONCE, PAGE_SIZE, PAGE_SIZE, MOST_AT_ONCE + 1]
+
+    async def scenario() -> None:
+        async with (
+            await psycopg.AsyncConnection.connect(postgres_url) as database,
+            database.transaction(force_rollback=True),
+        ):
+            await read_in_every_way(database)
 
     def most_rows(node: dict[str, Any]) -> float:
         return max([node["Actual Rows"], *map(most_rows, node.get("Plans", []))])
 
-    plans = asyncio.run(read_all_ways())
+    asyncio.run(scenario())
     assert len(plans) >= 4
     for plan in plans:
         assert most_rows(plan["Plan"]) <= MOST_AT_ONCE, plan

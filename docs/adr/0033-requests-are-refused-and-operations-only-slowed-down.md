@@ -12,7 +12,7 @@ Someone with many connections could still have a message on each of them stored 
 
 ## Reading history
 
-A page was made by sorting every operation of the trip. Now an index has the order in which the cores decide who wins (ADR 0030), and a page reads only its own rows. The index is on the timestamp inside the operation and on the replica ID compared as plain text. It adds about 130 bytes to each operation. Columns of their own for the timestamp would have been easier to read, but adding them rewrites the whole table while nobody can use it.
+A page was made by sorting every operation of the trip. Now an index has the order in which the cores decide who wins (ADR 0030), and a page reads only its own rows. Where most trips are short, Postgres would still choose to sort a long one, so a page is read with sorting turned off for that transaction. The index is on the timestamp inside the operation and on the replica ID compared as plain text. It adds about 130 bytes to each operation. Columns of their own for the timestamp would have been easier to read, but adding them rewrites the whole table while nobody can use it.
 
 The board used to ask again for everything back to the oldest change it had, whenever the trip changed. That grew with every page. Now it keeps the version vector from its first page and asks for what came after it. These changes can belong anywhere, so the board sorts them in, and leaves out what is older than its oldest page. A position in the order of arrival would have been shorter than a version vector. But two operations can be stored in another order than they become visible, and then one would be missed.
 
