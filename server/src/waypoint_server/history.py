@@ -51,7 +51,7 @@ type Precedence = tuple[int, int, str, int]
 
 
 class RejectedError(Exception):
-    """The author has no right to make this operation."""
+    """The author may not make this operation on this trip now."""
 
     # What the app is told besides the code, if it can say more than that.
     reason: str | None = None
