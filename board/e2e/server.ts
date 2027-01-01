@@ -22,6 +22,13 @@ export interface RunningServer {
   addHistory(tripId: string, email: string, stopName: string, renames: number): Promise<void>
   /** The same, so often that the trip gets a snapshot. */
   addLongHistory(tripId: string, email: string, stopName: string): Promise<void>
+  /** Have this member change the trip until it has so many operations, and a snapshot of them. */
+  lengthenTrip(
+    tripId: string,
+    email: string,
+    operations: number,
+    kind?: 'planned' | 'added',
+  ): Promise<void>
   buildSnapshot(tripId: string): Promise<void>
   /** The IDs of all operations of a trip in Postgres, as text. */
   storedOperations(tripId: string): Promise<string[]>
@@ -33,6 +40,8 @@ export interface RunningServer {
   restart(): Promise<void>
   stop(): Promise<void>
 }
+
+const LENGTHEN = 'server/simulation/long_trip.py'
 
 const LIST_OPERATIONS = `
 import json, os, sys, psycopg
@@ -164,6 +173,9 @@ export async function startServer(env: Record<string, string> = {}): Promise<Run
       addLongHistory: async (tripId, email, stopName) => {
         await finish('python', '-c', ADD_HISTORY, tripId, email, stopName)
         await buildSnapshot(tripId)
+      },
+      lengthenTrip: async (tripId, email, operations, kind = 'planned') => {
+        await finish('python', LENGTHEN, tripId, email, String(operations), kind)
       },
       buildSnapshot,
       storedOperations: async (tripId) =>

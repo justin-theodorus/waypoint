@@ -4,5 +4,13 @@
     "types": ["node"],
     "tsBuildInfoFile": "node_modules/.tmp/node.tsbuildinfo"
   },
-  "include": ["vite.config.ts", "playwright.config.ts", "playwright.try.config.ts", "e2e", "try"]
+  "include": [
+    "vite.config.ts",
+    "playwright.config.ts",
+    "playwright.try.config.ts",
+    "playwright.measure.config.ts",
+    "e2e",
+    "try",
+    "measure"
+  ]
 }

@@ -10,13 +10,13 @@ import {
   AlertDialogTitle,
   AlertDialogTrigger,
 } from '@/components/ui/alert-dialog'
-import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
+import { Alert, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
 import { formatMoment } from '@/dates'
 import { discardNotAccepted } from '@/not-accepted/notAccepted'
 import { saveAsFile } from '@/not-accepted/saveAsFile'
-import { countChanges, tripNameOf } from '@/not-accepted/text'
+import { byReason, type ChangesWithReason, countChanges, tripNameOf } from '@/not-accepted/text'
 import { useNotAccepted } from '@/not-accepted/useNotAccepted'
 import type { NotAccepted } from '@/offline/database'
 
@@ -60,32 +60,10 @@ function ChangesToTrip({
             {countChanges(changes)} you made to {tripNameOf(notAccepted)} {isOne ? 'was' : 'were'}{' '}
             not accepted, so {isOne ? 'it is' : 'they are'} not on the trip.
           </AlertTitle>
-          <AlertDescription>
-            This happens when you can no longer change a trip by the time your changes arrive, for
-            example after working offline.
-          </AlertDescription>
         </Alert>
-        <ul
-          aria-label="Changes that were not accepted"
-          className="flex max-h-80 flex-col gap-3 overflow-y-auto"
-        >
-          {changes.map(({ wallMs, action, value }, index) => (
-            <li key={index} className="flex flex-col">
-              <span className="break-words">{action}</span>
-              {value !== null && (
-                <span className="line-clamp-3 border-l-2 pl-2 break-words whitespace-pre-line">
-                  {value}
-                </span>
-              )}
-              <time
-                dateTime={new Date(wallMs).toISOString()}
-                className="text-xs text-muted-foreground"
-              >
-                {formatMoment(wallMs)}
-              </time>
-            </li>
-          ))}
-        </ul>
+        {byReason(notAccepted).map((group) => (
+          <ChangeList key={group.reason} {...group} />
+        ))}
         <div className="flex flex-wrap gap-2">
           <Button onClick={() => saveAsFile(notAccepted)}>
             <Download />
@@ -95,6 +73,35 @@ function ChangesToTrip({
         </div>
       </CardContent>
     </Card>
+  )
+}
+
+function ChangeList({ reason, changes }: ChangesWithReason) {
+  return (
+    <div className="flex flex-col gap-3">
+      <p className="text-sm text-muted-foreground">{reason}</p>
+      <ul
+        aria-label="Changes that were not accepted"
+        className="flex max-h-80 flex-col gap-3 overflow-y-auto"
+      >
+        {changes.map(({ wallMs, action, value }, index) => (
+          <li key={index} className="flex flex-col">
+            <span className="break-words">{action}</span>
+            {value !== null && (
+              <span className="line-clamp-3 border-l-2 pl-2 break-words whitespace-pre-line">
+                {value}
+              </span>
+            )}
+            <time
+              dateTime={new Date(wallMs).toISOString()}
+              className="text-xs text-muted-foreground"
+            >
+              {formatMoment(wallMs)}
+            </time>
+          </li>
+        ))}
+      </ul>
+    </div>
   )
 }
 

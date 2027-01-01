@@ -49,6 +49,8 @@ export interface TripState {
   readonly isLastChangeUnsaved: boolean
   /** Whether some operations are only in this browser. */
   readonly hasPending: boolean
+  /** How many operations the copy here covers, also those that are pending. */
+  readonly operationCount: number
   /** Whether others made changes that this version of the app cannot read (ADR 0024). */
   readonly isUpdateNeeded: boolean
 }
@@ -99,6 +101,7 @@ export class TripSync {
     role: null,
     isLastChangeUnsaved: false,
     hasPending: false,
+    operationCount: 0,
     isUpdateNeeded: false,
   }
   private readonly listeners = new Set<() => void>()
@@ -600,7 +603,7 @@ export class TripSync {
   }
 
   private async handleError(
-    { code, message }: { code: string; message: string },
+    { code, message, isTripFull }: Extract<ServerMessage, { type: 'error' }>,
     local: LocalTrip,
   ): Promise<void> {
     switch (code) {
@@ -619,7 +622,7 @@ export class TripSync {
         console.warn('Pending operations were not accepted', this.tripId, message)
         // Drop what the server did not accept (ADR 0004).
         this.closeSocket()
-        await local.startAgain({ isFaulty: code === 'refused' })
+        await local.startAgain({ isFaulty: code === 'refused', isTripFull })
         this.tell({ type: 'replaced', copyId: local.copyId, isRefused: true })
         this.update({ connection: 'syncing', trip: local.trip() })
         this.openSocket()
@@ -659,7 +662,8 @@ export class TripSync {
   private update(change: Partial<TripState>): void {
     const { connection, role, isUpdateNeeded } = this.state
     const hasPending = (this.local?.pending.length ?? 0) > 0
-    this.state = { ...this.state, ...change, hasPending }
+    const operationCount = this.local?.operationCount() ?? 0
+    this.state = { ...this.state, ...change, hasPending, operationCount }
     if (this.state.connection === 'offline') this.presence.forgetPeople()
     for (const listener of this.listeners) listener()
     const isNews =

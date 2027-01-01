@@ -107,6 +107,11 @@ export class LocalTrip {
     return this.loaded.replica.versionVector()
   }
 
+  /** Sequence numbers have no gaps, so the last one of each replica is how many it made. */
+  operationCount(): number {
+    return Object.values(this.versionVector()).reduce((count, seq) => count + seq, 0)
+  }
+
   /** What a tab with this version vector does not have, or null if it has everything. */
   missingFrom(vector: VersionVector): Received | null {
     const { replica, snapshot } = this.loaded
@@ -339,11 +344,17 @@ export class LocalTrip {
    *
    * What was accepted stays, unless the replica was faulty. Then the rest may be wrong too.
    */
-  async startAgain({ isFaulty }: { isFaulty: boolean }): Promise<void> {
+  async startAgain({
+    isFaulty,
+    isTripFull,
+  }: {
+    isFaulty: boolean
+    isTripFull: boolean
+  }): Promise<void> {
     this.loaded = await transact('strict', async (transaction) => {
       // Otherwise another tab has done so already, and may have made new changes since.
       if (await this.isCurrent(transaction)) {
-        const pending = await this.retire(transaction)
+        const pending = await this.retire(transaction, { isTripFull })
         if (isFaulty) await this.empty(transaction)
         else await this.dropPending(transaction, pending)
       }
@@ -355,7 +366,7 @@ export class LocalTrip {
   /** Delete everything that is saved of the trip. Do not use this copy afterwards. */
   async delete(): Promise<void> {
     await transact('strict', async (transaction) => {
-      await this.retire(transaction)
+      await this.retire(transaction, { isTripFull: false })
       await this.empty(transaction)
       await transaction.objectStore('roles').delete([this.userId, this.tripId])
       await transaction.objectStore('memberNames').delete([this.userId, this.tripId])
@@ -366,15 +377,19 @@ export class LocalTrip {
   }
 
   /** Retire the replica, and note what was pending for the user to read. Returns that. */
-  private async retire(transaction: Transaction): Promise<readonly Operation[]> {
+  private async retire(
+    transaction: Transaction,
+    { isTripFull }: { isTripFull: boolean },
+  ): Promise<readonly Operation[]> {
     // Also what other tabs saved and have not told yet.
     const all = await this.readAll(transaction)
     if (all.pending.length > 0) {
       const accepted = withoutPending(all, this.userId)
+      const changes = describeChanges(all.pending, { accepted, all: all.replica })
       await noteNotAccepted(transaction, this.userId, {
         tripId: this.tripId,
         tripName: accepted.trip().name ?? all.replica.trip().name,
-        changes: describeChanges(all.pending, { accepted, all: all.replica }),
+        changes: isTripFull ? changes.map((each) => ({ ...each, isTripFull })) : changes,
       })
     }
     // Other tabs may still have the trip, and must not save it again.
