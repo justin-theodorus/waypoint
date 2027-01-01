@@ -122,3 +122,34 @@ jobs:
         with:
           name: kubernetes-report
           path: reports/chaos
+
+  # In a job of its own, because it starts everything that Waypoint has.
+  try:
+    name: One-command setup
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Before anything else is installed, because people need only Docker. The registries of the
+      # images fail now and then.
+      - name: Build and download the images
+        run: |
+          for attempt in 1 2 3; do
+            docker compose --file compose.try.yaml build &&
+              docker compose --file compose.try.yaml pull --ignore-buildable --quiet && exit
+            sleep $((attempt * 15))
+          done
+          exit 1
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - name: Install the browser for the test
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm --filter @waypoint/board exec playwright install --only-shell chromium
+      - name: Start everything and sign in
+        run: scripts/try-test.sh

@@ -1,16 +1,37 @@
-# One address in front of every sync server. Caddy passes WebSockets and the Host header on.
+# One address for every sync server and, if the image has it in /srv, the board (board.Dockerfile).
+# Caddy passes WebSockets and the Host header on.
 {
 	admin off
 }
 
 :80 {
-	reverse_proxy {
-		# Asks the DNS of Docker or Kubernetes, which knows the servers that are running.
-		dynamic a server 8000 {
-			refresh 1s
+	root * /srv
+
+	@servers path /api/* /healthz
+	handle @servers {
+		reverse_proxy {
+			# Asks the DNS of Docker or Kubernetes, which knows the servers that are running.
+			dynamic a server 8000 {
+				refresh 1s
+			}
+			# Whoever reaches a server that has just died is sent to another.
+			lb_try_duration 5s
+			fail_duration 5s
 		}
-		# Whoever reaches a server that has just died is sent to another.
-		lb_try_duration 5s
-		fail_duration 5s
+	}
+
+	# Their names change with their content. One that is missing is an error, not the page below.
+	handle /assets/* {
+		@found file
+		header @found Cache-Control "public, max-age=31536000, immutable"
+		file_server
+	}
+
+	# The board finds out itself which page an address means. Browsers ask each time whether these
+	# files have changed, or an update would not reach anyone.
+	handle {
+		header Cache-Control no-cache
+		try_files {path} /index.html
+		file_server
 	}
 }

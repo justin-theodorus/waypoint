@@ -9,7 +9,7 @@ cd "$(dirname "$0")/.."
 
 missing=0
 for tool in uv node pnpm docker; do
-  command -v "$tool" >/dev/null || { echo "setup: $tool is not installed (see README.md)" >&2; missing=1; }
+  command -v "$tool" >/dev/null || { echo "setup: $tool is not installed (see docs/development.md)" >&2; missing=1; }
 done
 [ "$missing" -eq 0 ] || exit 1
 

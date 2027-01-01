@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Measure how fast operations reach the other members, how many editors and trips the servers can
 # take, and how much a trip stores. Starts servers of its own on free ports and removes them again.
-# The report goes to stdout. README.md says how to read it.
+# The report goes to stdout. docs/operating.md says how to read it.
 # Usage: scripts/load-test.sh [--short] [other arguments, see --help]
 set -euo pipefail
 unset CDPATH
