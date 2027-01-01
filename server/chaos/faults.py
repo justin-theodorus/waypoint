@@ -18,9 +18,15 @@ MIN_SLOW_ANSWER_SECONDS = (LATENCY_MS["members"] + LATENCY_MS["redis"]) / 1000
 # Often enough to interrupt what is being stored, and rarely enough for members to come back.
 SECONDS_BETWEEN_CUTS: Mapping[Route, float] = {"members": 2, "postgres": 0.3, "redis": 0.5}
 
-type Sign = Literal["lost connections", "lost messages", "slow answers"]
-"""What shows that a fault struck: members lost connections, servers logged that messages to each
-other got lost, or members waited longer for an answer."""
+type Sign = Literal[
+    "lost connections", "ended connections to Postgres", "lost messages", "slow answers"
+]
+"""What shows that a fault struck: members lost connections, every connection that the servers had
+to Postgres ended, servers logged that messages to each other got lost, or members waited longer for
+an answer.
+
+Members may lose none when Postgres is away. If a health check finds that first, the server replaces
+its connections, and operations only wait (ADR 0029)."""
 
 
 @dataclass(frozen=True)
@@ -141,7 +147,7 @@ KILLS: Sequence[Scenario[Stack]] = (
             Fault(
                 "Postgres was killed and started again",
                 _killed_only("postgres"),
-                "lost connections",
+                "ended connections to Postgres",
             )
         ],
     ),
@@ -196,7 +202,7 @@ SCENARIOS: Mapping[str, Scenario[ComposeStack]] = _by_name(
                 Fault(
                     "Answers of Postgres were lost",
                     _dropped("postgres", "downstream"),
-                    "lost connections",
+                    "ended connections to Postgres",
                 ),
                 Fault(
                     "What servers sent each other was lost",
@@ -216,7 +222,7 @@ SCENARIOS: Mapping[str, Scenario[ComposeStack]] = _by_name(
                 Fault(
                     "Postgres was disconnected again and again",
                     _cut_repeatedly("postgres"),
-                    "lost connections",
+                    "ended connections to Postgres",
                 ),
                 Fault(
                     "Redis was disconnected again and again",
