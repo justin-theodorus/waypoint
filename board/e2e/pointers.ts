@@ -51,7 +51,9 @@ export async function pickUp(page: Page, pointer: Pointer, name: string) {
     await pointer.down({ x, y })
     await pointer.move({ x: x + 10, y })
     try {
-      await expect(announcement(page)).toHaveText(/^(Picked up|Day|Position)/, { timeout: 500 })
+      await expect(announcement(page)).toHaveText(/^(Picked up|Day|Ideas|Position)/, {
+        timeout: 500,
+      })
     } catch (error) {
       await pointer.up()
       throw error

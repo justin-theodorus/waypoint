@@ -12,7 +12,7 @@ interface Movable {
 /** What moving a stop and moving a day do not have in common. */
 export interface MoveKind<Moved extends Movable, Spot, Landing> {
   nameOf(trip: Trip, moved: Moved): string
-  /** Where it is now, or null if it cannot be moved from there. */
+  /** Where it is now, or null if it is not on the trip. */
   spotOf(trip: Trip, id: OperationId): Spot | null
   isSameSpot(a: Spot, b: Spot): boolean
   /** One step away, or the same spot if there is nothing further that way. */
@@ -22,8 +22,8 @@ export interface MoveKind<Moved extends Movable, Spot, Landing> {
   resolveLanding(trip: Trip, id: OperationId, landing: Landing): Spot | null
   describeSpot(trip: Trip, id: OperationId, spot: Spot): string
   /** What goes before the description of a spot. */
-  readonly preposition: string
-  /** Says that it is no longer where it could be moved from. */
+  preposition(spot: Spot): string
+  /** Says that it is no longer on the trip. */
   describeLoss(moved: Moved): string
 }
 
@@ -94,7 +94,9 @@ export function useMove<Moved extends Movable, Spot, Landing>(
     const landing = kind.landingAt(trip, moved.id, to)
     if (!landing) return
     setMove(null)
-    announce(`Dropped ${kind.nameOf(trip, moved)} ${kind.preposition} ${describe(moved.id, to)}.`)
+    announce(
+      `Dropped ${kind.nameOf(trip, moved)} ${kind.preposition(to)} ${describe(moved.id, to)}.`,
+    )
     if (!kind.isSameSpot(to, current)) onMove(moved.id, landing, by)
   }
 
@@ -103,7 +105,7 @@ export function useMove<Moved extends Movable, Spot, Landing>(
     const { moved } = move
     setMove(null)
     announce(
-      `${kind.nameOf(trip, moved)} is back ${kind.preposition} ${describe(moved.id, current)}.`,
+      `${kind.nameOf(trip, moved)} is back ${kind.preposition(current)} ${describe(moved.id, current)}.`,
     )
   }
 

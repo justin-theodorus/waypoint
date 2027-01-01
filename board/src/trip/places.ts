@@ -1,19 +1,21 @@
-import type { Day, OperationId, Stop, Trip } from '@waypoint/core'
+import type { OperationId, Stop, Trip } from '@waypoint/core'
 import { idKey } from '@waypoint/core'
 
-/** Where a stop is or would be: the day, and how many of its other stops come before. */
+/** Where a stop is or would be: the day or Ideas, and how many other stops there come before. */
 export interface Spot {
-  readonly dayIndex: number
+  /** Null for Ideas. */
+  readonly dayIndex: number | null
   readonly index: number
 }
 
 /**
- * Where a moving stop is to land: on this day, below these stops.
+ * Where a moving stop is to land: on this day or in Ideas, below these stops.
  *
- * It names stops instead of counting them, because others may change the day before it lands.
+ * It names stops instead of counting them, because others may change the trip before it lands.
  */
 export interface Landing {
-  readonly day: OperationId
+  /** Null for Ideas. */
+  readonly day: OperationId | null
   readonly above: readonly OperationId[]
 }
 
@@ -33,24 +35,37 @@ export function findStop(trip: Trip, id: OperationId): Stop | undefined {
   return allStops(trip).find((stop) => isSameId(stop.id, id))
 }
 
-export function otherStops(day: Day | undefined, moving: OperationId): readonly Stop[] {
-  return day?.stops.filter(({ id }) => !isSameId(id, moving)) ?? []
+/** The stops on a day, or in Ideas if that is null, without the moving one. */
+export function otherStops(
+  trip: Trip,
+  dayIndex: number | null,
+  moving: OperationId,
+): readonly Stop[] {
+  const stops = dayIndex === null ? trip.ideas : trip.days[dayIndex]?.stops
+  return stops?.filter(({ id }) => !isSameId(id, moving)) ?? []
 }
 
-/** Where a stop is now, or null if it is not on a day. */
+/** Where a stop is now, or null if it is not on the trip. */
 export function spotOf(trip: Trip, stop: OperationId): Spot | null {
+  const indexIn = (stops: readonly Stop[]) => stops.findIndex(({ id }) => isSameId(id, stop))
+  const inIdeas = indexIn(trip.ideas)
+  if (inIdeas >= 0) return { dayIndex: null, index: inIdeas }
   for (const [dayIndex, { stops }] of trip.days.entries()) {
-    const index = stops.findIndex(({ id }) => isSameId(id, stop))
+    const index = indexIn(stops)
     if (index >= 0) return { dayIndex, index }
   }
   return null
 }
 
-export function landingAt(trip: Trip, stop: OperationId, spot: Spot): Landing | null {
-  const day = trip.days[spot.dayIndex]
-  if (!day) return null
-  const above = otherStops(day, stop).slice(0, spot.index)
-  return { day: day.id, above: above.map(({ id }) => id) }
+export function landingAt(
+  trip: Trip,
+  stop: OperationId,
+  { dayIndex, index }: Spot,
+): Landing | null {
+  const day = dayIndex === null ? null : trip.days[dayIndex]?.id
+  if (day === undefined) return null
+  const above = otherStops(trip, dayIndex, stop).slice(0, index)
+  return { day, above: above.map(({ id }) => id) }
 }
 
 /** The index below the last of the named stops or days that is still there. */
@@ -64,14 +79,15 @@ export function indexBelow(
 
 /** The spot below the last of the named stops that is still there, or null without the day. */
 export function resolveLanding(trip: Trip, stop: OperationId, landing: Landing): Spot | null {
-  const dayIndex = trip.days.findIndex(({ id }) => isSameId(id, landing.day))
-  if (dayIndex < 0) return null
-  return { dayIndex, index: indexBelow(otherStops(trip.days[dayIndex], stop), landing.above) }
+  const { day, above } = landing
+  const dayIndex = day && trip.days.findIndex(({ id }) => isSameId(id, day))
+  if (dayIndex === -1) return null
+  return { dayIndex, index: indexBelow(otherStops(trip, dayIndex, stop), above) }
 }
 
-/** One step away, or the same spot at the edge of the trip. */
+/** One step away, or the same spot at the edge of the trip. Ideas are to the left of the days. */
 export function step(trip: Trip, stop: OperationId, from: Spot, direction: Direction): Spot {
-  const count = (dayIndex: number) => otherStops(trip.days[dayIndex], stop).length
+  const count = (dayIndex: number | null) => otherStops(trip, dayIndex, stop).length
   switch (direction) {
     case 'up':
       return { ...from, index: Math.max(from.index - 1, 0) }
@@ -79,14 +95,17 @@ export function step(trip: Trip, stop: OperationId, from: Spot, direction: Direc
       return { ...from, index: Math.min(from.index + 1, count(from.dayIndex)) }
     case 'left':
     case 'right': {
-      const dayIndex = from.dayIndex + (direction === 'left' ? -1 : 1)
-      if (!trip.days[dayIndex]) return from
+      const inOrder = [null, ...trip.days.keys()]
+      const dayIndex = inOrder[inOrder.indexOf(from.dayIndex) + (direction === 'left' ? -1 : 1)]
+      if (dayIndex === undefined) return from
       return { dayIndex, index: Math.min(from.index, count(dayIndex)) }
     }
   }
 }
 
 export function describeSpot(trip: Trip, stop: OperationId, spot: Spot): string {
-  const count = otherStops(trip.days[spot.dayIndex], stop).length + 1
-  return `day ${spot.dayIndex + 1}, position ${spot.index + 1} of ${count}`
+  const { dayIndex, index } = spot
+  const count = otherStops(trip, dayIndex, stop).length + 1
+  const where = dayIndex === null ? 'Ideas' : `day ${dayIndex + 1}`
+  return `${where}, position ${index + 1} of ${count}`
 }

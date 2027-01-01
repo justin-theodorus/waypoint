@@ -351,6 +351,7 @@ export class LocalTrip {
       await this.retire(transaction)
       await this.empty(transaction)
       await transaction.objectStore('roles').delete([this.userId, this.tripId])
+      await transaction.objectStore('memberNames').delete([this.userId, this.tripId])
       await dropTrip(transaction, this.userId, this.tripId)
     })
     tellNotAccepted()

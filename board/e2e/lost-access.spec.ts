@@ -1,10 +1,18 @@
 import { readFile } from 'node:fs/promises'
 import type { Browser, Page } from '@playwright/test'
-import { changeSavedCopy, countSaved, goBackToVersion, saveEmptyList } from './saved-copy.ts'
+import {
+  changeSavedCopy,
+  countNames,
+  countOperations,
+  countSaved,
+  goBackToVersion,
+  saveEmptyList,
+} from './saved-copy.ts'
 import type { RunningServer } from './server.ts'
 import { replicaOf, SyncLink } from './sync-link.ts'
 import { expect, test } from './test.ts'
 import {
+  addIdea,
   addStop,
   changeRole,
   connection,
@@ -14,6 +22,7 @@ import {
   deleteStop,
   editor,
   memberUrl,
+  moveStop,
   newEmail,
   openBrowser,
   openStop,
@@ -22,6 +31,7 @@ import {
   signIn,
   stopsInIdeas,
   stopsOn,
+  voteButton,
 } from './trips.ts'
 
 const NO_ACCESS = 'This trip does not exist, or you are not a member of it.'
@@ -129,6 +139,39 @@ test('someone made a viewer while offline keeps the trip and is told what was no
   await expect(stopsOn(grace, 2)).toHaveText(await stopsOn(ada, 2).allTextContents())
   await expect.poll(link.sent).toHaveLength(2)
   expect(replicaOf(link.sent()[0])).not.toBe(retired)
+})
+
+test('votes and moves to and from Ideas that were not accepted are put into words', async ({
+  browser,
+  server,
+}) => {
+  const { ada, grace, email, tripId, link } = await openWithEditor(browser, server)
+  await addStop(grace, 1, 'Alfama')
+  await expect(stopsOn(ada, 1)).toHaveText(['Alfama'])
+  await expect(connection(grace)).toHaveText('Online')
+  await link.cut()
+  await addIdea(grace, 'Sintra')
+  await voteButton(grace, 'yes', 'Sintra').click()
+  await expect(voteButton(grace, 'yes', 'Sintra')).toHaveAttribute('aria-pressed', 'true')
+  await voteButton(grace, 'yes', 'Sintra').click()
+  await expect(voteButton(grace, 'yes', 'Sintra')).toHaveAttribute('aria-pressed', 'false')
+  await moveStop(grace, 'Alfama', 'ArrowLeft')
+  await expect(stopsInIdeas(grace)).toHaveCount(2)
+  await moveStop(grace, 'Sintra', 'ArrowRight')
+  await expect(stopsOn(grace, 1)).toHaveText(['Sintra'])
+  await changeRole(ada, tripId, email, 'viewer')
+  link.restore()
+
+  await expect(alert(grace, '5 changes you made to Lisbon were not accepted')).toBeVisible()
+  await expect(notAccepted(grace).getByRole('listitem')).toContainText([
+    'Added Sintra to Ideas',
+    'Voted yes on Sintra',
+    'Took back the vote on Sintra',
+    'Moved Alfama to Ideas',
+    'Moved Sintra to Day 1',
+  ])
+  await expect(stopsOn(grace, 1)).toHaveText(['Alfama'])
+  await expect(stopsInIdeas(grace)).toHaveCount(0)
 })
 
 test('someone made a viewer keeps the trip if the connection is lost right after that', async ({
@@ -258,6 +301,8 @@ test('a member who is removed while online loses the copy at once', async ({ bro
   await expect(stopsOn(ada, 1)).toHaveText(['Alfama'])
   await expect(connection(grace)).toHaveText('Online')
 
+  await expect.poll(() => countNames(grace, tripId)).toBe(1)
+
   await grace.route('**/api/trips', (route) => route.abort())
   await removeMember(ada, tripId, email)
 
@@ -329,7 +374,7 @@ test('copies stay unless the server says now that this user has no access', asyn
   expect(await countSaved(grace, otherId)).toBeGreaterThan(0)
 })
 
-for (const version of [3, 4] as const) {
+for (const version of [3, 4, 5] as const) {
   test(`version ${version} of the database is upgraded with everything in it`, async ({
     browser,
     server,
@@ -342,25 +387,28 @@ for (const version of [3, 4] as const) {
     await addStop(grace, 1, 'Sintra')
     await expect(stopsOn(grace, 1)).toHaveText(['Alfama', 'Sintra'])
     const replica = replicaOf(link.sent()[0])
-    const saved = await countSaved(grace, tripId)
     link.clear()
     // A page of the same site that does not open the database.
     await grace.goto('/api/me')
     await goBackToVersion(grace, version)
+    const saved = await countSaved(grace, tripId)
+    await grace.route('**/member-names', (route) => route.abort())
 
     await grace.route('**/api/trips', (route) => route.abort())
     await grace.goto(`/trips/${tripId}`)
     await expect(stopsOn(grace, 1)).toHaveText(['Alfama', 'Sintra'])
     expect(await countSaved(grace, tripId)).toBe(saved)
-    if (version === 4) {
+    if (version >= 4) {
       await grace.getByRole('link', { name: 'Your trips' }).click()
       await grace.getByRole('link', { name: 'Lisbon' }).click()
     }
+    await grace.unroute('**/member-names')
     link.restore()
 
     await expect(connection(grace)).toHaveText('Online')
     await expect(stopsOn(ada, 1)).toHaveText(['Alfama', 'Sintra'])
     expect(replicaOf(link.sent()[0])).toBe(replica)
+    await expect.poll(() => countNames(grace, tripId)).toBe(1)
   })
 }
 
@@ -375,11 +423,11 @@ test('losing one trip does not stop another one from being saved', async ({ brow
   await removeMember(ada, tripId, email)
   await expect(alert(grace, NO_ACCESS)).toBeVisible()
   await ada.goto(`/trips/${otherId}`)
-  const before = await countSaved(other, otherId)
+  const before = await countOperations(other, otherId, 'operations')
   await addStop(ada, 1, 'Ribeira')
   await expect(stopsOn(other, 1)).toHaveText(['Ribeira'])
   // It is shown before the new replica has caught up and saved it.
-  await expect.poll(() => countSaved(other, otherId)).toBeGreaterThan(before)
+  await expect.poll(() => countOperations(other, otherId, 'operations')).toBeGreaterThan(before)
   await link.cut()
   await other.reload()
 

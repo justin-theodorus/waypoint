@@ -30,7 +30,7 @@ export const dayMoves: MoveKind<Day, number, DayLanding> = {
       .map(({ id }) => id),
   resolveLanding: (trip, day, before) => indexBelow(otherDays(trip, day), before),
   describeSpot: (trip, _, spot) => `position ${spot + 1} of ${trip.days.length}`,
-  preposition: 'at',
+  preposition: () => 'at',
   describeLoss: () => 'The day was deleted, so it was not moved.',
 }
 

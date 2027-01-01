@@ -3,7 +3,7 @@ import type { Stop } from '@waypoint/core'
 import { idKey } from '@waypoint/core'
 import { cn } from 'cn'
 import { ExternalLink, GripVertical } from 'lucide-react'
-import { type RefObject, useEffect, useRef } from 'react'
+import { type ReactNode, type RefObject, useEffect, useRef } from 'react'
 import { Button } from '@/components/ui/button'
 import { linkSite } from '@/trip/links'
 import { MoveHandle, type MoveHandleProps } from '@/trip/MoveHandle'
@@ -14,15 +14,15 @@ const CARD = 'flex items-start gap-1 rounded-lg border bg-card p-1 text-sm'
 
 interface Props extends MoveHandleProps, ShowProps {
   stop: Stop
-  /** Whether it is on a day. Stops in Ideas cannot be moved yet. */
-  canMove: boolean
   isMoving: boolean
+  /** What stands below the details. */
+  votes: ReactNode
   onOpen: () => void
 }
 
 export function StopCard(props: Props) {
-  const { stop, canMove, isMoving, showRequest, onShown, onOpen, ...handleProps } = props
-  const { ref, handleRef } = useDraggable({ id: idKey(stop.id), disabled: !canMove })
+  const { stop, isMoving, votes, showRequest, onShown, onOpen, ...handleProps } = props
+  const { ref, handleRef } = useDraggable({ id: idKey(stop.id) })
   const handle = useRef<HTMLButtonElement>(null)
   const name = useRef<HTMLButtonElement>(null)
 
@@ -38,26 +38,19 @@ export function StopCard(props: Props) {
     <li
       ref={ref}
       data-stop={idKey(stop.id)}
-      className={cn(CARD, !canMove && 'pl-3', isMoving && 'opacity-50 ring-2 ring-ring')}
+      className={cn(CARD, isMoving && 'opacity-50 ring-2 ring-ring')}
     >
-      {canMove && (
-        <MoveHandle
-          name={stopName(stop)}
-          buttonRef={handle}
-          handleRef={handleRef}
-          {...handleProps}
-        />
-      )}
-      <StopDetails stop={stop} name={name} onOpen={onOpen} />
+      <MoveHandle name={stopName(stop)} buttonRef={handle} handleRef={handleRef} {...handleProps} />
+      <StopDetails stop={stop} name={name} votes={votes} onOpen={onOpen} />
     </li>
   )
 }
 
 /** Shows all of a stop, because a viewer has no editor to open for the rest. */
-export function ReadOnlyStopCard({ stop }: { stop: Stop }) {
+export function ReadOnlyStopCard({ stop, votes }: { stop: Stop; votes: ReactNode }) {
   return (
     <li className={cn(CARD, 'pl-3')}>
-      <StopDetails stop={stop} />
+      <StopDetails stop={stop} votes={votes} />
     </li>
   )
 }
@@ -76,12 +69,13 @@ export function DraggedStop({ stop }: { stop: Stop }) {
 
 interface DetailsProps {
   stop: Stop
+  votes: ReactNode
   name?: RefObject<HTMLButtonElement | null>
   /** Without it, the stop cannot be opened. */
   onOpen?: () => void
 }
 
-function StopDetails({ stop, name, onOpen }: DetailsProps) {
+function StopDetails({ stop, votes, name, onOpen }: DetailsProps) {
   return (
     <div className="flex min-w-0 grow flex-col items-start gap-1 pr-2 pb-1">
       {onOpen ? (
@@ -115,6 +109,7 @@ function StopDetails({ stop, name, onOpen }: DetailsProps) {
           </a>
         </Button>
       )}
+      {votes}
     </div>
   )
 }

@@ -12,7 +12,7 @@ import {
 import { stopName } from '@/trip/stopName'
 import type { MoveKind, useMove } from '@/trip/useMove'
 
-/** Moves of a stop within its day and to other days. */
+/** Moves of a stop within its day or Ideas, and from one to another. */
 export const stopMoves: MoveKind<Stop, Spot, Landing> = {
   nameOf: (_, stop) => stopName(stop),
   spotOf,
@@ -21,8 +21,8 @@ export const stopMoves: MoveKind<Stop, Spot, Landing> = {
   landingAt,
   resolveLanding,
   describeSpot,
-  preposition: 'on',
-  describeLoss: (stop) => `${stopName(stop)} is no longer on a day, so it was not moved.`,
+  preposition: ({ dayIndex }) => (dayIndex === null ? 'in' : 'on'),
+  describeLoss: (stop) => `${stopName(stop)} was deleted, so it was not moved.`,
 }
 
 export type StopMove = ReturnType<typeof useMove<Stop, Spot, Landing>>
