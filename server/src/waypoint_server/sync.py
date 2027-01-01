@@ -45,8 +45,9 @@ from waypoint_server.rooms import (
     Rooms,
     malformed,
     no_access,
+    signed_out,
 )
-from waypoint_server.sessions import SESSION_COOKIE, Session, find_session
+from waypoint_server.sessions import SESSION_COOKIE, Session, find_session, lock_session
 from waypoint_server.snapshots import CatchUp, SnapshotBuilder, read_catch_up
 from waypoint_server.tracing import start_step, start_trace, trace_step
 from waypoint_server.users import User
@@ -99,7 +100,7 @@ def sync_routes(
                 try:
                     session = await _authenticate(postgres, waypoint_session)
                     with _ending_with(session, connection):
-                        await _serve(connection, session.user)
+                        await _serve(connection, session)
                 except WebSocketDisconnect:
                     pass
                 except ClosingError as error:
@@ -109,10 +110,12 @@ def sync_routes(
                 finally:
                     connection.finish()
 
-    async def _serve(connection: Connection, user: User) -> None:
+    async def _serve(connection: Connection, session: Session) -> None:
+        user = session.user
         hello = _read_hello(await connection.receive())
         trip_id = hello.trip_id
         connection.format_version = hello.format_version
+        connection.session_hash = session.token_hash
         if hello.user_id not in (None, user.id):
             # Its operations are by the other user, so all of them would be rejected.
             raise ClosingError("signed_out", "Someone else has signed in.")
@@ -120,6 +123,8 @@ def sync_routes(
             async with connection.role_lock, postgres.connection() as database:
                 async with database.transaction():
                     # Locked until the connection is in the room, where a later change finds it.
+                    if not await lock_session(database, session.token_hash):
+                        raise signed_out()
                     role = await lock_role(database, trip_id, user)
                     if role is None:
                         raise no_access()
@@ -261,7 +266,7 @@ async def _authenticate(postgres: AsyncConnectionPool, token: str | None) -> Ses
         async with postgres.connection() as database:
             if session := await find_session(database, token):
                 return session
-    raise ClosingError("signed_out", "Sign in first.")
+    raise signed_out()
 
 
 @contextmanager

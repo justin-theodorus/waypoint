@@ -211,6 +211,28 @@ def test_a_deleted_trip_stops_syncing_on_every_server(
             assert connection.is_closed_by_server()
 
 
+@pytest.mark.parametrize("has_redis", [True, False])
+def test_signing_out_ends_the_connections_of_the_session_on_every_server(
+    has_redis: bool,
+    request: pytest.FixtureRequest,
+    create_users: CreateUsers,
+    add_member: AddMember,
+) -> None:
+    here, there = request.getfixturevalue("servers" if has_redis else "servers_without_redis")
+    [ada, grace] = create_users(2)
+    trip_id = create_trip(here, ada)
+    add_member(trip_id, grace)
+
+    with join_trip(there, ada, trip_id) as staying, join_trip(there, grace, trip_id) as leaving:
+        assert here.client(grace).delete("/api/sign-in").status_code == 204
+
+        assert leaving.receive()["code"] == "signed_out"
+        assert leaving.is_closed_by_server()
+        day = staying.add_day()
+        staying.send_operations(day)
+        assert staying.receive() == ack_of(day)
+
+
 def test_a_lost_removal_is_found_without_help_from_the_replica(
     start_server: StartServer, create_users: CreateUsers, add_member: AddMember, postgres_url: str
 ) -> None:
