@@ -31,7 +31,8 @@ export type ServerMessage =
   /** Asks where the user is, to find out whether they are still there. */
   | { type: 'presence_check' }
   | { type: 'ack'; opIds: OperationId[] }
-  | { type: 'error'; code: string; message: string }
+  /** Whether the trip was full is part of `rejected`, which earlier versions of the app know. */
+  | { type: 'error'; code: string; message: string; isTripFull: boolean }
 
 /** Read a message from the server, or throw if this version of the app cannot. */
 export function readServerMessage(data: unknown): ServerMessage {
@@ -65,7 +66,12 @@ export function readServerMessage(data: unknown): ServerMessage {
     case 'ack':
       return { type: 'ack', opIds: readList(message.op_ids).map(readId) }
     case 'error':
-      return { type: 'error', code: String(message.code), message: String(message.message) }
+      return {
+        type: 'error',
+        code: String(message.code),
+        message: String(message.message),
+        isTripFull: message.reason === 'trip_full',
+      }
     default:
       throw new Error('the message has an unknown type')
   }

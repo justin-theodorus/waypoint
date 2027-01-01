@@ -34,6 +34,10 @@ _Avoid_: Marker, map item
 One member's current yes or no on one stop. A member holds at most one vote per stop and may change it.
 _Avoid_: Like, score, count
 
+**Full**:
+Said of a trip that has as many operations as it can take. The board stops changing it a little earlier than the server, so that what was made offline still arrives. It can still be read, shared and deleted, but not made smaller.
+_Avoid_: Closed, archived, locked
+
 ### People
 
 **User**:
@@ -101,7 +105,7 @@ Said of an operation that exists only on the replica that made it.
 _Avoid_: Unsaved, queued, dirty
 
 **Rejected**:
-Said of an operation refused because its author lacked the right to make it when it arrived. It never becomes part of the trip.
+Said of an operation refused when it arrived because its author lacked the right to make it, or because the trip was full. It never becomes part of the trip.
 _Avoid_: Failed, conflicted
 
 **Snapshot**:

@@ -6,7 +6,8 @@
     "dev": "vite",
     "typecheck": "tsc -b",
     "build": "vite build",
-    "test:browser": "vite build && playwright test"
+    "test:browser": "vite build && playwright test",
+    "measure:open": "vite build && playwright test --config playwright.measure.config.ts"
   },
   "dependencies": {
     "@dnd-kit/dom": "^0.5.4",

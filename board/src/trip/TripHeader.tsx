@@ -3,6 +3,7 @@ import { Pencil } from 'lucide-react'
 import { useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { formatDates } from '@/dates'
+import { DeleteTrip } from '@/trip/DeleteTrip'
 import { tripChanges } from '@/trip/tripChanges'
 import { TripEditor } from '@/trip/TripEditor'
 import type { TripSync } from '@/trip/TripSync'
@@ -26,6 +27,10 @@ export function TripHeader({ trip, sync, canEdit, onDelete }: Props) {
         </p>
       </div>
       {canEdit && <EditTrip trip={trip} sync={sync} onDelete={onDelete} />}
+      {/* Otherwise it is part of that dialog. */}
+      {!canEdit && onDelete && (
+        <DeleteTrip tripName={trip.name ?? 'this trip'} onDelete={onDelete} />
+      )}
     </div>
   )
 }

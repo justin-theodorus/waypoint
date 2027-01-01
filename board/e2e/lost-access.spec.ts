@@ -112,7 +112,7 @@ test('someone made a viewer while offline keeps the trip and is told what was no
   const { name, text } = await readExport(grace)
   expect(name).toBe('Lisbon - changes not accepted.txt')
   expect(text).toMatch(
-    /^4 changes to Lisbon not accepted\n\n.+\nAdded Sintra to Day 2\n\n.+\nChanged the notes of Alfama\n {4}Bring water\n {4}and a hat\n\n.+\nDeleted Alfama\n\n.+\nDeleted Day 3\n$/,
+    /^4 changes to Lisbon not accepted\n\nThis happens when you can no longer change a trip .+\n\n.+\nAdded Sintra to Day 2\n\n.+\nChanged the notes of Alfama\n {4}Bring water\n {4}and a hat\n\n.+\nDeleted Alfama\n\n.+\nDeleted Day 3\n$/,
   )
 
   // The copy stays when there is no network, and the list until it is discarded.

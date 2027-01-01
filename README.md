@@ -94,6 +94,7 @@ With `--volumes` at the end, it also **deletes every trip and user**, and the ne
 - **No end-to-end encryption.** Whoever runs the servers can read the trips.
 - **Some things need a connection.** These are creating and deleting a trip, inviting and removing people, signing in and out, and reading the history.
 - **Not everything can be restored.** A trip that its owner deleted is gone for its members, and moves and votes are listed in the history but not undone from there.
+- **A trip can become full.** The app stops at 20,000 changes, far more than planning a trip takes, and warns 1,000 changes before that. Everyone can still read a full trip, but nobody can make room, because [its history keeps every change](docs/adr/0034-a-trip-has-a-largest-number-of-operations.md).
 - **No map without a connection.** The pins stay, and the base map under them is missing. It comes from [OpenFreeMap](https://openfreemap.org), which learns roughly what area you look at.
 - **No bookings, no search for places and no currency conversion.**
 

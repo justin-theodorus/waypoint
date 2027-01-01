@@ -1,5 +1,5 @@
 import { formatMoment } from '@/dates'
-import { countChanges, tripNameOf } from '@/not-accepted/text'
+import { byReason, countChanges, tripNameOf } from '@/not-accepted/text'
 import type { NotAccepted } from '@/offline/database'
 
 // Long enough for a browser that asks where to put the file.
@@ -18,10 +18,15 @@ export function saveAsFile(notAccepted: NotAccepted): void {
 function fileText(notAccepted: NotAccepted): string {
   const { changes } = notAccepted
   const heading = `${countChanges(changes)} to ${oneLine(tripNameOf(notAccepted))} not accepted`
-  const entries = changes.map(({ wallMs, action, value }) =>
-    [formatMoment(wallMs), oneLine(action), ...(value === null ? [] : [indent(value)])].join('\n'),
-  )
-  return `${[heading, ...entries].join('\n\n')}\n`
+  const parts = byReason(notAccepted).flatMap(({ reason, changes: group }) => [
+    reason,
+    ...group.map(({ wallMs, action, value }) =>
+      [formatMoment(wallMs), oneLine(action), ...(value === null ? [] : [indent(value)])].join(
+        '\n',
+      ),
+    ),
+  ])
+  return `${[heading, ...parts].join('\n\n')}\n`
 }
 
 /** Names come from others too, and must not look like further entries. */

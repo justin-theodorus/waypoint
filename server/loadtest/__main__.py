@@ -12,6 +12,8 @@ import signal
 import sys
 from datetime import UTC, datetime
 
+from waypoint_server.history import MAX_TRIP_OPERATIONS
+
 from .campaign import SMALLEST_TRIP, Campaign
 from .errors import LoadTestError
 from .machine import describe_docker, describe_machine
@@ -140,6 +142,8 @@ def _count(text: str) -> int:
 def _operations(text: str) -> int:
     if (value := int(text)) < SMALLEST_HISTORY:
         raise argparse.ArgumentTypeError(f"must be at least {SMALLEST_HISTORY}")
+    if value > MAX_TRIP_OPERATIONS:
+        raise argparse.ArgumentTypeError(f"a trip has at most {MAX_TRIP_OPERATIONS}")
     return value
 
 

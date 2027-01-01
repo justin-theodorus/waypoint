@@ -6,7 +6,7 @@ The first stored operation of a replica binds its ID to that user on that trip, 
 
 ## Consequences
 
-The first operation in a message that cannot be stored also stops the rest of it, since they come after it. Those before it are kept. An operation that its author had no right to make is reported as rejected (ADR 0004), and one that no working replica sends as refused.
+The first operation in a message that cannot be stored also stops the rest of it, since they come after it. Those before it are kept. An operation that its author had no right to make, or that no longer fits on the trip (ADR 0034), is reported as rejected (ADR 0004), and one that no working replica sends as refused.
 
 If storing fails, the server cannot know whether the operations were stored, so it closes every connection to the trip, on every server, and all replicas catch up again.
 

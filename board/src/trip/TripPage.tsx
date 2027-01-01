@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/button'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Expenses } from '@/expenses/Expenses'
 import { History } from '@/history/History'
+import { MAX_OPERATIONS } from '@/limits'
 import { lookForUpdate } from '@/lookForUpdate'
 import { TripMap } from '@/map/TripMap'
 import { NotAcceptedChanges } from '@/not-accepted/NotAcceptedChanges'
@@ -16,6 +17,7 @@ import { PresenceContext } from '@/presence/PresenceContext'
 import { usePlaceFinder } from '@/presence/usePlaceFinder'
 import { Sharing } from '@/sharing/Sharing'
 import { Board } from '@/trip/Board'
+import { ChangeLimit } from '@/trip/ChangeLimit'
 import { ConnectionIndicator } from '@/trip/ConnectionIndicator'
 import { ReadOnlyBoard } from '@/trip/ReadOnlyBoard'
 import { TripHeader } from '@/trip/TripHeader'
@@ -45,7 +47,9 @@ function OpenTrip({
 }: Props & { tripId: string }) {
   const { sync, state } = useTripSync(tripId, user.id, signIns)
   const finder = usePlaceFinder(sync.presence)
-  const { status, connection, trip, role, isUpdateNeeded } = state
+  const { status, connection, trip, role, operationCount, isUpdateNeeded } = state
+  const isEditor = canEdit(role)
+  const canChange = isEditor && operationCount < MAX_OPERATIONS
   const isUsable = status === 'open' || status === 'signed-out'
   // The names are saved only for a trip whose role is.
   const canAskForNames = connection !== 'offline' && role !== null
@@ -92,7 +96,7 @@ function OpenTrip({
             <TripHeader
               trip={trip}
               sync={sync}
-              canEdit={canEdit(role)}
+              canEdit={canChange}
               onDelete={role === 'owner' ? deleteForEveryone : null}
             />
             {role === 'owner' && (
@@ -115,6 +119,7 @@ function OpenTrip({
           {isSharing && role === 'owner' && (
             <Sharing key={signIns} tripId={tripId} onSignedOut={onSignedOut} />
           )}
+          {isEditor && <ChangeLimit operationCount={operationCount} isOwner={role === 'owner'} />}
           <Tabs
             defaultValue="plan"
             className="gap-4"
@@ -127,7 +132,7 @@ function OpenTrip({
               <TabsTrigger value="history">History</TabsTrigger>
             </TabsList>
             <TripTab value="plan">
-              {canEdit(role) ? (
+              {canChange ? (
                 <Board trip={trip} sync={sync} userId={user.id} nameOf={names.nameOf} />
               ) : (
                 <ReadOnlyBoard trip={trip} userId={user.id} nameOf={names.nameOf} />
@@ -140,7 +145,7 @@ function OpenTrip({
                   sync={sync}
                   userId={user.id}
                   nameOf={names.nameOf}
-                  canEdit={canEdit(role)}
+                  canEdit={canChange}
                 />
               )}
             </TripTab>
@@ -150,7 +155,7 @@ function OpenTrip({
                 sync={sync}
                 userId={user.id}
                 names={names}
-                canEdit={canEdit(role)}
+                canEdit={canChange}
               />
             </TripTab>
             {/* Not a TripTab, so that it is read only when someone looks at it. */}
@@ -161,7 +166,7 @@ function OpenTrip({
                 sync={sync}
                 connection={connection}
                 userId={user.id}
-                canEdit={canEdit(role)}
+                canEdit={canChange}
                 nameOf={names.nameOf}
                 onSignedOut={onSignedOut}
               />

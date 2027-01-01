@@ -6,7 +6,8 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, LiteralString
 
-from psycopg import AsyncConnection
+from psycopg import AsyncConnection, Rollback
+from psycopg.sql import SQL, Identifier
 from psycopg.types.json import Jsonb
 from waypoint_core import (
     MAX_CLOCK_LEAD_MS,
@@ -23,6 +24,15 @@ from waypoint_server.users import ID_LENGTH, User
 # Enough for the longest notes that the app allows, whatever the characters.
 MAX_OPERATION_BYTES = 32 * 1024
 OPERATIONS_PER_PAGE = 50
+# What a trip can have, because every one of them is kept and has to be opened (ADR 0034). The board
+# stops earlier, at MAX_OPERATIONS in board/src/limits.ts.
+MAX_TRIP_OPERATIONS = 25_000
+# From here on, operations are added to a trip one transaction at a time. What is being stored at
+# the same moment must fit between the two, which is 125 full messages.
+NEARLY_FULL_OPERATIONS = MAX_TRIP_OPERATIONS // 2
+# Postgres ends a transaction that adds operations once its server has sent nothing for this long.
+# Otherwise a server that lost its network would keep everyone else from adding to the trip.
+STALLED_AFTER_MS = 10_000
 
 # For a request that is not for a page. An older board may have loaded more than this.
 MAX_UNPAGED_OPERATIONS = 100
@@ -44,7 +54,19 @@ type Precedence = tuple[int, int, str, int]
 
 
 class RejectedError(Exception):
-    """The author has no right to make this operation."""
+    """The author may not make this operation on this trip now."""
+
+    # What the app is told besides the code, if it can say more than that.
+    reason: str | None = None
+
+
+class TripFullError(RejectedError):
+    """Nobody can make another operation. An app that does not know the reason can go on."""
+
+    reason = "trip_full"
+
+    def __init__(self) -> None:
+        super().__init__("The trip is full.")
 
 
 class RefusedError(Exception):
@@ -98,14 +120,41 @@ async def append_operations(
     """
     if not operations:
         return Appended(0, [], None)
+    appended = await _append(connection, trip_id, author, operations, is_alone=False)
+    if appended is None:
+        appended = await _append(connection, trip_id, author, operations, is_alone=True)
+        assert appended is not None
+    return appended
+
+
+async def _append(
+    connection: AsyncConnection,
+    trip_id: str,
+    author: User,
+    operations: Sequence[Operation],
+    *,
+    is_alone: bool,
+) -> Appended | None:
+    """Returns None, and stores nothing, if this has to be alone to keep the trip in its limit.
+
+    Always being alone would make everyone on a busy trip wait for each other.
+    """
     replica_id = operations[0].id.replica_id
-    async with connection.transaction():
+    async with connection.transaction() as transaction:
+        await _lock_size(connection, trip_id, is_alone=is_alone)
         await _lock_replica(connection, trip_id, replica_id)
         may_edit = await lock_editing_right(connection, trip_id, author)
         owner = await _find_replica_owner(connection, trip_id, replica_id)
         if owner not in (None, author.id):
             return Appended(0, [], RejectedError("The replica belongs to someone else."))
         vector = await read_version_vector(connection, trip_id)
+        count = count_operations(vector)
+        # Nobody has to wait for those who add nothing, such as a viewer who tries again and again.
+        last_seq = vector.get(replica_id, 0)
+        adding = sum(operation.id.seq > last_seq for operation in operations) if may_edit else 0
+        if not is_alone and adding and count + adding > NEARLY_FULL_OPERATIONS:
+            # This also gives up the lock, which could not become the other kind without a deadlock.
+            raise Rollback(transaction)
 
         new: list[Operation] = []
         refusal: Refusal | None = None
@@ -115,7 +164,8 @@ async def append_operations(
                 refusal = RefusedError("Operations of several replicas cannot be sent together.")
                 break
             if operation.id.seq > vector.get(replica_id, 0):
-                refusal = _refuse_new(operation, may_edit, vector)
+                has_room = count + len(new) < MAX_TRIP_OPERATIONS
+                refusal = _refuse_new(operation, vector, may_edit=may_edit, has_room=has_room)
                 if refusal:
                     break
                 new.append(operation)
@@ -123,7 +173,8 @@ async def append_operations(
             stored_count += 1
         if new:
             await _insert(connection, trip_id, author, new)
-    return Appended(stored_count, new, refusal, count_operations(vector))
+        return Appended(stored_count, new, refusal, count + len(new))
+    return None
 
 
 async def read_version_vector(connection: AsyncConnection, trip_id: str) -> dict[str, int]:
@@ -321,6 +372,19 @@ async def _find(
     return None if row is None else (row[0], row[1:])
 
 
+async def _lock_size(connection: AsyncConnection, trip_id: str, *, is_alone: bool) -> None:
+    """Wait for whoever is alone in adding operations to the trip, or for everyone who adds some."""
+    lock = "pg_advisory_xact_lock" if is_alone else "pg_advisory_xact_lock_shared"
+    await connection.execute(
+        SQL("""
+            SELECT
+              set_config('idle_in_transaction_session_timeout', %s, true),
+              {}(hashtextextended(%s, 0))
+        """).format(Identifier(lock)),
+        [str(STALLED_AFTER_MS), f"{trip_id} size"],
+    )
+
+
 async def _lock_replica(connection: AsyncConnection, trip_id: str, replica_id: str) -> None:
     """Let one transaction at a time add operations of a replica, also of one not stored yet."""
     await connection.execute(
@@ -339,9 +403,14 @@ async def _find_replica_owner(
     return None if row is None else str(row[0])
 
 
-def _refuse_new(operation: Operation, may_edit: bool, vector: Mapping[str, int]) -> Refusal | None:
+def _refuse_new(
+    operation: Operation, vector: Mapping[str, int], *, may_edit: bool, has_room: bool
+) -> Refusal | None:
     if not may_edit:
         return RejectedError("You cannot change this trip.")
+    # Before what it depends on, which may have been rejected for this in an earlier message.
+    if not has_room:
+        return TripFullError()
     if _lacks_earlier_operations(operation, vector):
         return RefusedError("Operations that this one depends on are missing.")
     return None

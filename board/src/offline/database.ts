@@ -28,7 +28,12 @@ export type OperationKey = [userId: string, tripId: string, replicaId: string, s
 export interface NotAccepted {
   readonly tripId: string
   readonly tripName: string | null
-  readonly changes: readonly DescribedChange[]
+  readonly changes: readonly NotAcceptedChange[]
+}
+
+export interface NotAcceptedChange extends DescribedChange {
+  /** Whether it came when the trip was full. Otherwise its author could not change the trip. */
+  readonly isTripFull?: boolean
 }
 
 type TripKey = [userId: string, tripId: string]
