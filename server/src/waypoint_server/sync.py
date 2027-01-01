@@ -251,10 +251,17 @@ def _answer(
     if isinstance(refusal, RefusedError):
         logger.warning("Refused an operation, so a replica is faulty: %s", refusal)
     if refusal:
+        # A reason and not a code of its own, at which an app that does not know it would give up.
+        code, reason = (
+            ("rejected", refusal.reason)
+            if isinstance(refusal, RejectedError)
+            else ("refused", None)
+        )
         connection.send(
             {
                 "type": "error",
-                "code": "rejected" if isinstance(refusal, RejectedError) else "refused",
+                "code": code,
+                **({"reason": reason} if reason else {}),
                 "message": str(refusal),
                 "op_ids": _readable_ids(values[appended.stored_count :]),
             }
