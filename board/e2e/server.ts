@@ -146,7 +146,7 @@ export async function startServer(env: Record<string, string> = {}): Promise<Run
     return {
       url,
       loggedCode: (email) =>
-        waitForLog(server, new RegExp(`.*Sign-in code for ${email}: (\\d+)`, 's'), LOG_TIMEOUT_MS),
+        waitForLog(server, new RegExp(`^.*Sign-in code for ${email}: (\\d+)`, 's'), LOG_TIMEOUT_MS),
       createUser: async (email) => {
         const session = /"session": "([^"]+)"/.exec(await runCommand('create-user', email))?.[1]
         if (!session) throw new Error('create-user printed no session')

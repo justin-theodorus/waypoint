@@ -1,14 +1,8 @@
-import type {
-  Change,
-  Operation,
-  OperationId,
-  Replica,
-  Revision,
-  StopField,
-  TripField,
-} from '@waypoint/core'
+import type { Change, Operation, OperationId, Replica, StopField, TripField } from '@waypoint/core'
 import { idKey } from '@waypoint/core'
 import { formatDate } from '@/dates'
+import { describeRevision, expenseName } from '@/expenses/expenseText'
+import { travellerName } from '@/expenses/travellers'
 
 /** One change that someone made, in words. */
 export interface DescribedChange {
@@ -30,7 +24,6 @@ const STOP_FIELD_NAMES: Record<StopField, string> = {
   link: 'the link',
 }
 const DEGREE_E6 = 1_000_000
-const LIST = new Intl.ListFormat('en')
 
 /**
  * Put changes that the group will not see into words, oldest first as they come.
@@ -168,39 +161,15 @@ function describeVote(value: boolean | null): string {
   return value ? 'Voted yes on' : 'Voted no on'
 }
 
-const expenseName = ({ description }: Revision) => description.trim() || 'Unnamed expense'
-
-function describeRevision(
-  { amount, currency, payer, split }: Revision,
-  traveller: (id: OperationId) => string,
-): string {
-  const paid = `${formatMoney(amount, currency)}, paid by ${traveller(payer)}`
-  if (split.type === 'equal') {
-    const names = LIST.format(split.travellers.map(traveller))
-    return split.travellers.length === 1
-      ? `${paid} for ${names}`
-      : `${paid}, split equally between ${names}`
-  }
-  const shares = split.shares.map(
-    (share) => `${traveller(share.traveller)} ${formatMoney(share.amount, currency)}`,
-  )
-  return `${paid}, split by exact amounts: ${LIST.format(shares)}`
-}
-
-function formatMoney(amount: number, currency: string): string {
-  const format = new Intl.NumberFormat(undefined, { style: 'currency', currency })
-  return format.format(amount / 10 ** (format.resolvedOptions().maximumFractionDigits ?? 0))
-}
-
 /** The stop, traveller or expense that an operation names, by its ID. */
 function namesGivenBy({ id, change }: Operation): [key: string, name: string][] {
   switch (change.type) {
     case 'set_stop_field':
       return change.field === 'name' ? [[idKey(change.stop), change.value ?? 'Unnamed stop']] : []
     case 'add_traveller':
-      return [[idKey(id), change.name]]
+      return [[idKey(id), travellerName(change)]]
     case 'set_traveller_name':
-      return [[idKey(change.traveller), change.name]]
+      return [[idKey(change.traveller), travellerName(change)]]
     case 'add_expense':
       return [[idKey(id), expenseName(change.revision)]]
     case 'correct_expense':
