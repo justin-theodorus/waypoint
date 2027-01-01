@@ -7,7 +7,7 @@ from typing import Annotated
 import psycopg
 from fastapi import Depends, FastAPI, Request, Response, status
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, PlainTextResponse
 from psycopg_pool import AsyncConnectionPool
 from redis.asyncio import Redis
 from redis.exceptions import RedisError
@@ -31,6 +31,9 @@ HEALTH_CHECK_TIMEOUT_SECONDS = 2
 POSTGRES_CONNECTIONS = 10
 # Without it, each attempt lasts minutes if Postgres has moved and nobody answers where it was.
 POSTGRES_CONNECT_TIMEOUT_SECONDS = 5
+
+# A cache in front of the server must not give one person's trips to another.
+FORBID_CACHING = {"Cache-Control": "no-store"}
 
 logger = logging.getLogger(__name__)
 
@@ -92,10 +95,16 @@ def create_app() -> FastAPI:
     async def forbid_caching(
         request: Request, call_next: Callable[[Request], Awaitable[Response]]
     ) -> Response:
-        # A cache in front of the server must not give one person's trips to another.
         response = await call_next(request)
-        response.headers["Cache-Control"] = "no-store"
+        response.headers.update(FORBID_CACHING)
         return response
+
+    @app.exception_handler(Exception)
+    async def fail(_: Request, __: Exception) -> Response:
+        # Starlette sends this answer around the middleware above. Uvicorn still logs the error.
+        return PlainTextResponse(
+            "Internal Server Error", status.HTTP_500_INTERNAL_SERVER_ERROR, FORBID_CACHING
+        )
 
     @app.exception_handler(RequestValidationError)
     async def refuse(_: Request, error: RequestValidationError) -> JSONResponse:

@@ -1,10 +1,11 @@
 import time
 from concurrent.futures import ThreadPoolExecutor
+from urllib.parse import urlsplit
 
 import httpx
 import pytest
 
-from .conftest import Server, StartServer, sign_in
+from .conftest import CreateUsers, Server, StartServer, sign_in
 
 WRONG_CODE_LIMIT = 5
 CODES_PER_EMAIL_LIMIT = 20
@@ -219,6 +220,35 @@ def test_answers_are_never_cached(server: Server) -> None:
     client = sign_in(server, "cache@example.com")
 
     assert client.get("/api/trips").headers["Cache-Control"] == "no-store"
+
+
+@pytest.mark.parametrize(
+    ("method", "path", "status"),
+    [
+        ("GET", "/api/me", 401),
+        ("GET", "/api/made-up", 404),
+        ("DELETE", "/api/me", 405),
+        ("POST", "/api/sign-in/codes", 422),
+    ],
+)
+def test_errors_are_never_cached(server: Server, method: str, path: str, status: int) -> None:
+    response = server.client().request(method, path)
+
+    assert response.status_code == status
+    assert response.headers["Cache-Control"] == "no-store"
+
+
+def test_unexpected_errors_are_never_cached(
+    start_server: StartServer, create_users: CreateUsers, postgres_url: str
+) -> None:
+    [ada] = create_users(1)
+    without_tables = urlsplit(postgres_url)._replace(path="/postgres").geturl()
+    server = start_server(WAYPOINT_DATABASE_URL=without_tables)
+
+    response = server.client(ada).get("/api/me")
+
+    assert response.status_code == 500
+    assert response.headers["Cache-Control"] == "no-store"
 
 
 @pytest.mark.parametrize("path", ["/docs", "/redoc", "/openapi.json"])
