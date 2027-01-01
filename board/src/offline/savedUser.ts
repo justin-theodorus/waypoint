@@ -1,21 +1,110 @@
 import type { Trip, User } from '@/api'
-import { transact, type Transaction } from '@/offline/database'
+import {
+  CURRENT,
+  keysUnder,
+  newRandomId,
+  type SavedUser,
+  transact,
+  type Transaction,
+} from '@/offline/database'
 
-const CURRENT = 'current'
 /** Tells every page in this browser which trip is gone. */
 const GONE_TRIPS = 'waypoint/gone-trips'
 
 /** Whoever signed in last in this browser, or null if nobody has. */
-export const readUser = (): Promise<User | null> =>
+export const readUser = (): Promise<SavedUser | null> =>
   transact(
     'relaxed',
     async (transaction) => (await transaction.objectStore('user').get(CURRENT)) ?? null,
   )
 
+/** Also decides that they do not want to sign out. */
 export async function saveUser({ id, email }: User): Promise<void> {
   await transact('strict', (transaction) =>
     transaction.objectStore('user').put({ id, email }, CURRENT),
   )
+}
+
+/** Save who it is, unless that is known already. */
+export async function noteUser({ id, email }: User): Promise<void> {
+  await transact('strict', async (transaction) => {
+    const store = transaction.objectStore('user')
+    if ((await store.get(CURRENT))?.id !== id) await store.put({ id, email }, CURRENT)
+  })
+}
+
+/** Count the user's trips with changes that are only in this browser, and that signing out deletes. */
+export const countTripsWithLosses = (userId: string): Promise<number> =>
+  transact('relaxed', async (transaction) => (await readTripsWithLosses(transaction, userId)).size)
+
+async function readTripsWithLosses(
+  transaction: Transaction,
+  userId: string,
+): Promise<ReadonlySet<string>> {
+  const keys = await Promise.all([
+    transaction.objectStore('pending').getAllKeys(keysUnder([userId])),
+    transaction.objectStore('notAccepted').getAllKeys(keysUnder([userId])),
+  ])
+  return new Set(keys.flat().map(([, tripId]) => tripId))
+}
+
+/** Whether a sign-out can go on, and if not why. */
+export type Consent = 'noted' | 'someone-else' | { tripsWithLosses: number }
+
+/**
+ * Remember that the user wants to sign out, so that it can be finished if the page is closed. It
+ * stands for what they agreed to lose, so a later change removes it (see goOnAfterChange).
+ *
+ * If changes to more trips than they agreed to would be lost, it returns their number instead.
+ */
+export async function noteSigningOut({ id, email }: User, agreedCount: number): Promise<Consent> {
+  return transact('strict', async (transaction) => {
+    const tripsWithLosses = (await readTripsWithLosses(transaction, id)).size
+    if (tripsWithLosses > agreedCount) return { tripsWithLosses }
+    const store = transaction.objectStore('user')
+    const saved = await store.get(CURRENT)
+    if (saved && saved.id !== id) return 'someone-else'
+    await store.put({ id, email, isSigningOut: true }, CURRENT)
+    return 'noted'
+  })
+}
+
+/** Someone who makes a change has gone on, and was not asked whether they want to lose it. */
+export async function goOnAfterChange(transaction: Transaction): Promise<void> {
+  const store = transaction.objectStore('user')
+  const user = await store.get(CURRENT)
+  if (user?.isSigningOut) await store.put({ id: user.id, email: user.email }, CURRENT)
+}
+
+/**
+ * Delete everything of this user, and stop every page that is open now from saving anything more.
+ * What other users have here stays. Returns false and deletes nothing if the user made changes that
+ * would be lost after they chose to sign out. If that choice could not be noted, give the number of
+ * trips that they agreed to lose changes to.
+ */
+export async function deleteUser(userId: string, agreedCount = 0): Promise<boolean> {
+  return transact('strict', async (transaction) => {
+    const replica = await transaction.objectStore('replica').get(CURRENT)
+    const user = await transaction.objectStore('user').get(CURRENT)
+    const hasNote = user?.id !== userId || user.isSigningOut
+    if (!hasNote && (await readTripsWithLosses(transaction, userId)).size > agreedCount) {
+      return false
+    }
+    const own = keysUnder([userId])
+    await Promise.all([
+      transaction.objectStore('operations').delete(own),
+      transaction.objectStore('pending').delete(own),
+      transaction.objectStore('snapshots').delete(own),
+      transaction.objectStore('roles').delete(own),
+      transaction.objectStore('memberNames').delete(own),
+      transaction.objectStore('notAccepted').delete(own),
+      transaction.objectStore('trips').delete(userId),
+      replica?.userId === userId && transaction.objectStore('replica').delete(CURRENT),
+      user?.id === userId && transaction.objectStore('user').delete(CURRENT),
+      transaction.objectStore('signOut').put(newRandomId(), CURRENT),
+    ])
+    return true
+  })
 }
 
 /** The user's trips as they were when the server last listed them, or null if it never has. */

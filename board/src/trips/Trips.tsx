@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/button'
 import { LoadError } from '@/LoadError'
 import { NotAcceptedChanges } from '@/not-accepted/NotAcceptedChanges'
 import { StorageWarning } from '@/offline/StorageWarning'
+import { SignOut } from '@/sign-in/SignOut'
 import { NewTripForm } from '@/trips/NewTripForm'
 import { TripList } from '@/trips/TripList'
 import type { UserTrips } from '@/trips/useTrips'
@@ -20,8 +21,6 @@ export function Trips({ user, list, hasUnsent }: Props) {
   const { trips, problem, retry, create } = list
   const [isCreating, setIsCreating] = useState(false)
 
-  if (!trips) return problem ? <LoadError message={problem} onRetry={retry} /> : null
-
   async function createAndClose(newTrip: NewTrip) {
     await create(newTrip)
     setIsCreating(false)
@@ -34,10 +33,14 @@ export function Trips({ user, list, hasUnsent }: Props) {
           <h2 className="text-lg font-medium">Your trips</h2>
           <p className="truncate text-sm text-muted-foreground">Signed in as {user.email}</p>
         </div>
-        {!isCreating && <Button onClick={() => setIsCreating(true)}>New trip</Button>}
+        <div className="flex shrink-0 gap-2">
+          <SignOut user={user} />
+          {trips && !isCreating && <Button onClick={() => setIsCreating(true)}>New trip</Button>}
+        </div>
       </div>
       <NotAcceptedChanges userId={user.id} />
-      {problem && (
+      {problem && !trips && <LoadError message={problem} onRetry={retry} />}
+      {problem && trips && (
         <Alert>
           <AlertTitle>These are your trips as this browser last saw them.</AlertTitle>
           <AlertAction>
@@ -51,7 +54,7 @@ export function Trips({ user, list, hasUnsent }: Props) {
       {isCreating && (
         <NewTripForm onCreate={createAndClose} onCancel={() => setIsCreating(false)} />
       )}
-      <TripList trips={trips} />
+      {trips && <TripList trips={trips} />}
     </>
   )
 }

@@ -374,7 +374,7 @@ test('copies stay unless the server says now that this user has no access', asyn
   expect(await countSaved(grace, otherId)).toBeGreaterThan(0)
 })
 
-for (const version of [3, 4, 5] as const) {
+for (const version of [3, 4, 5, 6] as const) {
   test(`version ${version} of the database is upgraded with everything in it`, async ({
     browser,
     server,

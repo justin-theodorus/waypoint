@@ -1,4 +1,4 @@
-import { type NotAccepted, transact, type Transaction } from '@/offline/database'
+import { keysUnder, type NotAccepted, transact, type Transaction } from '@/offline/database'
 
 /** Tells every page in this browser that the lists have changed. */
 const CHANNEL = 'waypoint/not-accepted'
@@ -33,7 +33,7 @@ export function onNotAccepted(listener: () => void): () => void {
 /** What was not accepted on each of the user's trips, and not discarded since. */
 export const readNotAccepted = (userId: string): Promise<readonly NotAccepted[]> =>
   transact('relaxed', (transaction) =>
-    transaction.objectStore('notAccepted').getAll(IDBKeyRange.bound([userId], [userId, []])),
+    transaction.objectStore('notAccepted').getAll(keysUnder([userId])),
   )
 
 /** Forget what someone has seen, but not what was added to it meanwhile. */

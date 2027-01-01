@@ -48,6 +48,8 @@ export type HistoryRange = { before: string } | { back_to: string }
 type Method = 'GET' | 'POST' | 'PATCH' | 'DELETE'
 
 const UNAUTHORIZED = 401
+/** So that a network without a way out does not keep someone waiting for minutes. */
+const SIGN_OUT_TIMEOUT_MS = 10_000
 const INVALID_INPUT = 422
 const NO_CONTENT = 204
 const UNEXPECTED = 'Something went wrong. Try again.'
@@ -69,6 +71,10 @@ export const askForCode = (email: string) =>
 
 export const enterCode = (challenge: string, code: string) =>
   request<User>('/api/sign-in', { challenge, code })
+
+/** Also works when the session has ended already. */
+export const endSession = () =>
+  request<void>('/api/sign-in', undefined, 'DELETE', AbortSignal.timeout(SIGN_OUT_TIMEOUT_MS))
 
 export const getTrips = () => request<Trip[]>('/api/trips')
 
@@ -107,8 +113,13 @@ export const revokeInvite = (tripId: string, inviteId: string) =>
 export const acceptInvite = (token: string) =>
   request<{ trip_id: string }>('/api/invites/accept', { token })
 
-async function request<T>(path: string, body?: object, method?: Method): Promise<T> {
-  const response = await send(path, body, method)
+async function request<T>(
+  path: string,
+  body?: object,
+  method?: Method,
+  signal: AbortSignal | null = null,
+): Promise<T> {
+  const response = await send(path, body, method, signal)
   if (!response.ok) throw new ApiError(await explain(response), response.status)
   if (response.status === NO_CONTENT) return undefined as T
   try {
@@ -122,11 +133,13 @@ async function send(
   path: string,
   body?: object,
   method: Method = body ? 'POST' : 'GET',
+  signal: AbortSignal | null = null,
 ): Promise<Response> {
   try {
-    if (!body) return await fetch(path, { method })
+    if (!body) return await fetch(path, { method, signal })
     return await fetch(path, {
       method,
+      signal,
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body),
     })
