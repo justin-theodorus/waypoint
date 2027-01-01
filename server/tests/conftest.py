@@ -11,6 +11,7 @@ from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from itertools import count
 from pathlib import Path
+from types import FrameType
 from typing import IO
 from uuid import uuid4
 
@@ -20,6 +21,7 @@ import pytest
 STARTUP_TIMEOUT_SECONDS = 20
 SHUTDOWN_TIMEOUT_SECONDS = 10
 LOG_TIMEOUT_SECONDS = 5
+STOP_SIGNALS = (signal.SIGINT, signal.SIGTERM)
 
 _client_numbers = count(1)
 
@@ -82,7 +84,15 @@ type AddMember = Callable[..., None]
 
 def pytest_configure() -> None:
     # Without this, a killed test run would leave the servers it started running.
-    signal.signal(signal.SIGTERM, lambda *_: pytest.exit("terminated", returncode=143))
+    for each in STOP_SIGNALS:
+        signal.signal(each, _stop)
+
+
+def _stop(number: int, _frame: FrameType | None) -> None:
+    # Ctrl+C in scripts/check.sh sends both, and the second would interrupt the cleanup.
+    for each in STOP_SIGNALS:
+        signal.signal(each, signal.SIG_IGN)
+    pytest.exit(signal.Signals(number).name, returncode=128 + number)
 
 
 def _service_url(name: str) -> str:

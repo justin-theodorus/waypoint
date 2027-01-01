@@ -35,7 +35,7 @@ scripts/setup.sh
 scripts/check.sh
 ```
 
-This runs lint, format check, typecheck and tests for both languages, and browser tests against the built board. Every pull request must pass it in CI.
+This runs lint, format check, typecheck and tests for both languages, and browser tests against the built board. Everything runs at the same time, except the Python tests marked `containers`. They start and stop containers, which can disturb a browser, so they run after the browser tests. Every pull request must pass it in CI.
 
 To run one check at a time:
 

@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Run a command with its own throwaway Postgres and Redis from compose.yaml, on free ports.
 # The command finds them in WAYPOINT_DATABASE_URL and WAYPOINT_REDIS_URL.
+# With WAYPOINT_KEEP_SERVICES_WHILE=<pid> they stay until that process has ended too.
 # Usage: scripts/with-services.sh <command> [args...]
 set -euo pipefail
 unset CDPATH
@@ -42,4 +43,9 @@ command_pid=$!
 status=0
 wait "$command_pid" || status=$?
 command_pid=
+# Not in cleanup, so that an interrupt still removes them at once.
+while [ -n "${WAYPOINT_KEEP_SERVICES_WHILE:-}" ] \
+  && kill -0 "$WAYPOINT_KEEP_SERVICES_WHILE" 2>/dev/null; do
+  sleep 1
+done
 exit "$status"
