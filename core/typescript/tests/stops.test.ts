@@ -198,6 +198,29 @@ describe('stops', () => {
 
     expect(a.versionVector()).toStrictEqual(before)
   })
+
+  it('at the same place are sorted by ID, and adding thousands there stays quick', () => {
+    const { a, monday } = makeReplicas()
+    const made = a.addStop({ day: monday, after: null, nowMs: 1 })
+    const count = 30_000
+    // Backwards for half of the replicas, so that they go first, last and in between.
+    const copies = Array.from({ length: count }, (_, index) => ({
+      ...made,
+      id: {
+        replicaId: (index % 2 === 0 ? index : 2 * count - index).toString(16).padStart(32, '0'),
+        seq: 1,
+      },
+    }))
+    const reader = new Replica('b', BOB)
+    reader.receive(a.missingFrom({}))
+
+    reader.receive(copies)
+
+    const ids = layout(reader)[0]?.map(({ replicaId }) => replicaId) ?? []
+    const added = ids.filter((id) => id.length === 32)
+    expect(added).toHaveLength(count)
+    expect(added).toStrictEqual(added.toSorted())
+  })
 })
 
 describe('votes', () => {

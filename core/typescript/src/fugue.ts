@@ -26,8 +26,7 @@ export class FugueList {
     if (!parent) return false
     const node: PlaceNode = { id, left: [], right: [] }
     const siblings = parent[place.side]
-    const following = siblings.findIndex((sibling) => compareIds(id, sibling.id) < 0)
-    siblings.splice(following === -1 ? siblings.length : following, 0, node)
+    siblings.splice(indexFor(id, siblings), 0, node)
     this.nodes.set(idKey(id), node)
     return true
   }
@@ -56,4 +55,17 @@ export class FugueList {
   private find(id: OperationId | null): Children | undefined {
     return id ? this.nodes.get(idKey(id)) : this.start
   }
+}
+
+/** Where this ID goes among places sorted by ID. By halves, because a changed app can add many. */
+function indexFor(id: OperationId, sorted: readonly PlaceNode[]): number {
+  let low = 0
+  let high = sorted.length
+  while (low < high) {
+    const middle = (low + high) >>> 1
+    const other = sorted[middle]
+    if (other && compareIds(id, other.id) > 0) low = middle + 1
+    else high = middle
+  }
+  return low
 }
