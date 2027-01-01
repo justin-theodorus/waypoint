@@ -5,12 +5,13 @@ import { cn } from 'cn'
 import { ExternalLink, GripVertical } from 'lucide-react'
 import { type ReactNode, type RefObject, useEffect, useRef } from 'react'
 import { Button } from '@/components/ui/button'
+import { PeopleOn } from '@/presence/PeopleOn'
 import { linkSite } from '@/trip/links'
 import { MoveHandle, type MoveHandleProps } from '@/trip/MoveHandle'
 import { NEAREST, type ShowProps } from '@/trip/showing'
 import { stopName } from '@/trip/stopName'
 
-const CARD = 'flex items-start gap-1 rounded-lg border bg-card p-1 text-sm'
+const CARD = 'relative flex items-start gap-1 rounded-lg border bg-card p-1 text-sm'
 
 interface Props extends MoveHandleProps, ShowProps {
   stop: Stop
@@ -42,6 +43,7 @@ export function StopCard(props: Props) {
     >
       <MoveHandle name={stopName(stop)} buttonRef={handle} handleRef={handleRef} {...handleProps} />
       <StopDetails stop={stop} name={name} votes={votes} onOpen={onOpen} />
+      <PeopleOn target={{ type: 'stop', id: stop.id }} />
     </li>
   )
 }
@@ -49,8 +51,9 @@ export function StopCard(props: Props) {
 /** Shows all of a stop, because a viewer has no editor to open for the rest. */
 export function ReadOnlyStopCard({ stop, votes }: { stop: Stop; votes: ReactNode }) {
   return (
-    <li className={cn(CARD, 'pl-3')}>
+    <li data-stop={idKey(stop.id)} className={cn(CARD, 'pl-3')}>
       <StopDetails stop={stop} votes={votes} />
+      <PeopleOn target={{ type: 'stop', id: stop.id }} />
     </li>
   )
 }

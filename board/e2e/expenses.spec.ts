@@ -7,6 +7,7 @@ import {
   connection,
   createTrip,
   editor,
+  nameIn,
   newEmail,
   openBrowser,
   openSharedTrip,
@@ -76,7 +77,6 @@ const openExpense = (page: Page, name: string) =>
 
 const dinner = { what: 'Dinner', amount: '10', currency: 'EUR', by: 'Ada' }
 
-const nameIn = (email: string) => email.split('@')[0] ?? ''
 const memberOptions = (page: Page) => page.getByLabel('Member').getByRole('option')
 
 /** An owner and an editor who have the expenses of the same trip open, with their names. */

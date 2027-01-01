@@ -10,10 +10,12 @@ import {
 } from '@waypoint/core'
 import type { Role } from '@/api'
 import { LocalTrip, type Received, type VersionVector } from '@/offline/LocalTrip'
+import { TripPresence } from '@/presence/TripPresence'
 import { Backoff } from '@/trip/Backoff'
 import {
   helloMessage,
   opsMessage,
+  presenceMessage,
   readServerMessage,
   type ServerMessage,
   vectorMessage,
@@ -68,6 +70,8 @@ export class TripSync {
   private readonly userId: string
   private readonly isInBackground: boolean
   private readonly tabs: TripTabs
+  /** Where the user and the others are on the trip. */
+  readonly presence: TripPresence
   private local: LocalTrip | null = null
   private isStarted = false
   private socket: WebSocket | null = null
@@ -75,6 +79,7 @@ export class TripSync {
   private isCaughtUp = false
   /** The one that this tab had. The server counts how many come back (ADR 0019). */
   private hasLostConnection = false
+  private takesPresence = false
   // Those that came before the catch-up, without which they are not a complete trip.
   private early: readonly Operation[] = []
   /** The server's time at the last catch-up, and when that was by a clock that nobody can set. */
@@ -102,8 +107,16 @@ export class TripSync {
     this.tripId = tripId
     this.userId = userId
     this.isInBackground = isInBackground
+    this.presence = new TripPresence(userId, {
+      tellTabs: (message) => this.tell(message),
+      tellServer: (presence) => {
+        const isConnected = this.isCaughtUp && this.tabs.isElected
+        if (isConnected && this.takesPresence) this.socket?.send(presenceMessage(presence))
+      },
+    })
     this.tabs = new TripTabs(tripId, userId, isInBackground, {
       onElected: () => {
+        this.presence.forgetOtherTabs()
         this.expectConnection()
         void this.withCopy(async (local) => {
           await this.refresh(local)
@@ -142,7 +155,9 @@ export class TripSync {
     document.addEventListener('visibilitychange', this.onVisibilityChange)
     void this.enqueue(async () => {
       if (!this.local) await this.openCopy()
-      if (this.isStarted) this.tabs.join()
+      if (!this.isStarted) return
+      this.tabs.join()
+      if (!this.isInBackground) this.presence.enter()
     })
     return () => this.disconnect()
   }
@@ -301,6 +316,7 @@ export class TripSync {
     window.removeEventListener('offline', this.onOffline)
     window.removeEventListener('online', this.onOnline)
     document.removeEventListener('visibilitychange', this.onVisibilityChange)
+    this.presence.leave()
     this.tabs.leave()
     this.closeSocket()
     // Connecting again, also after a new sign-in, is not a reconnect.
@@ -347,6 +363,13 @@ export class TripSync {
       case 'role':
         await this.setRole(message.role, local)
         break
+      case 'presence':
+        this.presence.hearServer(message.people, message.left)
+        // Nothing else has changed, and it comes many times a second.
+        return
+      case 'presence_check':
+        this.presence.tellServer()
+        return
       case 'ack':
         // The server stores the operations of a replica in order, so the last one covers the rest.
         await this.acknowledge(
@@ -375,7 +398,14 @@ export class TripSync {
   }
 
   private async catchUp(
-    { serverMs, versionVector, role, snapshot, ops }: Extract<ServerMessage, { type: 'catchup' }>,
+    {
+      serverMs,
+      versionVector,
+      takesPresence,
+      role,
+      snapshot,
+      ops,
+    }: Extract<ServerMessage, { type: 'catchup' }>,
     times: AnswerTimes,
     local: LocalTrip,
   ): Promise<void> {
@@ -390,6 +420,8 @@ export class TripSync {
     this.hasLostConnection = false
     this.backoff.noteConnected()
     this.send(local.pending)
+    this.takesPresence = takesPresence
+    this.presence.onConnected()
     await Promise.all([
       this.setRole(role, local),
       this.receive({ snapshot, ops: [...ops, ...this.early] }, local),
@@ -444,6 +476,13 @@ export class TripSync {
       case 'no-access':
         this.endAccess()
         break
+      case 'presence':
+        this.presence.hearTab(message)
+        return
+      case 'people':
+        // A tab that was suspended may not know yet that it lost the connection.
+        if (!this.tabs.isElected) this.presence.hearTab(message)
+        return
       default:
         message satisfies never
     }
@@ -462,12 +501,14 @@ export class TripSync {
     const missing = local.missingFrom(versionVector)
     if (missing) this.tell({ type: 'received', copyId: local.copyId, ...missing })
     this.tellConnection()
+    this.presence.tellTabs({ hasConnection: true })
   }
 
   private sayHello(local: LocalTrip | null): void {
     if (!local) return
     const versionVector = local.versionVector()
     this.tell({ type: 'hello', copyId: local.copyId, versionVector })
+    this.presence.tellTabs({ hasConnection: false })
   }
 
   private tellConnection(): void {
@@ -619,6 +660,7 @@ export class TripSync {
     const { connection, role, isUpdateNeeded } = this.state
     const hasPending = (this.local?.pending.length ?? 0) > 0
     this.state = { ...this.state, ...change, hasPending }
+    if (this.state.connection === 'offline') this.presence.forgetPeople()
     for (const listener of this.listeners) listener()
     const isNews =
       connection !== this.state.connection ||

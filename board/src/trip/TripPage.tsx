@@ -11,6 +11,9 @@ import { lookForUpdate } from '@/lookForUpdate'
 import { TripMap } from '@/map/TripMap'
 import { NotAcceptedChanges } from '@/not-accepted/NotAcceptedChanges'
 import { StorageWarning } from '@/offline/StorageWarning'
+import { PeopleList } from '@/presence/PeopleList'
+import { PresenceContext } from '@/presence/PresenceContext'
+import { usePlaceFinder } from '@/presence/usePlaceFinder'
 import { Sharing } from '@/sharing/Sharing'
 import { Board } from '@/trip/Board'
 import { ConnectionIndicator } from '@/trip/ConnectionIndicator'
@@ -41,6 +44,7 @@ function OpenTrip({
   onSignedOut,
 }: Props & { tripId: string }) {
   const { sync, state } = useTripSync(tripId, user.id, signIns)
+  const finder = usePlaceFinder(sync.presence)
   const { status, connection, trip, role, isUpdateNeeded } = state
   const isUsable = status === 'open' || status === 'signed-out'
   // The names are saved only for a trip whose role is.
@@ -83,7 +87,7 @@ function OpenTrip({
       <Notice state={state} />
       {(hasUnsent(state) || hasUnsentElsewhere) && <StorageWarning />}
       {trip && isUsable && (
-        <>
+        <PresenceContext value={{ presence: sync.presence, finder, nameOf: names.nameOf }}>
           <div className="flex items-start justify-between gap-4">
             <TripHeader
               trip={trip}
@@ -102,6 +106,7 @@ function OpenTrip({
               </Button>
             )}
           </div>
+          {connection !== 'offline' && <PeopleList trip={trip} userId={user.id} />}
           {role === 'viewer' && (
             <p className="text-sm text-muted-foreground">
               You can follow this trip, but not change it.
@@ -162,7 +167,7 @@ function OpenTrip({
               />
             </TabsContent>
           </Tabs>
-        </>
+        </PresenceContext>
       )}
     </div>
   )

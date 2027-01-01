@@ -10,6 +10,7 @@ import {
   deleteStop,
   memberUrl,
   moveStop,
+  nameIn,
   newEmail,
   openBrowser,
   openSharedTrip,
@@ -36,8 +37,6 @@ async function expectVoters(page: Page, stop: string, expected: { yes?: string[]
   await page.keyboard.press('Escape')
   await expect(votes).toHaveCount(0)
 }
-
-const nameIn = (email: string) => email.split('@')[0] ?? ''
 
 /** An owner and another member who both have a trip open, with one stop in Ideas. */
 async function openTripWithIdea(
