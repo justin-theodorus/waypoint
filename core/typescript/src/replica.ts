@@ -42,9 +42,10 @@ export interface Stop {
 }
 
 /**
- * A day that is on the trip, with its stops in order.
+ * A day with its stops in order.
  *
- * Its date is null until the trip has a start date, and past the last one a calendar can write.
+ * Its date is null until the trip has a start date, and past the last one a calendar can write. A
+ * deleted day has none either.
  */
 export interface Day {
   readonly id: OperationId
@@ -83,6 +84,19 @@ export interface Trip {
   readonly removedTravellers: readonly Traveller[]
   readonly expenses: readonly Expense[]
   readonly balances: readonly Balance[]
+}
+
+/**
+ * What is not on the trip now, each with what restoring it would bring back.
+ *
+ * The stops of deleted days are in Ideas meanwhile. Days are in the order of the trip, stops by ID,
+ * and travellers and expenses in the order they were added.
+ */
+export interface Deleted {
+  readonly days: readonly Day[]
+  readonly stops: readonly Stop[]
+  readonly travellers: readonly Traveller[]
+  readonly expenses: readonly Expense[]
 }
 
 /** When a change is made: the wall clock in milliseconds since the Unix epoch. */
@@ -394,17 +408,17 @@ export class Replica {
 
   trip(): Trip {
     const startDate = this.fields.get('start_date') ?? null
-    const stops = this.shownStops()
-    const expenses = this.shownExpenses()
+    const stops = this.stopsBy((position) => this.shownIn(position))
+    const expenses = this.readExpenses({ deleted: false })
     const revisions = expenses.map(({ revision }) => revision)
     const involved = new Set(revisions.flatMap(travellersIn).map(idKey))
     const travellers = this.readTravellers()
-    const isDeleted = ({ id }: Traveller) => this.travellerDeletions.get(idKey(id)) === true
+    const isDeleted = ({ id }: Traveller) => this.isDeletedTraveller(id)
     return {
       name: this.fields.get('name') ?? null,
       startDate,
       destination: this.fields.get('destination') ?? null,
-      days: this.shownDays().map((id, index) => ({
+      days: this.readDays({ deleted: false }).map((id, index) => ({
         id,
         date: startDate === null ? null : dateAfter(startDate, index),
         stops: stops.get(listKey(id)) ?? [],
@@ -416,6 +430,25 @@ export class Replica {
       ),
       expenses,
       balances: balances(revisions),
+    }
+  }
+
+  deleted(): Deleted {
+    const stops = this.stopsBy(({ day }) => day)
+    return {
+      days: this.readDays({ deleted: true }).map((id) => ({
+        id,
+        date: null,
+        stops: stops.get(listKey(id)) ?? [],
+      })),
+      stops: this.stopPositions
+        .values()
+        .map(({ stop }) => stop)
+        .filter((stop) => this.stopDeletions.get(idKey(stop)))
+        .toSorted(compareIds)
+        .map((stop) => this.readStop(stop)),
+      travellers: this.readTravellers().filter(({ id }) => this.isDeletedTraveller(id)),
+      expenses: this.readExpenses({ deleted: true }),
     }
   }
 
@@ -631,37 +664,37 @@ export class Replica {
     return votes
   }
 
-  private shownDays(): OperationId[] {
+  private readDays({ deleted }: { deleted: boolean }): OperationId[] {
     const dayIn = new Map(
       this.dayPositions
         .values()
-        .filter(({ day }) => !this.dayDeletions.get(idKey(day)))
+        .filter(({ day }) => (this.dayDeletions.get(idKey(day)) ?? false) === deleted)
         .map(({ day, place }) => [idKey(place), day]),
     )
     return [...this.dayPlaces].flatMap((place) => dayIn.get(idKey(place)) ?? [])
   }
 
-  /** The stops of each day on the trip and of Ideas, by listKey and in order. */
-  private shownStops(): Map<string, Stop[]> {
+  /** The stops that are not deleted, in order, by the listKey of the day this gives for each. */
+  private stopsBy(dayOf: (position: StopPosition) => OperationId | null): Map<string, Stop[]> {
     const positionIn = new Map(
       this.stopPositions
         .values()
         .filter(({ stop }) => !this.stopDeletions.get(idKey(stop)))
         .map((position) => [idKey(position.place), position]),
     )
-    const shown = new Map<string, Stop[]>()
+    const found = new Map<string, Stop[]>()
     // By the first place of each day, which has its ID, so that moving a day leaves Ideas alone.
     for (const day of [null, ...this.dayPlaces]) {
       for (const place of this.stopPlaces.get(listKey(day)) ?? []) {
         const position = positionIn.get(idKey(place))
         if (!position) continue
-        const key = listKey(this.shownIn(position))
-        const stops = shown.get(key) ?? []
+        const key = listKey(dayOf(position))
+        const stops = found.get(key) ?? []
         stops.push(this.readStop(position.stop))
-        shown.set(key, stops)
+        found.set(key, stops)
       }
     }
-    return shown
+    return found
   }
 
   /** The day that shows a stop with this position, or null for Ideas. */
@@ -733,10 +766,15 @@ export class Replica {
     })
   }
 
-  private shownExpenses(): Expense[] {
+  private isDeletedTraveller(traveller: OperationId): boolean {
+    return this.travellerDeletions.get(idKey(traveller)) === true
+  }
+
+  private readExpenses({ deleted }: { deleted: boolean }): Expense[] {
     return inOrderAdded(this.expenses).flatMap((id) => {
       const revision = this.revisions.get(idKey(id))
-      if (!revision || this.expenseDeletions.get(idKey(id))) return []
+      const isDeleted = this.expenseDeletions.get(idKey(id)) ?? false
+      if (!revision || isDeleted !== deleted) return []
       return { id, revision }
     })
   }

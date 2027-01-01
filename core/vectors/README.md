@@ -19,6 +19,7 @@ Each file is one scenario with a `description` and `steps`. One replica takes th
 
 - Operations are written as they are sent. No operation comes from replica `f`, because the tests read with it.
 - `trip` states everything a trip shows, so that nothing unexpected goes unnoticed. When trips gain a part, add it to `trip_to_json` and `tripToJson` in the tests and to every `trip` here.
+- `deleted` in a step states everything that is deleted, by kind. A kind that is left out has nothing deleted, and so has a step without `deleted`.
 - A file can have `start_from`, the snapshot that both replicas start from.
 - A step can have `snapshot`, which the replica must then write. The order of its operations depends on when they arrived, so it is ignored for the replica that receives them backwards.
 

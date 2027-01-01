@@ -118,6 +118,11 @@
         "expenses": [],
         "balances": []
       },
+      "deleted": {
+        "travellers": [
+          { "id": { "replica_id": "b", "seq": 1 }, "name": "Benjamin", "member": "ca201" }
+        ]
+      },
       "version_vector": { "a": 3, "b": 3, "c": 1 }
     },
     {

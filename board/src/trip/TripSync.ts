@@ -1,4 +1,5 @@
 import {
+  type Deleted,
   idKey,
   InvalidOperationError,
   isTooFarAhead,
@@ -125,6 +126,11 @@ export class TripSync {
   readonly subscribe = (listener: () => void): (() => void) => {
     this.listeners.add(listener)
     return () => this.listeners.delete(listener)
+  }
+
+  /** What is deleted from the trip that is shown. Null until the copy here is open. */
+  deleted(): Deleted | null {
+    return this.local?.deleted() ?? null
   }
 
   /** Stay in step, through this tab or another one. Returns a function that stops it. */

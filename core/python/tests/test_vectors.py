@@ -8,7 +8,10 @@ import pytest
 from waypoint_core import (
     FORMAT_VERSION,
     Change,
+    Day,
+    Deleted,
     EqualSplit,
+    Expense,
     InvalidOperationError,
     OperationId,
     Replica,
@@ -82,30 +85,43 @@ def revision_to_json(revision: Revision) -> dict[str, object]:
     }
 
 
+def day_to_json(day: Day) -> dict[str, object]:
+    return {
+        "id": id_to_json(day.id),
+        "date": day.date,
+        "stops": list(map(stop_to_json, day.stops)),
+    }
+
+
+def expense_to_json(expense: Expense) -> dict[str, object]:
+    return {
+        "id": id_to_json(expense.id),
+        "revision": revision_to_json(expense.revision),
+        "is_repayment": expense.revision.is_repayment,
+    }
+
+
+def deleted_to_json(deleted: Deleted) -> dict[str, object]:
+    """Only the kinds of which something is deleted."""
+    kinds: dict[str, list[dict[str, object]]] = {
+        "days": list(map(day_to_json, deleted.days)),
+        "stops": list(map(stop_to_json, deleted.stops)),
+        "travellers": list(map(traveller_to_json, deleted.travellers)),
+        "expenses": list(map(expense_to_json, deleted.expenses)),
+    }
+    return {kind: found for kind, found in kinds.items() if found}
+
+
 def trip_to_json(trip: Trip) -> dict[str, object]:
     return {
         "name": trip.name,
         "start_date": trip.start_date,
         "destination": trip.destination,
-        "days": [
-            {
-                "id": id_to_json(day.id),
-                "date": day.date,
-                "stops": [stop_to_json(stop) for stop in day.stops],
-            }
-            for day in trip.days
-        ],
-        "ideas": [stop_to_json(stop) for stop in trip.ideas],
+        "days": list(map(day_to_json, trip.days)),
+        "ideas": list(map(stop_to_json, trip.ideas)),
         "travellers": list(map(traveller_to_json, trip.travellers)),
         "removed_travellers": list(map(traveller_to_json, trip.removed_travellers)),
-        "expenses": [
-            {
-                "id": id_to_json(expense.id),
-                "revision": revision_to_json(expense.revision),
-                "is_repayment": expense.revision.is_repayment,
-            }
-            for expense in trip.expenses
-        ],
+        "expenses": list(map(expense_to_json, trip.expenses)),
         "balances": [
             {
                 "currency": balance.currency,
@@ -150,12 +166,14 @@ def test_each_step_gives_the_expected_trip(vector: dict[str, Any]) -> None:
     for step in vector["steps"]:
         replica.receive(map(operation_from_json, step["receive"]))
         assert trip_to_json(replica.trip()) == step["trip"]
+        assert deleted_to_json(replica.deleted()) == step.get("deleted", {})
         assert replica.version_vector() == step["version_vector"]
         snapshot = snapshot_to_json(replica.snapshot())
         if "snapshot" in step:
             assert snapshot == step["snapshot"]
         loaded = Replica(READER_ID, "f00d", snapshot_from_json(snapshot))
         assert trip_to_json(loaded.trip()) == step["trip"]
+        assert deleted_to_json(loaded.deleted()) == step.get("deleted", {})
         assert loaded.version_vector() == step["version_vector"]
 
 
@@ -168,6 +186,7 @@ def test_reverse_order_with_duplicates_gives_the_same_trip(vector: dict[str, Any
 
     last = vector["steps"][-1]
     assert trip_to_json(replica.trip()) == last["trip"]
+    assert deleted_to_json(replica.deleted()) == last.get("deleted", {})
     assert replica.version_vector() == last["version_vector"]
     if "snapshot" in last:
         snapshot = snapshot_to_json(replica.snapshot())

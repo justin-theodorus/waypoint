@@ -1,5 +1,5 @@
 from collections import defaultdict
-from collections.abc import Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, replace
 from datetime import date, timedelta
 
@@ -62,9 +62,10 @@ class Stop:
 
 @dataclass(frozen=True, slots=True)
 class Day:
-    """A day that is on the trip, with its stops in order.
+    """A day with its stops in order.
 
     Its date is None until the trip has a start date, and past the last one a calendar can write.
+    A deleted day has none either.
     """
 
     id: OperationId
@@ -108,6 +109,20 @@ class Trip:
     removed_travellers: tuple[Traveller, ...] = ()
     expenses: tuple[Expense, ...] = ()
     balances: tuple[Balance, ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class Deleted:
+    """What is not on the trip now, each with what restoring it would bring back.
+
+    The stops of deleted days are in Ideas meanwhile. Days are in the order of the trip, stops by
+    ID, and travellers and expenses in the order they were added.
+    """
+
+    days: tuple[Day, ...] = ()
+    stops: tuple[Stop, ...] = ()
+    travellers: tuple[Traveller, ...] = ()
+    expenses: tuple[Expense, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -351,8 +366,8 @@ class Replica:
 
     def trip(self) -> Trip:
         start_date = self._fields.get("start_date")
-        stops = self._shown_stops()
-        expenses = self._shown_expenses()
+        stops = self._stops_by(self._shown_in)
+        expenses = self._read_expenses(deleted=False)
         involved = {each for expense in expenses for each in expense.revision.travellers}
         travellers = self._read_travellers()
         return Trip(
@@ -360,10 +375,10 @@ class Replica:
             start_date=start_date,
             destination=self._fields.get("destination"),
             days=tuple(
-                Day(day, _date_after(start_date, index), stops[day])
-                for index, day in enumerate(self._shown_days())
+                Day(day, _date_after(start_date, index), stops.get(day, ()))
+                for index, day in enumerate(self._read_days(deleted=False))
             ),
-            ideas=stops[None],
+            ideas=stops.get(None, ()),
             travellers=tuple(
                 each for each in travellers if not self._traveller_deletions.get(each.id)
             ),
@@ -374,6 +389,21 @@ class Replica:
             ),
             expenses=expenses,
             balances=balances(expense.revision for expense in expenses),
+        )
+
+    def deleted(self) -> Deleted:
+        stops = self._stops_by(lambda position: position.day)
+        return Deleted(
+            days=tuple(Day(day, None, stops.get(day, ())) for day in self._read_days(deleted=True)),
+            stops=tuple(
+                self._read_stop(stop)
+                for stop in sorted(self._stop_positions.values())
+                if self._stop_deletions.get(stop)
+            ),
+            travellers=tuple(
+                each for each in self._read_travellers() if self._traveller_deletions.get(each.id)
+            ),
+            expenses=self._read_expenses(deleted=True),
         )
 
     def version_vector(self) -> dict[str, int]:
@@ -535,31 +565,31 @@ class Replica:
         self._list_of_place[operation.id] = places
         self._stop_positions.write(stop, _StopPosition(day, operation.id), operation)
 
-    def _shown_days(self) -> list[OperationId]:
+    def _read_days(self, *, deleted: bool) -> list[OperationId]:
         day_in = {
             place_id: day
             for day, place_id in self._day_positions.values().items()
-            if not self._day_deletions.get(day)
+            if bool(self._day_deletions.get(day)) == deleted
         }
         return [day_in[place_id] for place_id in self._day_places if place_id in day_in]
 
-    def _shown_stops(self) -> dict[OperationId | None, tuple[Stop, ...]]:
-        """The stops of each day on the trip, and of Ideas under None, in order."""
+    def _stops_by(
+        self, day_of: Callable[[_StopPosition], OperationId | None]
+    ) -> dict[OperationId | None, tuple[Stop, ...]]:
+        """The stops that are not deleted, in order, by the day that this gives for each."""
         stop_in = {
-            position.place_id: (stop, self._shown_in(position))
+            position.place_id: (stop, day_of(position))
             for stop, position in self._stop_positions.values().items()
             if not self._stop_deletions.get(stop)
         }
-        shown: dict[OperationId | None, list[Stop]] = {
-            day: [] for day in (None, *self._shown_days())
-        }
+        found = defaultdict[OperationId | None, list[Stop]](list)
         # By the first place of each day, which has its ID, so that moving a day leaves Ideas alone.
         for list_day in (None, *self._day_places):
             for place_id in self._stop_places.get(list_day, ()):
                 if place_id in stop_in:
                     stop, day = stop_in[place_id]
-                    shown[day].append(self._read_stop(stop))
-        return {day: tuple(stops) for day, stops in shown.items()}
+                    found[day].append(self._read_stop(stop))
+        return {day: tuple(stops) for day, stops in found.items()}
 
     def _shown_in(self, position: _StopPosition) -> OperationId | None:
         """The day that shows a stop with this position, or None for Ideas."""
@@ -609,12 +639,12 @@ class Replica:
     def _knows_travellers(self, revision: Revision) -> bool:
         return all(each in self._travellers for each in revision.travellers)
 
-    def _shown_expenses(self) -> tuple[Expense, ...]:
+    def _read_expenses(self, *, deleted: bool) -> tuple[Expense, ...]:
         revisions = self._revisions.values()
         return tuple(
             Expense(expense, revisions[expense])
             for expense in _in_order_added(self._expenses)
-            if not self._expense_deletions.get(expense)
+            if bool(self._expense_deletions.get(expense)) == deleted
         )
 
     def _read_travellers(self) -> list[Traveller]:

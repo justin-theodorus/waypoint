@@ -93,6 +93,27 @@
         "expenses": [],
         "balances": []
       },
+      "deleted": {
+        "expenses": [
+          {
+            "id": { "replica_id": "a", "seq": 4 },
+            "revision": {
+              "description": "Museum tickets",
+              "amount": 6000,
+              "currency": "EUR",
+              "payer": { "replica_id": "a", "seq": 2 },
+              "split": {
+                "type": "equal",
+                "travellers": [
+                  { "replica_id": "a", "seq": 1 },
+                  { "replica_id": "a", "seq": 2 }
+                ]
+              }
+            },
+            "is_repayment": false
+          }
+        ]
+      },
       "version_vector": { "a": 5, "b": 1 }
     },
     {
@@ -215,6 +236,27 @@
         "removed_travellers": [],
         "expenses": [],
         "balances": []
+      },
+      "deleted": {
+        "expenses": [
+          {
+            "id": { "replica_id": "a", "seq": 4 },
+            "revision": {
+              "description": "Museum tickets",
+              "amount": 6000,
+              "currency": "EUR",
+              "payer": { "replica_id": "a", "seq": 2 },
+              "split": {
+                "type": "equal",
+                "travellers": [
+                  { "replica_id": "a", "seq": 1 },
+                  { "replica_id": "a", "seq": 2 }
+                ]
+              }
+            },
+            "is_repayment": false
+          }
+        ]
       },
       "version_vector": { "a": 6, "b": 3 }
     }

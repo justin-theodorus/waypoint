@@ -1,4 +1,5 @@
 import {
+  type Deleted,
   idKey,
   isTooFarAhead,
   type Operation,
@@ -95,6 +96,10 @@ export class LocalTrip {
   trip(): Trip | null {
     const { replica } = this.loaded
     return Object.keys(replica.versionVector()).length === 0 ? null : replica.trip()
+  }
+
+  deleted(): Deleted {
+    return this.loaded.replica.deleted()
   }
 
   versionVector(): Record<string, number> {

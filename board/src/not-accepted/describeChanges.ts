@@ -1,28 +1,12 @@
-import type { Change, Operation, OperationId, Replica, StopField, TripField } from '@waypoint/core'
+import type { Operation, OperationId, Replica } from '@waypoint/core'
 import { idKey } from '@waypoint/core'
-import { formatDate } from '@/dates'
-import { describeRevision, expenseName } from '@/expenses/expenseText'
+import { expenseName } from '@/expenses/expenseText'
 import { travellerName } from '@/expenses/travellers'
-import { DEGREE_E6 } from '@/map/location'
+import { type ChangeText, type ChangeWords, describeChange } from '@/trip/changeText'
 
 /** One change that someone made, in words. */
-export interface DescribedChange {
+export interface DescribedChange extends ChangeText {
   readonly wallMs: number
-  readonly action: string
-  /** What they set something to, or null if there is nothing to say or if they cleared it. */
-  readonly value: string | null
-}
-
-const TRIP_FIELD_NAMES: Record<TripField, string> = {
-  name: 'the name of the trip',
-  destination: 'the destination',
-  start_date: 'the start date',
-}
-const STOP_FIELD_NAMES: Record<StopField, string> = {
-  name: 'the name',
-  time: 'the time',
-  notes: 'the notes',
-  link: 'the link',
 }
 
 /**
@@ -48,10 +32,10 @@ export function describeChanges(
       for (const [id, name] of given.flatMap(namesGivenBy)) names.set(id, name)
     }
     if (isNew) learnNames()
-    const [action, value = null] = describe(operation, days, names)
+    const { action, value } = describeChange(operation, wordsFor(days, names))
     // Something that is renamed goes by its old name here.
     if (!isNew) learnNames()
-    return [{ wallMs: operation.timestamp.wallMs, action, value }]
+    return [{ wallMs: operation.timestamp.wallMs, action: capitalize(action), value }]
   })
 }
 
@@ -62,78 +46,28 @@ interface Days {
   readonly all: ReadonlyMap<string, number>
 }
 
-function describe(
-  { id, change }: Operation,
-  days: Days,
-  names: Names,
-): [action: string, value?: string | null] {
+function wordsFor(days: Days, names: Names): ChangeWords {
   const nameOf = (thing: OperationId, unknown: string) => names.get(idKey(thing)) ?? unknown
-  const stop = (stopId: OperationId) => nameOf(stopId, 'a stop')
-  const traveller = (travellerId: OperationId) => nameOf(travellerId, 'a traveller')
-  const expense = (expenseId: OperationId) => nameOf(expenseId, 'an expense')
-  const set = (what: string, value: string | null): [string, string | null] => [
-    value === null ? `Removed ${what}` : `Changed ${what}`,
-    value,
-  ]
-
-  switch (change.type) {
-    case 'set_trip_field':
-      return set(TRIP_FIELD_NAMES[change.field], tripFieldValue(change))
-    case 'add_day':
-      return [`Added a day${asDay(id, days)}`]
-    case 'move_day': {
-      const from = days.accepted.get(idKey(change.day))
-      const to = days.all.get(idKey(change.day))
+  const traveller = (id: OperationId) => nameOf(id, 'a traveller')
+  return {
+    stop: (id) => nameOf(id, 'a stop'),
+    traveller,
+    expense: (id) => nameOf(id, 'an expense'),
+    labelOf: traveller,
+    member: () => null,
+    day: (id) => dayName(id, days),
+    whichDay: (id) => asDay(id, days),
+    movedDay: (id) => {
+      const from = days.accepted.get(idKey(id))
+      const to = days.all.get(idKey(id))
       const target = from === undefined || to === undefined || from === to ? '' : ` to Day ${to}`
-      return [`Moved ${dayName(change.day, days)}${target}`]
-    }
-    case 'delete_day':
-      return [`Deleted ${dayName(change.day, days)}`]
-    case 'restore_day':
-      return [`Restored a deleted day${asDay(change.day, days)}`]
-    case 'add_stop':
-      return [`Added ${stop(id)} to ${dayName(change.day, days)}`]
-    case 'move_stop':
-      return [`Moved ${stop(change.stop)} to ${dayName(change.day, days)}`]
-    case 'set_stop_field':
-      return set(`${STOP_FIELD_NAMES[change.field]} of ${stop(change.stop)}`, change.value)
-    case 'set_stop_location': {
-      const { location } = change
-      const value =
-        location && `${location.latitudeE6 / DEGREE_E6}, ${location.longitudeE6 / DEGREE_E6}`
-      return set(`the location of ${stop(change.stop)}`, value)
-    }
-    case 'set_vote':
-      return [`${describeVote(change.value)} ${stop(change.stop)}`]
-    case 'delete_stop':
-      return [`Deleted ${stop(change.stop)}`]
-    case 'restore_stop':
-      return [`Restored ${stop(change.stop)}`]
-    case 'add_traveller':
-      return [`Added the traveller ${traveller(id)}`]
-    case 'set_traveller_name':
-      return set(`the name of ${traveller(change.traveller)}`, change.name)
-    case 'set_traveller_member':
-      return change.member === null
-        ? [`Unlinked ${traveller(change.traveller)} from a member`]
-        : [`Linked ${traveller(change.traveller)} to a member`]
-    case 'delete_traveller':
-      return [`Removed ${traveller(change.traveller)} from the travellers`]
-    case 'restore_traveller':
-      return [`Restored ${traveller(change.traveller)} to the travellers`]
-    case 'add_expense':
-      return [`Added the expense ${expense(id)}`, describeRevision(change.revision, traveller)]
-    case 'correct_expense':
-      return [
-        `Corrected the expense ${expense(change.expense)}`,
-        `${expenseName(change.revision)}: ${describeRevision(change.revision, traveller)}`,
-      ]
-    case 'delete_expense':
-      return [`Deleted the expense ${expense(change.expense)}`]
-    case 'restore_expense':
-      return [`Restored the expense ${expense(change.expense)}`]
+      return `${dayName(id, days)}${target}`
+    },
+    deletedDay: (id) => dayName(id, days),
   }
 }
+
+const capitalize = (text: string) => text.charAt(0).toUpperCase() + text.slice(1)
 
 function dayNumbers(replica: Replica): ReadonlyMap<string, number> {
   return new Map(replica.trip().days.map(({ id }, index) => [idKey(id), index + 1]))
@@ -151,14 +85,6 @@ function dayName(day: OperationId | null, days: Days): string {
 function asDay(day: OperationId, days: Days): string {
   const number = days.all.get(idKey(day))
   return number === undefined ? '' : ` as Day ${number}`
-}
-
-const tripFieldValue = ({ field, value }: Extract<Change, { type: 'set_trip_field' }>) =>
-  field === 'start_date' ? formatDate(value) : value
-
-function describeVote(value: boolean | null): string {
-  if (value === null) return 'Took back the vote on'
-  return value ? 'Voted yes on' : 'Voted no on'
 }
 
 /** The stop, traveller or expense that an operation names, by its ID. */

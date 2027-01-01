@@ -3,7 +3,7 @@
 import json
 import time
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from typing import Any
 
 from psycopg import AsyncConnection
@@ -22,6 +22,30 @@ from waypoint_server.users import ID_LENGTH, User
 
 # Enough for the longest notes that the app allows, whatever the characters.
 MAX_OPERATION_BYTES = 32 * 1024
+OPERATIONS_PER_PAGE = 50
+
+# With what the core compares to decide which value wins (ADR 0030). It compares replica IDs as
+# text, whatever the collation of the database.
+_COMPARED = """
+WITH compared AS (
+  SELECT
+    operation,
+    (operation #>> '{timestamp,wall_ms}')::bigint AS wall_ms,
+    (operation #>> '{timestamp,counter}')::bigint AS counter,
+    replica_id COLLATE "C" AS replica_id,
+    seq
+  FROM operations
+  WHERE trip_id = %(trip_id)s
+)
+"""
+_NEWEST_FIRST = " ORDER BY wall_ms DESC, counter DESC, replica_id DESC, seq DESC"
+# Neither true nor false if the trip does not have that operation.
+_IS_OLDER = """
+(wall_ms, counter, replica_id, seq) < (
+  SELECT wall_ms, counter, replica_id, seq FROM compared
+  WHERE replica_id = %(replica_id)s AND seq = %(seq)s
+)
+"""
 
 
 class RejectedError(Exception):
@@ -176,6 +200,43 @@ async def find_missing_operations(
 def newest_format(operations: Sequence[Mapping[str, Any]]) -> int:
     """The newest format of these operations, which an app must know to read them all."""
     return max((operation["format_version"] for operation in operations), default=1)
+
+
+async def read_newest_operations(
+    connection: AsyncConnection, trip_id: str, before: OperationId | None = None
+) -> list[dict[str, object]]:
+    """One page of a trip's operations, or of those older than this one, newest first."""
+    older = "" if before is None else " WHERE " + _IS_OLDER
+    cursor = await connection.execute(
+        _COMPARED + "SELECT operation FROM compared" + older + _NEWEST_FIRST + " LIMIT %(limit)s",
+        {
+            "trip_id": trip_id,
+            "limit": OPERATIONS_PER_PAGE,
+            **({} if before is None else asdict(before)),
+        },
+    )
+    return [operation for (operation,) in await cursor.fetchall()]
+
+
+async def read_operations_back_to(
+    connection: AsyncConnection, trip_id: str, oldest: OperationId
+) -> list[dict[str, object]]:
+    """This operation and every newer one, newest first."""
+    cursor = await connection.execute(
+        _COMPARED + "SELECT operation FROM compared WHERE NOT " + _IS_OLDER + _NEWEST_FIRST,
+        {"trip_id": trip_id, **asdict(oldest)},
+    )
+    return [operation for (operation,) in await cursor.fetchall()]
+
+
+async def has_older_operations(
+    connection: AsyncConnection, trip_id: str, than: OperationId
+) -> bool:
+    cursor = await connection.execute(
+        _COMPARED + "SELECT FROM compared WHERE " + _IS_OLDER + " LIMIT 1",
+        {"trip_id": trip_id, **asdict(than)},
+    )
+    return await cursor.fetchone() is not None
 
 
 async def _lock_replica(connection: AsyncConnection, trip_id: str, replica_id: str) -> None:

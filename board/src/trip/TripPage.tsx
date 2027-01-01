@@ -6,6 +6,7 @@ import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Expenses } from '@/expenses/Expenses'
+import { History } from '@/history/History'
 import { lookForUpdate } from '@/lookForUpdate'
 import { TripMap } from '@/map/TripMap'
 import { NotAcceptedChanges } from '@/not-accepted/NotAcceptedChanges'
@@ -118,6 +119,7 @@ function OpenTrip({
               <TabsTrigger value="plan">Plan</TabsTrigger>
               <TabsTrigger value="map">Map</TabsTrigger>
               <TabsTrigger value="expenses">Expenses</TabsTrigger>
+              <TabsTrigger value="history">History</TabsTrigger>
             </TabsList>
             <TripTab value="plan">
               {canEdit(role) ? (
@@ -146,6 +148,19 @@ function OpenTrip({
                 canEdit={canEdit(role)}
               />
             </TripTab>
+            {/* Not a TripTab, so that it is read only when someone looks at it. */}
+            <TabsContent value="history" tabIndex={undefined}>
+              <History
+                trip={trip}
+                tripId={tripId}
+                sync={sync}
+                connection={connection}
+                userId={user.id}
+                canEdit={canEdit(role)}
+                nameOf={names.nameOf}
+                onSignedOut={onSignedOut}
+              />
+            </TabsContent>
           </Tabs>
         </>
       )}

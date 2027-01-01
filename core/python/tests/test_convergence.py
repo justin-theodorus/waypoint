@@ -29,6 +29,7 @@ from waypoint_core import (
     Balance,
     CorrectExpense,
     Day,
+    Deleted,
     DeleteDay,
     DeleteExpense,
     DeleteStop,
@@ -166,22 +167,33 @@ def stop_from_json(value: dict[str, Any]) -> Stop:
     )
 
 
+def day_from_json(value: dict[str, Any]) -> Day:
+    return Day(id_from_json(value["id"]), value["date"], tuple(map(stop_from_json, value["stops"])))
+
+
+def expense_from_json(value: dict[str, Any]) -> Expense:
+    return Expense(id_from_json(value["id"]), revision_from_json(value["revision"]))
+
+
+def deleted_from_json(value: dict[str, Any]) -> Deleted:
+    return Deleted(
+        days=tuple(map(day_from_json, value.get("days", ()))),
+        stops=tuple(map(stop_from_json, value.get("stops", ()))),
+        travellers=tuple(map(traveller_from_json, value.get("travellers", ()))),
+        expenses=tuple(map(expense_from_json, value.get("expenses", ()))),
+    )
+
+
 def trip_from_json(value: dict[str, Any]) -> Trip:
     return Trip(
         name=value["name"],
         start_date=value["start_date"],
         destination=value["destination"],
-        days=tuple(
-            Day(id_from_json(day["id"]), day["date"], tuple(map(stop_from_json, day["stops"])))
-            for day in value["days"]
-        ),
+        days=tuple(map(day_from_json, value["days"])),
         ideas=tuple(map(stop_from_json, value["ideas"])),
         travellers=tuple(map(traveller_from_json, value["travellers"])),
         removed_travellers=tuple(map(traveller_from_json, value["removed_travellers"])),
-        expenses=tuple(
-            Expense(id_from_json(expense["id"]), revision_from_json(expense["revision"]))
-            for expense in value["expenses"]
-        ),
+        expenses=tuple(map(expense_from_json, value["expenses"])),
         balances=tuple(
             Balance(each["currency"], id_from_json(each["traveller"]), each["amount"])
             for each in value["balances"]
@@ -364,6 +376,9 @@ class TypeScriptReplica:
         if self._trip is None:
             self._trip = trip_from_json(call_typescript(self._name, "trip"))
         return self._trip
+
+    def deleted(self) -> Deleted:
+        return deleted_from_json(call_typescript(self._name, "deleted"))
 
     def version_vector(self) -> dict[str, int]:
         vector: dict[str, int] = call_typescript(self._name, "versionVector")
@@ -632,7 +647,9 @@ class ConvergenceMachine(RuleBasedStateMachine):
         replica_id, day = data.draw(st.sampled_from(self.restorable_days()))
         shown = self.shown_days(replica_id)
         before = self.layout(replica_id)
+        [deleted] = [each for each in self.replicas[replica_id].deleted().days if each.id == day]
         self.operations.append(self.replicas[replica_id].restore_day(day, now_ms=now_ms))
+        assert self.layout(replica_id)[day] == list(deleted.stops)
         restored = self.shown_days(replica_id)
         assert day in restored
         assert [other for other in restored if other != day] == shown
@@ -707,7 +724,9 @@ class ConvergenceMachine(RuleBasedStateMachine):
     def restore_stop(self, now_ms: int, data: st.DataObject) -> None:
         replica_id, stop = data.draw(st.sampled_from(self.restorable_stops()))
         before = self.layout(replica_id)
+        [deleted] = [each for each in self.replicas[replica_id].deleted().stops if each.id == stop]
         self.operations.append(self.replicas[replica_id].restore_stop(stop, now_ms=now_ms))
+        assert (replica_id, deleted) in self.shown_stops()
         restored = self.layout(replica_id)
         assert [each.id for stops in restored.values() for each in stops].count(stop) == 1
         assert without(restored, stop) == before
@@ -746,9 +765,10 @@ class ConvergenceMachine(RuleBasedStateMachine):
     @rule(now_ms=times, data=st.data())
     def restore_traveller(self, now_ms: int, data: st.DataObject) -> None:
         replica_id, traveller = data.draw(st.sampled_from(self.restorable_travellers()))
-        self.record_change(
-            replica_id, self.replicas[replica_id].restore_traveller(traveller, now_ms=now_ms)
-        )
+        replica = self.replicas[replica_id]
+        [deleted] = [each for each in replica.deleted().travellers if each.id == traveller]
+        self.record_change(replica_id, replica.restore_traveller(traveller, now_ms=now_ms))
+        assert deleted in replica.trip().travellers
 
     @precondition(lambda self: self.known_travellers())
     @rule(now_ms=times, data=st.data())
@@ -780,9 +800,10 @@ class ConvergenceMachine(RuleBasedStateMachine):
     @rule(now_ms=times, data=st.data())
     def restore_expense(self, now_ms: int, data: st.DataObject) -> None:
         replica_id, expense = data.draw(st.sampled_from(self.restorable_expenses()))
-        self.record_change(
-            replica_id, self.replicas[replica_id].restore_expense(expense, now_ms=now_ms)
-        )
+        replica = self.replicas[replica_id]
+        [deleted] = [each for each in replica.deleted().expenses if each.id == expense]
+        self.record_change(replica_id, replica.restore_expense(expense, now_ms=now_ms))
+        assert deleted in replica.trip().expenses
 
     @precondition(lambda self: self.operations)
     @rule(replica_id=replica_ids, data=st.data())
@@ -815,6 +836,7 @@ class ConvergenceMachine(RuleBasedStateMachine):
         original = self.replicas[source]
         loaded = self.load_snapshot(original, self.replica_ids[replica_id], USERS[replica_id])
         assert loaded.trip() == original.trip()
+        assert loaded.deleted() == original.deleted()
         assert loaded.version_vector() == original.version_vector()
         self.replicas[replica_id] = loaded
 
@@ -1011,6 +1033,7 @@ class ConvergenceMachine(RuleBasedStateMachine):
         assert_expected_money(reader.trip(), self.operations)
         for replica in self.replicas.values():
             assert replica.trip() == reader.trip()
+            assert replica.deleted() == reader.deleted()
             assert replica.version_vector() == reader.version_vector()
             assert replica.missing_from(reader.version_vector()) == []
             # Each kept the operations that still matter, whatever it saw or started from.
