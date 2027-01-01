@@ -7,6 +7,7 @@ import {
   connection,
   createTrip,
   editor,
+  KEPT_IN_HISTORY,
   nameIn,
   newEmail,
   openBrowser,
@@ -335,6 +336,7 @@ test('a deleted expense comes back with Undo', async ({ browser, server }) => {
   const undo = ada.getByRole('button', { name: 'Undo' })
   await expect(undo).toBeFocused()
   await expect(ada.getByText('Deleted Dinner, €10.00.')).toBeVisible()
+  await expect(ada.getByText(KEPT_IN_HISTORY)).toBeVisible()
   for (const page of [ada, grace]) {
     await expect(page.getByText('No expenses yet.')).toBeVisible()
     await expect(balances(page, 'EUR')).toHaveCount(0)

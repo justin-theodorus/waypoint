@@ -4,11 +4,14 @@ import {
   addStop,
   createTrip,
   day,
+  deleteStop,
   editor,
   handle,
+  KEPT_IN_HISTORY,
   newEmail,
   openBrowser,
   openStop,
+  PHONE,
   save,
 } from './trips.ts'
 
@@ -52,6 +55,38 @@ test('someone signs in from an invite link and follows the trip as a viewer', as
   await expect(grace.getByText('You can follow this trip, but not change it.')).toBeVisible()
   await expect(grace.getByRole('textbox')).toHaveCount(0)
   await expect(grace.getByRole('button')).toHaveCount(0)
+})
+
+test('on a phone, the owner reads that new members can read what was deleted', async ({
+  browser,
+  server,
+}) => {
+  const ada = await openBrowser(browser, server, newEmail(), PHONE)
+  const grace = await openBrowser(browser, server, newEmail())
+  await ada.goto(`/trips/${await createTrip(ada)}`)
+  const name = `Surprise for Grace ${'at the castle '.repeat(5)}`.trim()
+  await addStop(ada, 1, name)
+
+  await deleteStop(ada, name)
+  const notice = ada.getByRole('status').filter({ hasText: 'Deleted Surprise for Grace' })
+  await expect(notice).toContainText(KEPT_IN_HISTORY)
+  await expect(ada.getByText(KEPT_IN_HISTORY)).toBeInViewport({ ratio: 1 })
+  const undo = ada.getByRole('button', { name: 'Undo' })
+  await expect(undo).toBeInViewport({ ratio: 1 })
+  await expect(undo).toHaveAccessibleDescription(`Deleted ${name}. ${KEPT_IN_HISTORY}`)
+
+  await ada.getByRole('button', { name: 'Share' }).click()
+  const warning =
+    'Whoever joins can read everything ever written on this trip, also what was deleted.'
+  await ada.getByText(warning).scrollIntoViewIfNeeded()
+  await expect(ada.getByText(warning)).toBeInViewport({ ratio: 1 })
+  await expect(ada.getByRole('button', { name: 'Create link' })).toHaveAccessibleDescription(
+    warning,
+  )
+
+  await grace.goto(await createLink(ada, 'Viewer'))
+  await grace.getByRole('tab', { name: 'History' }).click()
+  await expect(grace.getByText(`deleted ${name}`)).toBeVisible()
 })
 
 test('a new role shows at once on an open board', async ({ browser, server }) => {

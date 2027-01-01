@@ -314,7 +314,7 @@ function isOnTrip(trip: Trip, deleted: Deleted): boolean {
 }
 
 function describeDeleted(deleted: Deleted): string {
-  if (deleted.type === 'stop') return `Deleted ${stopName(deleted.stop)}`
+  if (deleted.type === 'stop') return `Deleted ${stopName(deleted.stop)}.`
   const stops = deleted.day.stops.length > 0 ? ' Its stops are in Ideas.' : ''
   return `Deleted Day ${deleted.number}.${stops}`
 }

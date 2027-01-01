@@ -1,4 +1,4 @@
-import { type Browser, devices, type Locator, type Page } from '@playwright/test'
+import type { Browser, Locator, Page } from '@playwright/test'
 import { BaseMap } from './base-map.ts'
 import { centre, fingerOn, mouseOf, pickUp } from './pointers.ts'
 import type { RunningServer } from './server.ts'
@@ -18,6 +18,7 @@ import {
   newEmail,
   openBrowser,
   openStop,
+  PHONE,
   stopsInIdeas,
   stopsOn,
   voteButton,
@@ -25,8 +26,6 @@ import {
 
 const LAPTOP = { viewport: { width: 1440, height: 900 } }
 const SMALL_LAPTOP = { viewport: { width: 1024, height: 640 } }
-const { viewport, userAgent, deviceScaleFactor, isMobile, hasTouch } = devices['iPhone 15']
-const PHONE = { viewport, userAgent, deviceScaleFactor, isMobile, hasTouch }
 
 const people = (page: Page) =>
   page.getByRole('list', { name: 'On this trip now' }).getByRole('listitem')

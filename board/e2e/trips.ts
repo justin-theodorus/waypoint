@@ -1,9 +1,19 @@
 import { randomUUID } from 'node:crypto'
-import type { Browser, BrowserContext, BrowserContextOptions, Page } from '@playwright/test'
+import {
+  type Browser,
+  type BrowserContext,
+  type BrowserContextOptions,
+  devices,
+  type Page,
+} from '@playwright/test'
 import type { RunningServer } from './server.ts'
 import { expect } from './test.ts'
 
 const SESSION_DAYS = 90
+
+const { viewport, userAgent, deviceScaleFactor, isMobile, hasTouch } = devices['iPhone 15']
+/** Options for openBrowser. */
+export const PHONE = { viewport, userAgent, deviceScaleFactor, isMobile, hasTouch }
 
 /** A new browser in which this person is signed in. */
 export async function openBrowser(
@@ -134,6 +144,9 @@ export async function openStop(page: Page, name: string) {
 export async function save(page: Page) {
   await editor(page).getByRole('button', { name: 'Save' }).click()
 }
+
+/** What the notice after a deletion says about who can still read it. */
+export const KEPT_IN_HISTORY = 'Stays in the history for everyone.'
 
 /** Delete a stop, and wait until it is gone and Undo has the focus. */
 export async function deleteStop(page: Page, name: string) {
