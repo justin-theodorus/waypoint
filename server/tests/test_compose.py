@@ -2,6 +2,7 @@
 
 import contextlib
 import os
+import signal
 import subprocess
 import time
 from collections.abc import Iterator
@@ -11,7 +12,7 @@ from pathlib import Path
 import httpx
 import pytest
 
-from .conftest import Address, SignedInUser, create_signed_in_users
+from .conftest import STOP_SIGNALS, Address, SignedInUser, create_signed_in_users
 from .sync_client import Connection, ack_of, create_trip, join_trip, relay_of
 
 ROOT = Path(__file__).parents[2]
@@ -65,14 +66,18 @@ def stack() -> Iterator[Stack]:
         "WAYPOINT_LOCAL": "1",
     }
     try:
-        _compose(env, "up", "--build", "--detach", "--wait", "--wait-timeout", "120")
+        _compose(env, "build")
+        # Docker goes on creating containers after `up` is killed, and `down` would miss those.
+        with _delay_stop_signals():
+            _compose(env, "up", "--detach", "--wait", "--wait-timeout", "120")
         address = _compose(env, "port", "proxy", "80").strip()
         yield Stack(url=f"http://{address}", env=env)
     finally:
-        # pytest shows this when a test fails.
-        watched = "server", "proxy", "prometheus", "tempo"
-        print(_compose(env, "logs", "--no-color", *watched, check=False))
-        _compose(env, "down", "--volumes", "--rmi", "local", "--timeout", "1", check=False)
+        with _delay_stop_signals():
+            # pytest shows this when a test fails.
+            watched = "server", "proxy", "prometheus", "tempo"
+            print(_compose(env, "logs", "--no-color", *watched, check=False))
+            _compose(env, "down", "--volumes", "--rmi", "local", "--timeout", "1", check=False)
 
 
 def test_members_on_all_servers_edit_a_trip_live(stack: Stack) -> None:
@@ -252,6 +257,15 @@ def _count_in_log(server: str, text: str) -> int:
     return (logs.stdout + logs.stderr).count(text)
 
 
+@contextlib.contextmanager
+def _delay_stop_signals() -> Iterator[None]:
+    signal.pthread_sigmask(signal.SIG_BLOCK, STOP_SIGNALS)
+    try:
+        yield
+    finally:
+        signal.pthread_sigmask(signal.SIG_UNBLOCK, STOP_SIGNALS)
+
+
 def _compose(env: dict[str, str], *args: str, check: bool = True) -> str:
     result = subprocess.run(
         ["docker", "compose", *args],
@@ -260,6 +274,8 @@ def _compose(env: dict[str, str], *args: str, check: bool = True) -> str:
         capture_output=True,
         text=True,
         check=False,
+        # Keeps Ctrl+C in a terminal away from it.
+        process_group=0,
     )
     if check:
         assert result.returncode == 0, result.stderr
