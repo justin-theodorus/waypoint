@@ -24,16 +24,15 @@ VOTED_SHARE = 0.15
 def plan(replica: Replica, count: int) -> None:
     """What a group does: a few hundred stops, which are then changed again and again."""
     random = Random(count)
-    days = [day.id for day in replica.trip().days]
-    stops = []
+    trip = replica.trip()
+    days = [day.id for day in trip.days]
+    stops = [stop.id for stop in [*trip.ideas, *(stop for day in trip.days for stop in day.stops)]]
     for number in range(count):
-        if number < 2 * PLANNED_STOPS:
-            if number % 2 == 0:
-                stops.append(replica.add_stop(day=random.choice(days), after=None, now_ms=now_ms()))
-            else:
-                replica.set_stop_field(stops[-1].id, "name", f"Place {number}", now_ms=now_ms())
+        if len(stops) < PLANNED_STOPS:
+            added = replica.add_stop(day=random.choice(days), after=None, now_ms=now_ms())
+            stops.append(added.id)
             continue
-        stop, kind = random.choice(stops).id, random.random()
+        stop, kind = random.choice(stops), random.random()
         if kind < MOVED_SHARE:
             replica.move_stop(stop, day=random.choice(days), after=None, now_ms=now_ms())
         elif kind < MOVED_SHARE + VOTED_SHARE:
