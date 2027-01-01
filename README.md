@@ -2,7 +2,7 @@
 
 Waypoint is a shared trip board that a group edits together, online or offline. Everyone's changes merge when they reconnect, with no conflict dialogs. Underneath is a custom CRDT with a Python reference and a TypeScript port.
 
-It is at an early stage: you can sign in, create a trip, invite others with a link as editors or viewers, plan its days and stops together, live, vote on ideas and split what you spend. Every traveller has a balance per currency, and the board suggests who should pay whom. You can install it on a phone or laptop, and it opens with your trips when there is no connection. The browser saves the trip and your changes, and sends them when the connection is back, also after it was closed in between. Several tabs with the same trip stay in step, also offline, and share one connection. If your sign-in expires meanwhile, you can still read and change your trips, and sign in again to send the changes. If you lose the right to change a trip while you are offline, the board lists what was not accepted and lets you save it as a file. The owner can delete a trip for everyone. A trip with a long history opens from a recent snapshot, which the server builds in the background, and the operations after it. The browser also keeps its own copy of a long trip small, without giving up anything that is not sent yet.
+It is at an early stage: you can sign in, create a trip, invite others with a link as editors or viewers, plan its days and stops together, live, vote on ideas and split what you spend. Every traveller has a balance per currency, and the board suggests who should pay whom. Stops with a location are pins on a map, where editors also add stops. You can install it on a phone or laptop, and it opens with your trips when there is no connection. The browser saves the trip and your changes, and sends them when the connection is back, also after it was closed in between. Several tabs with the same trip stay in step, also offline, and share one connection. If your sign-in expires meanwhile, you can still read and change your trips, and sign in again to send the changes. If you lose the right to change a trip while you are offline, the board lists what was not accepted and lets you save it as a file. The owner can delete a trip for everyone. A trip with a long history opens from a recent snapshot, which the server builds in the background, and the operations after it. The browser also keeps its own copy of a long trip small, without giving up anything that is not sent yet.
 
 [CONTEXT.md](CONTEXT.md) defines the words used here, and [docs/adr](docs/adr) records the technical decisions and their reasons.
 
@@ -100,6 +100,16 @@ pnpm --filter @waypoint/board preview
 ```
 
 Open the address it prints and sign in. Once your trips are listed, stop the preview or turn off the network in the browser's developer tools, and reload. Browsers allow installing and opening offline only on `localhost`, `127.0.0.1` and over HTTPS, so a phone needs an HTTPS address.
+
+### Use another base map
+
+The map shows [OpenFreeMap](https://openfreemap.org), which needs no key. To use another one, give the address of its MapLibre style when you build the board or start it with `dev`:
+
+```sh
+WAYPOINT_MAP_STYLE_URL=https://tiles.openfreemap.org/styles/positron pnpm --filter @waypoint/board build
+```
+
+The style says where its tiles are and whom to credit, and the map shows the credits. Without a connection only the base map is missing, not the pins. [ADR 0032](docs/adr/0032-the-pins-work-without-the-base-map.md) has the reasons.
 
 ### Measure how long a large offline session takes to merge
 

@@ -3,6 +3,7 @@ import type { BrowserContext, WebSocketRoute } from '@playwright/test'
 interface OperationJson {
   id: { replica_id: string; seq: number }
   timestamp: { wall_ms: number; counter: number }
+  change: { type: string; [field: string]: unknown }
 }
 
 interface Message {
@@ -95,6 +96,8 @@ export class SyncLink {
   snapshotCount = () => this.messages.filter(({ message }) => message.snapshot).length
   /** When the operations that the board sent were made. */
   sentTimes = () => this.operations('board').map(({ timestamp }) => timestamp.wall_ms)
+  /** What the operations that the board sent change. */
+  sentChanges = () => this.operations('board').map(({ change }) => change)
   /** What the server said was wrong. */
   errors = () =>
     this.messages

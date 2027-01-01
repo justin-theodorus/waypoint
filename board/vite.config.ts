@@ -31,6 +31,7 @@ export default defineConfig({
         ],
       },
       workbox: {
+        // MapLibre too, so that the pins are there offline. Map tiles stay out (ADR 0032).
         globPatterns: ['**/*.{js,css,html,woff2,svg,png}'],
         // Only for measuring, so nobody needs it offline.
         globIgnores: ['benchmark.html', 'assets/benchmark-*'],
@@ -42,6 +43,7 @@ export default defineConfig({
   ],
   resolve: { alias: { '@': fileURLToPath(new URL('src', import.meta.url)) } },
   input: ['index.html', 'benchmark.html'],
+  envPrefix: ['VITE_', 'WAYPOINT_MAP_'],
   // The preview server uses this too.
   server: { proxy: { '/api': { target: server, ws: true } } },
 })

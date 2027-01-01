@@ -1,4 +1,4 @@
-import type { OperationId, StopField } from '@waypoint/core'
+import type { Location, OperationId, StopField } from '@waypoint/core'
 import { findStop, isSameId, type Landing, otherStops, resolveLanding } from '@/trip/places'
 import type { TripSync } from '@/trip/TripSync'
 
@@ -14,13 +14,14 @@ export interface FieldChange {
  */
 export const stopChanges = (sync: TripSync) => ({
   /** Add a stop below the others on a day, or in Ideas without one or if it was just deleted. */
-  add: (day: OperationId | null, name: string) =>
+  add: (day: OperationId | null, name: string, location: Location | null = null) =>
     sync.change((replica, nowMs) => {
       const { days, ideas } = replica.trip()
       const shown = day ? days.find(({ id }) => isSameId(id, day)) : undefined
       const after = (shown?.stops ?? ideas).at(-1)?.id ?? null
       const stop = replica.addStop({ day: shown?.id ?? null, after, nowMs })
       replica.setStopField(stop.id, 'name', name, { nowMs })
+      if (location) replica.setStopLocation(stop.id, location, { nowMs })
     }),
 
   /** Move a stop, unless someone has just deleted it or the day it is to land on. */
@@ -36,6 +37,12 @@ export const stopChanges = (sync: TripSync) => ({
   setFields: (stop: OperationId, changes: readonly FieldChange[]) =>
     sync.change((replica, nowMs) => {
       for (const { field, value } of changes) replica.setStopField(stop, field, value, { nowMs })
+    }),
+
+  /** Give a stop a location or remove it with null, unless someone has just deleted the stop. */
+  setLocation: (stop: OperationId, location: Location | null) =>
+    sync.change((replica, nowMs) => {
+      if (findStop(replica.trip(), stop)) replica.setStopLocation(stop, location, { nowMs })
     }),
 
   /** Vote yes or no, or take the vote back with null, unless someone has just deleted the stop. */

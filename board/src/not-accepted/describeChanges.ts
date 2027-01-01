@@ -3,6 +3,7 @@ import { idKey } from '@waypoint/core'
 import { formatDate } from '@/dates'
 import { describeRevision, expenseName } from '@/expenses/expenseText'
 import { travellerName } from '@/expenses/travellers'
+import { DEGREE_E6 } from '@/map/location'
 
 /** One change that someone made, in words. */
 export interface DescribedChange {
@@ -23,7 +24,6 @@ const STOP_FIELD_NAMES: Record<StopField, string> = {
   notes: 'the notes',
   link: 'the link',
 }
-const DEGREE_E6 = 1_000_000
 
 /**
  * Put changes that the group will not see into words, oldest first as they come.
