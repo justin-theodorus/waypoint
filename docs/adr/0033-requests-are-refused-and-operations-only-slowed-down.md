@@ -6,7 +6,7 @@ Whoever reads history or creates trips too often gets status 429 and is told how
 
 Operations are never refused for coming too fast. That would retire the replica (ADR 0004), and its author would lose work that is in order. Instead the server reads nothing more from the user's connections until they have some of their allowance back. What they send waits in the network and in their browser, where it is pending anyway. Everyone may send 2,000 operations at once, so a thousand made offline arrive without a wait.
 
-Each server counts operations by itself, without Redis. What has to be protected is the time of that server, and its memory answers at once. Asking Redis about every message would make every edit slower for everyone. So someone who is connected to several servers may send as much to each.
+Each server counts operations by itself, without Redis. What has to be protected is the time of that server, and its memory answers at once. Asking Redis about every message would make every change slower for everyone. So someone who is connected to several servers may send as much to each.
 
 Someone with many connections could still have a message on each of them stored at the same time, and use up the connections to Postgres. So a server stores the operations of one user one message after another.
 
@@ -16,7 +16,7 @@ A page was made by sorting every operation of the trip. Now an index has the ord
 
 The board used to ask again for everything back to the oldest change it had, whenever the trip changed. That grew with every page. Now it keeps the version vector from its first page and asks for what came after it. These changes can belong anywhere, so the board sorts them in, and leaves out what is older than its oldest page. A position in the order of arrival would have been shorter than a version vector. But two operations can be stored in another order than they become visible, and then one would be missed.
 
-No answer has more than about a hundred operations. If more are missing, the board starts again from the newest page.
+No answer has more than about a hundred operations. If more are missing, the board asks again for the rest. If more than about a thousand are, it starts again from the newest page.
 
 ## Consequences
 
@@ -24,7 +24,7 @@ Someone who returns with far more than 2,000 pending operations waits: 10,000 ta
 
 The answer to a ping also waits there, so a server does not cut off a connection that it is not reading itself (ADR 0026).
 
-A board from before this change still asks for everything back to an operation. It gets the newest hundred and then that operation, so what it has stays and it can go on. Changes that it lacks beyond those hundred are missing until the page is loaded again.
+A board from before this change still asks for everything back to an operation. It gets the newest hundred and then that operation, so what it has stays and it can go on. Changes that it lacks beyond those hundred are missing until the page is loaded again. It also reads at every change, so it can reach the limit on a very busy trip. Then it says so, and shows what it has.
 
 An open history is brought up to date once a second and not at every change, so a busy trip does not use up the limit.
 

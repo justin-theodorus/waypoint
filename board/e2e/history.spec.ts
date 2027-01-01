@@ -284,7 +284,7 @@ test('a change that arrives late gets its place among those that are shown', asy
   await expect(entries(ada).first()).toContainText('You added Belém Tower')
 })
 
-test('after many changes by others, history starts again from the newest', async ({
+test('many changes by others are added, and after very many history starts again', async ({
   browser,
   server,
 }) => {
@@ -295,20 +295,19 @@ test('after many changes by others, history starts again from the newest', async
   await ada.goto(`/trips/${tripId}`)
   await showHistory(ada)
   await expect(entries(ada)).toHaveCount(4)
-  await expect(older(ada)).toHaveCount(0)
 
-  await server.addHistory(tripId, graceEmail, 'Sintra', 150)
+  await server.addHistory(tripId, graceEmail, 'Sintra', 250)
 
-  await expect(entries(ada).first()).toContainText('Sintra')
-  await expect(entry(ada, /changed the name of Sintra/)).toHaveCount(50)
   // The first name is part of adding the stop.
-  for (const count of [100, 149]) {
-    await older(ada).click()
-    await expect(entry(ada, /changed the name of Sintra/)).toHaveCount(count)
-  }
-  await older(ada).click()
+  await expect(entry(ada, /changed the name of Sintra/)).toHaveCount(249)
   await expect(entry(ada, 'You added 3 days')).toBeVisible()
   await expect(older(ada)).toHaveCount(0)
+
+  await server.addHistory(tripId, graceEmail, 'Porto', 1_200)
+
+  await expect(entry(ada, /changed the name of Porto/)).toHaveCount(50)
+  await older(ada).click()
+  await expect(entry(ada, /changed the name of Porto/)).toHaveCount(100)
 })
 
 test('restoring twice at once restores once', async ({ browser, server }) => {

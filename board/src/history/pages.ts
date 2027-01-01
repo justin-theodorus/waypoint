@@ -2,6 +2,9 @@ import type { Operation } from '@waypoint/core'
 import { comparePrecedence, idKey, operationFromJson } from '@waypoint/core'
 import { getHistory, getMissingHistory } from '@/api'
 
+// What someone may have made offline. Each request brings a hundred.
+const MAX_LEFT_TO_ADD = 1_000
+
 /** The part of a history that is loaded. */
 export interface LoadedHistory {
   /** Newest first, with none missing between the first and the last. */
@@ -35,8 +38,12 @@ export async function readOlder(tripId: string, loaded: LoadedHistory): Promise<
  */
 export async function readMissing(tripId: string, loaded: LoadedHistory): Promise<LoadedHistory> {
   const answer = await getMissingHistory(tripId, loaded.versionVector)
-  if (!answer.is_complete) return readNewest(tripId)
-  const missing = answer.operations.map(operationFromJson)
+  if (answer.left_count > MAX_LEFT_TO_ADD) return readNewest(tripId)
+  const more = addMissing(loaded, answer.operations.map(operationFromJson))
+  return answer.left_count > 0 ? readMissing(tripId, more) : more
+}
+
+function addMissing(loaded: LoadedHistory, missing: readonly Operation[]): LoadedHistory {
   const oldest = loaded.operations.at(-1)
   // Something may still be missing between an older one and the last that is loaded.
   const fitting = missing.filter((each) => !oldest || comparePrecedence(each, oldest) > 0)

@@ -46,8 +46,8 @@ export interface HistoryPage {
 
 export interface MissingHistory {
   operations: unknown[]
-  /** False if there are too many, and then none are here. */
-  is_complete: boolean
+  /** How many more there are, to be asked for next. */
+  left_count: number
 }
 
 type Method = 'GET' | 'POST' | 'PATCH' | 'DELETE'
@@ -97,7 +97,7 @@ export const getMemberNames = (tripId: string) =>
 export const getHistory = (tripId: string, before?: string) =>
   request<HistoryPage>(`/api/trips/${tripId}/history${before ? `?before=${before}` : ''}`)
 
-/** What came after this version vector, in no particular order. */
+/** What came after this version vector, or the first part of it, in no particular order. */
 export const getMissingHistory = (tripId: string, versionVector: Record<string, number>) =>
   request<MissingHistory>(`/api/trips/${tripId}/history/missing`, { version_vector: versionVector })
 

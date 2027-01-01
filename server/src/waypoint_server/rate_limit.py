@@ -87,8 +87,8 @@ class Allowance:
         whole_at = max(now, self._whole_at.get(user_id, now))
         self._whole_at[user_id] = whole_at + count * self._seconds_each
 
-    def seconds_until_any(self, user_id: str) -> float:
-        """How long until the user has any left. 0 if they do."""
+    def seconds_to_wait(self, user_id: str) -> float:
+        """How long until the user has used no more than they may."""
         whole_at = self._whole_at.get(user_id, 0)
         return max(0, whole_at - time.monotonic() - self._seconds)
 
@@ -116,7 +116,7 @@ class UserLimits:
 
     def _spend_here(self, limit: RateLimit, user: User) -> None:
         allowance = self._here.setdefault(limit, Allowance(limit.count, limit.window_seconds))
-        if seconds_left := allowance.seconds_until_any(user.id):
+        if seconds_left := allowance.seconds_to_wait(user.id):
             raise _over(limit, seconds_left)
         allowance.spend(user.id)
 
@@ -134,7 +134,7 @@ class OperationPace:
 
     def seconds_to_wait(self) -> float:
         """How long until the user may send more."""
-        return self._allowance.seconds_until_any(self._user_id)
+        return self._allowance.seconds_to_wait(self._user_id)
 
     def note(self, operation_count: int) -> None:
         # A message without any costs time too.

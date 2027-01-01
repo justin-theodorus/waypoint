@@ -165,6 +165,9 @@ def sync_routes(
                     values = _read_ops(message)
                     pace.note(len(values))
                     async with pace.turn:
+                        # The session may have expired while it waited.
+                        if connection.is_finished:
+                            break
                         with start_trace("accept operations", received_at, operations=len(values)):
                             await _accept(connection, trip_id, user, values, received_at)
         finally:

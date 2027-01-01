@@ -25,7 +25,7 @@ MAX_OPERATION_BYTES = 32 * 1024
 OPERATIONS_PER_PAGE = 50
 
 # For a request that is not for a page. An older board may have loaded more than this.
-MAX_NEW_OPERATIONS = 100
+MAX_UNPAGED_OPERATIONS = 100
 
 # What the core compares to decide which value wins (ADR 0030), as the index operations_history has
 # it. The core compares replica IDs as text, whatever the collation of the database.
@@ -35,11 +35,10 @@ _ORDER: tuple[LiteralString, ...] = (
     'replica_id COLLATE "C"',
     "seq",
 )
-_PLACE = ", ".join(_ORDER)
+_PRECEDENCE = ", ".join(_ORDER)
 _NEWEST_FIRST = ", ".join([each + " DESC" for each in _ORDER])
 
-# Where an operation is in that order.
-type Place = tuple[int, int, str, int]
+type Precedence = tuple[int, int, str, int]
 
 
 class RejectedError(Exception):
@@ -215,10 +214,11 @@ async def read_page_before(
     connection: AsyncConnection, trip_id: str, newer: OperationId
 ) -> HistoryPage:
     """The operations that come just before this one. Empty if the trip does not have it."""
-    place = await _find_place(connection, trip_id, newer)
-    if place is None:
+    found = await _find(connection, trip_id, newer)
+    if found is None:
         return HistoryPage([], has_older=False)
-    return _page_of(await _read_before(connection, trip_id, place, OPERATIONS_PER_PAGE + 1))
+    _, precedence = found
+    return _page_of(await _read_before(connection, trip_id, precedence, OPERATIONS_PER_PAGE + 1))
 
 
 async def read_page_back_to(
@@ -228,25 +228,52 @@ async def read_page_back_to(
 
     It comes last in any case, because a board of an earlier version goes on from the last one.
     """
-    place = await _find_place(connection, trip_id, oldest)
-    if place is None:
+    found = await _find(connection, trip_id, oldest)
+    if found is None:
         return HistoryPage([], has_older=False)
+    operation, precedence = found
     cursor = await connection.execute(
         f"""
         SELECT operation FROM operations
-        WHERE trip_id = %s AND ({_PLACE}) > (%s, %s, %s, %s)
+        WHERE trip_id = %s AND ({_PRECEDENCE}) > (%s, %s, %s, %s)
         ORDER BY {_NEWEST_FIRST} LIMIT %s
         """,
-        [trip_id, *place, MAX_NEW_OPERATIONS],
+        [trip_id, *precedence, MAX_UNPAGED_OPERATIONS],
     )
-    newer = [operation for (operation,) in await cursor.fetchall()]
+    newer = [each for (each,) in await cursor.fetchall()]
+    older = await _read_before(connection, trip_id, precedence, 1)
+    return HistoryPage([*newer, operation], has_older=bool(older))
+
+
+async def read_missing(
+    connection: AsyncConnection,
+    trip_id: str,
+    stored: Mapping[str, int],
+    held: Mapping[str, int],
+) -> list[dict[str, object]]:
+    """Some of what the first version vector covers and the second does not.
+
+    Those of one replica are the next ones after what is held, so the rest can be asked for later.
+    """
+    # Exactly those rows, so that it never matters how long the trip is.
+    wanted: list[tuple[str, int, int]] = []
+    room = MAX_UNPAGED_OPERATIONS
+    for replica_id, last in stored.items():
+        first = held.get(replica_id, 0) + 1
+        if room and first <= last:
+            count = min(room, last - first + 1)
+            wanted.append((replica_id, first, first + count - 1))
+            room -= count
     cursor = await connection.execute(
-        "SELECT operation FROM operations WHERE trip_id = %s AND replica_id = %s AND seq = %s",
-        [trip_id, oldest.replica_id, oldest.seq],
+        """
+        SELECT operation
+        FROM unnest(%s::text[], %s::bigint[], %s::bigint[]) AS wanted (replica_id, first, last)
+        JOIN operations USING (replica_id)
+        WHERE trip_id = %s AND seq BETWEEN first AND last
+        """,
+        [*([each[column] for each in wanted] for column in range(3)), trip_id],
     )
-    last = [operation for (operation,) in await cursor.fetchall()]
-    older = await _read_before(connection, trip_id, place, 1)
-    return HistoryPage([*newer, *last], has_older=bool(older))
+    return [operation for (operation,) in await cursor.fetchall()]
 
 
 def _page_of(operations: list[dict[str, object]]) -> HistoryPage:
@@ -255,30 +282,32 @@ def _page_of(operations: list[dict[str, object]]) -> HistoryPage:
 
 
 async def _read_before(
-    connection: AsyncConnection, trip_id: str, place: Place, limit: int
+    connection: AsyncConnection, trip_id: str, precedence: Precedence, limit: int
 ) -> list[dict[str, object]]:
     cursor = await connection.execute(
         f"""
         SELECT operation FROM operations
-        WHERE trip_id = %s AND ({_PLACE}) < (%s, %s, %s, %s)
+        WHERE trip_id = %s AND ({_PRECEDENCE}) < (%s, %s, %s, %s)
         ORDER BY {_NEWEST_FIRST} LIMIT %s
         """,
-        [trip_id, *place, limit],
+        [trip_id, *precedence, limit],
     )
     return [operation for (operation,) in await cursor.fetchall()]
 
 
-async def _find_place(
+async def _find(
     connection: AsyncConnection, trip_id: str, operation_id: OperationId
-) -> Place | None:
+) -> tuple[dict[str, object], Precedence] | None:
     # On its own, because a comparison with a subquery cannot use the index.
     cursor = await connection.execute(
         f"""
-        SELECT {_PLACE} FROM operations WHERE trip_id = %s AND replica_id = %s AND seq = %s
+        SELECT operation, {_PRECEDENCE} FROM operations
+        WHERE trip_id = %s AND replica_id = %s AND seq = %s
         """,
         [trip_id, operation_id.replica_id, operation_id.seq],
     )
-    return await cursor.fetchone()
+    row = await cursor.fetchone()
+    return None if row is None else (row[0], row[1:])
 
 
 async def _lock_replica(connection: AsyncConnection, trip_id: str, replica_id: str) -> None:

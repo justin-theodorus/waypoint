@@ -4,16 +4,15 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from psycopg import AsyncConnection
 from psycopg_pool import AsyncConnectionPool
-from pydantic import BaseModel, Field, StringConstraints
+from pydantic import BaseModel, Field, StringConstraints, ValidationError
 from waypoint_core import OperationId
 
 from waypoint_server.history import (
-    MAX_NEW_OPERATIONS,
     count_lacking,
-    find_missing_operations,
+    read_missing,
     read_newest_page,
     read_page_back_to,
     read_page_before,
@@ -30,6 +29,8 @@ from waypoint_server.users import User
 HISTORY_READS = RateLimit("history", 240, 60, "You have loaded history very often.")
 # What JavaScript can count to.
 MAX_SEQ = 999_999_999_999_999
+# A version vector of several thousand replicas.
+MAX_KNOWN_BYTES = 256 * 1024
 
 # A replica ID and a sequence number.
 type OperationName = Annotated[str, Query(pattern=r"^[0-9a-f]{32}:[1-9][0-9]{0,14}$")]
@@ -50,9 +51,10 @@ class KnownHistory(BaseModel):
 
 
 class MissingHistory(BaseModel):
-    # In no particular order. Empty if there are too many, and then the newest page has to do.
+    # In no particular order.
     operations: list[dict[str, object]]
-    is_complete: bool
+    # How many more there are, to be asked for next.
+    left_count: int
 
 
 def history_routes(
@@ -72,6 +74,7 @@ def history_routes(
         With back_to, which only boards of an earlier version send, also what is newer than an
         operation.
         """
+        await limits.spend(HISTORY_READS, user)
         async with _reading(trip_id, user) as connection:
             if back_to:
                 page = await read_page_back_to(connection, trip_id, _read_id(back_to))
@@ -88,19 +91,19 @@ def history_routes(
 
     @router.post("/missing")
     async def read_missing_history(
-        trip_id: Id, body: KnownHistory, user: Annotated[User, Depends(require_user)]
+        trip_id: Id, request: Request, user: Annotated[User, Depends(require_user)]
     ) -> MissingHistory:
-        """What came after this version vector, wherever in the history that is."""
+        """What came after a version vector, wherever in the history that is, or some of it."""
+        await limits.spend(HISTORY_READS, user)
+        known = await _read_known(request)
         async with _reading(trip_id, user) as connection:
             stored = await read_version_vector(connection, trip_id)
-            if count_lacking(stored, body.version_vector) > MAX_NEW_OPERATIONS:
-                return MissingHistory(operations=[], is_complete=False)
-            operations = await find_missing_operations(connection, trip_id, body.version_vector)
-        return MissingHistory(operations=operations, is_complete=True)
+            operations = await read_missing(connection, trip_id, stored, known)
+        left_count = count_lacking(stored, known) - len(operations)
+        return MissingHistory(operations=operations, left_count=left_count)
 
     @asynccontextmanager
     async def _reading(trip_id: str, user: User) -> AsyncIterator[AsyncConnection]:
-        await limits.spend(HISTORY_READS, user)
         async with postgres.connection() as connection:
             if await lock_role(connection, trip_id, user) is None:
                 raise HTTPException(status.HTTP_404_NOT_FOUND, NO_ACCESS)
@@ -112,3 +115,21 @@ def history_routes(
 def _read_id(name: str) -> OperationId:
     replica_id, _, seq = name.partition(":")
     return OperationId(replica_id, int(seq))
+
+
+async def _read_known(request: Request) -> dict[str, int]:
+    """The version vector in the request. Read only now, because parsing a long one takes time."""
+    body = bytearray()
+    async for chunk in request.stream():
+        body += chunk
+        if len(body) > MAX_KNOWN_BYTES:
+            raise HTTPException(
+                status.HTTP_413_CONTENT_TOO_LARGE, "The version vector is too long."
+            )
+    try:
+        return KnownHistory.model_validate_json(bytes(body)).version_vector
+    except ValidationError as error:
+        # Without what is wrong, which can be longer than the request.
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_CONTENT, "The version vector is not valid."
+        ) from error

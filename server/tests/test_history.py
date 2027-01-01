@@ -10,6 +10,7 @@ import httpx
 import psycopg
 import pytest
 from waypoint_core import Operation, OperationId, Replica, operation_to_json
+from waypoint_server.history import read_missing as read_missing_operations
 from waypoint_server.history import read_newest_page, read_page_back_to, read_page_before
 
 from .conftest import AddMember, CreateUsers, Server, SignedInUser
@@ -157,7 +158,9 @@ def rename_often(connection: Connection, count: int) -> list[Operation]:
     ]
     for batch in batched(operations, 100, strict=False):
         connection.send_operations(*batch)
-        assert connection.receive() == ack_of(*batch)
+        while (answer := connection.receive())["type"] == "ops":
+            pass
+        assert answer == ack_of(*batch)
     return operations
 
 
@@ -210,23 +213,37 @@ def test_what_came_later_can_be_read_wherever_it_is(
             pass
         missing = read_missing(server, ada, trip_id, known).json()
 
-    assert nothing == {"operations": [], "is_complete": True}
-    assert missing["is_complete"] is True
-    assert [OperationId(**each["id"]) for each in missing["operations"]] == [new, late.id]
+    assert nothing == {"operations": [], "left_count": 0}
+    assert missing["left_count"] == 0
+    found = [OperationId(**each["id"]) for each in missing["operations"]]
+    assert sorted(found, key=as_param) == sorted([new, late.id], key=as_param)
 
 
-def test_too_much_that_came_later_is_not_sent(server: Server, create_users: CreateUsers) -> None:
-    [ada] = create_users(1)
+def test_much_that_came_later_is_sent_in_parts(
+    server: Server, create_users: CreateUsers, add_member: AddMember
+) -> None:
+    [ada, grace] = create_users(2)
     trip_id = create_trip(server, ada)
+    add_member(trip_id, grace)
     known = read_history(server, ada, trip_id).json()["version_vector"]
-    with join_trip(server, ada, trip_id) as connection:
-        rename_often(connection, MOST_AT_ONCE)
-        complete = read_missing(server, ada, trip_id, known).json()
-        rename(connection, "One more")
-        incomplete = read_missing(server, ada, trip_id, known).json()
+    with (
+        join_trip(server, ada, trip_id) as first,
+        join_trip(server, grace, trip_id) as second,
+    ):
+        made = [*rename_often(first, MOST_AT_ONCE + 30), *rename_often(second, MOST_AT_ONCE)]
 
-    assert (len(complete["operations"]), complete["is_complete"]) == (MOST_AT_ONCE, True)
-    assert incomplete == {"operations": [], "is_complete": False}
+    found: list[str] = []
+    left_counts: list[int] = []
+    while not left_counts or left_counts[-1]:
+        missing = read_missing(server, ada, trip_id, known).json()
+        left_counts.append(missing["left_count"])
+        for operation_id in (OperationId(**each["id"]) for each in missing["operations"]):
+            found.append(as_param(operation_id))
+            replica_id, seq = operation_id.replica_id, operation_id.seq
+            known[replica_id] = max(known.get(replica_id, 0), seq)
+
+    assert left_counts == [MOST_AT_ONCE + 30, 30, 0]
+    assert sorted(found) == sorted(as_param(each.id) for each in made)
 
 
 def test_a_page_is_read_without_the_rest_of_the_trip(
@@ -258,13 +275,18 @@ def test_a_page_is_read_without_the_rest_of_the_trip(
             await read_newest_page(database, trip_id)
             await read_page_before(database, trip_id, middle)
             await read_page_back_to(database, trip_id, oldest)
+            await read_missing_operations(
+                *(database, trip_id),
+                stored={oldest.replica_id: 1_000},
+                held={oldest.replica_id: 100},
+            )
         return plans
 
     def most_rows(node: dict[str, Any]) -> float:
         return max([node["Actual Rows"], *map(most_rows, node.get("Plans", []))])
 
     plans = asyncio.run(read_all_ways())
-    assert len(plans) >= 3
+    assert len(plans) >= 4
     for plan in plans:
         assert most_rows(plan["Plan"]) <= MOST_AT_ONCE, plan
 
@@ -333,6 +355,16 @@ def test_a_malformed_place_is_refused(
     answer = read_history(server, ada, create_trip(server, ada), **{name: value})
 
     assert answer.status_code == 422
+
+
+def test_a_very_long_version_vector_is_refused(server: Server, create_users: CreateUsers) -> None:
+    [ada] = create_users(1)
+    trip_id = create_trip(server, ada)
+    too_long = {uuid4().hex: 1 for _ in range(10_000)}
+
+    answer = read_missing(server, ada, trip_id, too_long)
+
+    assert answer.status_code == 413
 
 
 @pytest.mark.parametrize(
