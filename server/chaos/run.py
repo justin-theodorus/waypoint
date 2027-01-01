@@ -9,6 +9,7 @@ from psycopg import AsyncConnection
 
 from ..simulation.trips import SharedTrip, create_shared_trip, create_signed_in_users
 from .checks import count_unexpected_errors, find_problems, read_stored_operations
+from .connections import ServerConnections, have_all_ended, read_server_connections
 from .faults import MIN_SLOW_ANSWER_SECONDS, Fault, Scenario
 from .group import Group
 from .report import FaultResult, ScenarioResult, Settings
@@ -111,6 +112,9 @@ class ScenarioRun[S: Stack]:
         made, lost_connections = group.made, group.lost_connections
         lost_messages = await self._count_lost_messages()
         slowest_answer = 0.0
+        to_postgres: ServerConnections = frozenset()
+        if fault.sign == "ended connections to Postgres":
+            to_postgres = await read_server_connections(await self._stack.database_url())
         struck_at = time.monotonic()
         async with fault.strike(self._stack):
             if fault.sign == "slow answers":
@@ -134,6 +138,8 @@ class ScenarioRun[S: Stack]:
         match fault.sign:
             case "lost connections":
                 has_struck = lost > 0
+            case "ended connections to Postgres":
+                has_struck = await have_all_ended(await self._stack.database_url(), to_postgres)
             case "lost messages":
                 has_struck = await self._count_lost_messages() > lost_messages
             case "slow answers":
