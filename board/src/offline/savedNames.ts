@@ -13,12 +13,15 @@ export async function readNames(
   )
 }
 
+/** Save them if this browser still has a copy of the trip. */
 export async function saveNames(
   userId: string,
   tripId: string,
   names: readonly MemberName[],
 ): Promise<void> {
-  await transact('relaxed', (transaction) =>
-    transaction.objectStore('memberNames').put(names, [userId, tripId]),
-  )
+  await transact('relaxed', async (transaction) => {
+    // The role is saved with every copy, and the user may have lost access meanwhile.
+    if ((await transaction.objectStore('roles').getKey([userId, tripId])) === undefined) return
+    await transaction.objectStore('memberNames').put(names, [userId, tripId])
+  })
 }

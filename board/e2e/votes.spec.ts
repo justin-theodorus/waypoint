@@ -8,16 +8,15 @@ import {
   createTrip,
   day,
   deleteStop,
+  memberUrl,
   moveStop,
   newEmail,
   openBrowser,
   openSharedTrip,
   stopsInIdeas,
   stopsOn,
+  voteButton,
 } from './trips.ts'
-
-const voteButton = (page: Page, answer: 'yes' | 'no', stop: string) =>
-  page.getByRole('button', { name: `Vote ${answer} on ${stop}`, exact: true })
 
 const tally = (page: Page, stop: string) =>
   page.getByRole('button', { name: `Who voted on ${stop}` })
@@ -256,6 +255,101 @@ test('someone who joins later is named, and their vote stays when they are remov
   await ada.reload()
   await expect(tally(ada, 'Sintra')).toHaveText('1 yes, 0 no')
   await expectVoters(ada, 'Sintra', { yes: ['Former member'] })
+})
+
+test('the board asks who someone unknown is, but only once', async ({ browser, server }) => {
+  const graceEmail = newEmail()
+  const ada = await openBrowser(browser, server, newEmail())
+  const grace = await openBrowser(browser, server, graceEmail)
+  const tripId = await createTrip(ada)
+  let askedCount = 0
+  ada.on('request', (request) => {
+    if (request.url().endsWith('/member-names')) askedCount += 1
+  })
+  await ada.goto(`/trips/${tripId}`)
+  await addIdea(ada, 'Sintra')
+  await expect(connection(ada)).toHaveText('Online')
+  await expect.poll(() => askedCount).toBe(1)
+
+  await server.addMember(tripId, graceEmail, 'editor')
+  await grace.goto(`/trips/${tripId}`)
+  await voteButton(grace, 'yes', 'Sintra').click()
+  await expect(tally(ada, 'Sintra')).toHaveText('1 yes, 0 no')
+  await expectVoters(ada, 'Sintra', { yes: [nameIn(graceEmail)] })
+  expect(askedCount).toBe(2)
+
+  const response = await ada.request.delete(await memberUrl(ada, tripId, graceEmail))
+  expect(response.ok()).toBe(true)
+  askedCount = 0
+  await ada.reload()
+  await expect(connection(ada)).toHaveText('Online')
+  await expectVoters(ada, 'Sintra', { yes: ['Former member'] })
+  const afterFirst = askedCount
+  expect(afterFirst).toBeLessThanOrEqual(2)
+  await voteButton(ada, 'no', 'Sintra').click()
+  await expectVoters(ada, 'Sintra', { yes: ['Former member'], no: ['You'] })
+  await expectVoters(ada, 'Sintra', { yes: ['Former member'], no: ['You'] })
+  expect(askedCount).toBe(afterFirst)
+})
+
+test('someone met while a request for the names fails is asked about after it', async ({
+  browser,
+  server,
+}) => {
+  const graceEmail = newEmail()
+  const ada = await openBrowser(browser, server, newEmail())
+  const grace = await openBrowser(browser, server, graceEmail)
+  const tripId = await createTrip(ada)
+  await server.addMember(tripId, graceEmail, 'editor')
+  let fail = () => {}
+  const failing = new Promise<void>((resolve) => (fail = resolve))
+  await ada.route(
+    '**/member-names',
+    async (route) => {
+      await failing
+      await route.abort()
+    },
+    { times: 1 },
+  )
+  await ada.goto(`/trips/${tripId}`)
+  await addIdea(ada, 'Sintra')
+  await expect(connection(ada)).toHaveText('Online')
+  await grace.goto(`/trips/${tripId}`)
+  await voteButton(grace, 'yes', 'Sintra').click()
+  await expect(tally(ada, 'Sintra')).toHaveText('1 yes, 0 no')
+  await expectVoters(ada, 'Sintra', { yes: ['Member'] })
+
+  fail()
+
+  await expectVoters(ada, 'Sintra', { yes: [nameIn(graceEmail)] })
+})
+
+test('every tab names the voters, also offline', async ({ browser, server }) => {
+  const [adaEmail, graceEmail] = [newEmail(), newEmail()]
+  const ada = await openBrowser(browser, server, adaEmail)
+  const grace = await openBrowser(browser, server, graceEmail)
+  const link = await SyncLink.of(ada.context())
+  const { tripId, graceName } = await openTripWithIdea([ada, adaEmail], [grace, graceEmail], (id) =>
+    server.addMember(id, graceEmail, 'editor'),
+  )
+  const second = await ada.context().newPage()
+  await second.goto(`/trips/${tripId}`)
+  await voteButton(grace, 'yes', 'Sintra').click()
+  for (const page of [ada, second]) {
+    await expect(tally(page, 'Sintra')).toHaveText('1 yes, 0 no')
+    await expectVoters(page, 'Sintra', { yes: [graceName] })
+  }
+  expect(link.openCount()).toBe(1)
+
+  await link.cut()
+  await ada.context().route('**/member-names', (route) => route.abort())
+  const third = await ada.context().newPage()
+  await third.goto(`/trips/${tripId}`)
+  await second.reload()
+  for (const page of [ada, second, third]) {
+    await expect(connection(page)).toHaveText('Offline')
+    await expectVoters(page, 'Sintra', { yes: [graceName] })
+  }
 })
 
 test('a stop that is deleted and brought back still has its votes', async ({ browser, server }) => {

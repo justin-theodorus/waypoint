@@ -3,7 +3,7 @@ import { ThumbsDown, ThumbsUp } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { stopName } from '@/trip/stopName'
-import type { NameOf } from '@/trip/useMemberNames'
+import type { NameOf } from '@/trip/MemberNames'
 
 interface TallyProps {
   stop: Stop

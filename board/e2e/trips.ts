@@ -63,6 +63,9 @@ export const newEmail = () => `${randomUUID()}@example.com`
 export const day = (page: Page, number: number) =>
   page.getByRole('region', { name: `Day ${number}` })
 
+export const voteButton = (page: Page, answer: 'yes' | 'no', stop: string) =>
+  page.getByRole('button', { name: `Vote ${answer} on ${stop}`, exact: true })
+
 /** Says whether the board is online, offline or syncing. */
 export const connection = (page: Page) => page.getByRole('status', { name: 'Connection' })
 

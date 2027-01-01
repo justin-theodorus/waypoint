@@ -21,7 +21,7 @@ import { stopMoves } from '@/trip/stopMoves'
 import { stopName } from '@/trip/stopName'
 import { hasDay, tripChanges } from '@/trip/tripChanges'
 import type { TripSync } from '@/trip/TripSync'
-import type { NameOf } from '@/trip/useMemberNames'
+import type { NameOf } from '@/trip/MemberNames'
 import { type Means, useMove } from '@/trip/useMove'
 import { Votes } from '@/trip/Votes'
 

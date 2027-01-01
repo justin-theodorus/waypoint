@@ -39,8 +39,9 @@ function OpenTrip({
   const { sync, state } = useTripSync(tripId, user.id, signIns)
   const { status, connection, trip, role, isUpdateNeeded } = state
   const isUsable = status === 'open' || status === 'signed-out'
-  const isConnected = connection !== 'offline'
-  const nameOf = useMemberNames(tripId, user.id, { trip, isConnected })
+  // The names are saved only for a trip whose role is.
+  const canAskForNames = connection !== 'offline' && role !== null
+  const { nameOf } = useMemberNames(tripId, user.id, canAskForNames)
   const [isSharing, setIsSharing] = useState(false)
   const navigate = useNavigate()
 

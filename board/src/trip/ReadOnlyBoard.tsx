@@ -4,7 +4,7 @@ import { DayColumn } from '@/trip/DayColumn'
 import { DayRow } from '@/trip/DayRow'
 import { IdeasColumn } from '@/trip/IdeasColumn'
 import { ReadOnlyStopCard } from '@/trip/StopCard'
-import type { NameOf } from '@/trip/useMemberNames'
+import type { NameOf } from '@/trip/MemberNames'
 import { VoteTally } from '@/trip/Votes'
 
 interface Props {

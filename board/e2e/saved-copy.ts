@@ -35,14 +35,20 @@ const COUNT_IN_STORE = `new Promise((resolve, reject) => {
   }
 })`
 
-/** How many operations of a trip this browser has saved, or how many of them are pending. */
-export const countOperations = (page: Page, tripId: string, store: 'operations' | 'pending') =>
+const countInStore = (page: Page, tripId: string, store: string) =>
   page.evaluate<number>(
     COUNT_IN_STORE.replaceAll('STORE', JSON.stringify(store)).replace(
       'TRIP_ID',
       JSON.stringify(tripId),
     ),
   )
+
+/** How many operations of a trip this browser has saved, or how many of them are pending. */
+export const countOperations = (page: Page, tripId: string, store: 'operations' | 'pending') =>
+  countInStore(page, tripId, store)
+
+/** One if this browser has saved the names of the members of a trip, or else zero. */
+export const countNames = (page: Page, tripId: string) => countInStore(page, tripId, 'memberNames')
 
 const READ_COPY = `new Promise((resolve, reject) => {
   const opening = indexedDB.open('waypoint')
@@ -130,7 +136,11 @@ const SAVE_NO_TRIPS = `new Promise((resolve, reject) => {
 /** Have this browser remember an empty list of trips, although it has copies of some. */
 export const saveEmptyList = (page: Page) => page.evaluate(SAVE_NO_TRIPS)
 
-const STORES_SINCE = { 3: ['snapshots'], 4: ['snapshots', 'user', 'trips'] }
+const STORES_SINCE = {
+  3: ['snapshots'],
+  4: ['snapshots', 'user', 'trips'],
+  5: ['snapshots', 'user', 'trips', 'notAccepted'],
+}
 
 const GO_BACK = `new Promise((resolve, reject) => {
   const names = ['replica', 'operations', 'pending', 'roles', ...LATER]
@@ -167,7 +177,7 @@ const GO_BACK = `new Promise((resolve, reject) => {
 })`
 
 /** Save the same as an earlier version of the app did. No page may use the database now. */
-export const goBackToVersion = (page: Page, version: 3 | 4) =>
+export const goBackToVersion = (page: Page, version: keyof typeof STORES_SINCE) =>
   page.evaluate(
     GO_BACK.replace('LATER', JSON.stringify(STORES_SINCE[version])).replace(
       'VERSION',
