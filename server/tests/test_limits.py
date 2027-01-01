@@ -12,12 +12,22 @@ from urllib.parse import urlsplit
 from uuid import uuid4
 
 import httpx
+import psycopg
 import pytest
 from waypoint_core import Operation, Replica, operation_to_json
 from websockets.frames import Frame, Opcode
 
-from .conftest import CreateUsers, Server, SignedInUser, StartServer
-from .sync_client import TRIP, Connection, ack_of, create_trip, join_trip, now_ms, open_socket
+from .conftest import CreateUsers, Server, SignedInUser, StartServer, sign_in
+from .sync_client import (
+    TRIP,
+    Connection,
+    ack_of,
+    create_trip,
+    join_trip,
+    now_ms,
+    open_socket,
+    wait_for_blocked_connection,
+)
 
 HISTORY_READS_PER_MINUTE = 240
 NEW_TRIPS_PER_HOUR = 100
@@ -182,6 +192,79 @@ def test_operations_that_come_too_fast_are_slowed_down_and_all_stored(
         stored = newcomer.replica.version_vector()
         assert stored[first[0].id.replica_id] == len(first)
         assert stored[second[0].id.replica_id] == len(second)
+
+
+def test_signing_out_ends_connections_that_wait_because_they_were_too_fast(
+    server: Server, create_users: CreateUsers
+) -> None:
+    [ada] = create_users(1)
+    trip_id = create_trip(server, ada)
+    with contextlib.ExitStack() as opened:
+        connections = [opened.enter_context(join_trip(server, ada, trip_id)) for _ in range(4)]
+        before = connections[0].replica.version_vector()
+        allowed = change_often(connections[0], OPERATIONS_AT_ONCE)
+        send_all(connections[0], allowed)
+        expect_acks(connections[0], allowed)
+        # All of them are read, because the server waits only before the next message of each.
+        over = [change_often(each, OPERATIONS_PER_MESSAGE) for each in connections]
+        for connection, operations in zip(connections, over, strict=True):
+            connection.send_operations(*operations)
+        for connection, operations in zip(connections, over, strict=True):
+            expect_acks(connection, operations)
+        pause_ends_at = time.monotonic() + len(over) * OPERATIONS_PER_MESSAGE / (
+            OPERATIONS_PER_SECOND
+        )
+        for connection in connections:
+            connection.send_operations(*change_often(connection, 1))
+        time.sleep(0.5)
+
+        started = time.monotonic()
+        assert server.client(ada).delete("/api/sign-in").status_code == 204
+        for connection in connections:
+            # Otherwise the operation after the pause was accepted before.
+            while (answer := connection.receive())["type"] == "ops":
+                pass
+            assert answer.get("code") == "signed_out", answer
+            assert connection.is_closed_by_server()
+        assert time.monotonic() - started < NOTICEABLE_SECONDS
+
+    time.sleep(max(0, pause_ends_at - time.monotonic()) + 0.5)
+    stored = read_stored(server, ada, trip_id)
+    assert stored == before | {each[-1].id.replica_id: each[-1].id.seq for each in over}
+
+
+def read_stored(server: Server, user: SignedInUser, trip_id: str) -> object:
+    """The version vector of the trip, for a user who has signed out."""
+    history = sign_in(server, user.email).get(f"/api/trips/{trip_id}/history")
+    return history.json()["version_vector"]
+
+
+def test_operations_that_wait_for_their_turn_are_not_stored_after_signing_out(
+    server: Server, create_users: CreateUsers, postgres_url: str
+) -> None:
+    [ada] = create_users(1)
+    lisbon, porto = create_trip(server, ada), create_trip(server, ada)
+    with (
+        join_trip(server, ada, lisbon) as storing,
+        join_trip(server, ada, porto) as waiting,
+        psycopg.connect(postgres_url, autocommit=True) as postgres,
+    ):
+        before = waiting.replica.version_vector()
+        with postgres.transaction():
+            postgres.execute("SELECT FROM members WHERE trip_id = %s FOR UPDATE", [lisbon])
+            storing.send_operations(storing.add_day())
+            wait_for_blocked_connection(postgres)
+            waiting.send_operations(waiting.add_day())
+            # Until the server has read it.
+            time.sleep(0.5)
+
+            assert server.client(ada).delete("/api/sign-in").status_code == 204
+            for connection in (storing, waiting):
+                assert connection.receive()["code"] == "signed_out"
+
+    # Long enough to store both.
+    time.sleep(0.5)
+    assert read_stored(server, ada, porto) == before
 
 
 @contextlib.contextmanager
