@@ -283,7 +283,7 @@ test('a move goes on from Ideas when someone deletes the day that the stop is on
   for (const page of [ada, grace]) {
     await expect(stopsInIdeas(page)).toHaveCount(0)
     await expect(stopsOn(page, 2)).toHaveText(['First'])
-    await expect(page.getByRole('listitem')).toHaveCount(1)
+    await expect(page.getByRole('region').getByRole('listitem')).toHaveCount(1)
   }
   await expect(ada.getByRole('alert')).toHaveCount(0)
 })

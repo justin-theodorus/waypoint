@@ -4,6 +4,8 @@ import { Plus } from 'lucide-react'
 import { Fragment, useCallback, useEffect, useId, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { MAX_DAYS, MAX_STOPS } from '@/limits'
+import type { Target } from '@/presence/presence'
+import { useDoing } from '@/presence/usePlaceFinder'
 import { AddStop } from '@/trip/AddStop'
 import { type DayLanding, dayMoves, otherDays } from '@/trip/dayMoves'
 import { DeletedNotice } from '@/trip/DeletedNotice'
@@ -90,6 +92,12 @@ export function Board({ trip, sync, userId, nameOf }: Props) {
     stopMove.cancel()
     dayMove.lift(day, 'keyboard')
   }
+
+  const { move: movingDay, target: dayTarget } = dayMove
+  const dragging: Target | null = stopMove.move
+    ? { type: 'stop', id: stopMove.move.moved.id }
+    : movingDay && { type: 'day', id: movingDay.moved.id }
+  useDoing({ dragging, opened: opened && { type: 'stop', id: opened.id }, canPoint: true })
 
   // The editor keeps showing the last version of a stop that someone deletes.
   const openedNow = opened && findStop(trip, opened.id)
@@ -218,7 +226,6 @@ export function Board({ trip, sync, userId, nameOf }: Props) {
     )
   }
 
-  const { move: movingDay, target: dayTarget } = dayMove
   const dayLandingBefore =
     movingDay && dayTarget !== null
       ? (otherDays(trip, movingDay.moved.id)[dayTarget] ?? null)

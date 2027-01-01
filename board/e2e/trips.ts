@@ -60,6 +60,9 @@ export async function changeRole(
 
 export const newEmail = () => `${randomUUID()}@example.com`
 
+/** What the others on a trip call someone with this address. */
+export const nameIn = (email: string) => email.split('@')[0] ?? ''
+
 export const day = (page: Page, number: number) =>
   page.getByRole('region', { name: `Day ${number}` })
 

@@ -7,6 +7,7 @@ import {
 } from '@waypoint/core'
 import type { Role } from '@/api'
 import type { Received, VersionVector } from '@/offline/LocalTrip'
+import type { PresenceTabMessage } from '@/presence/TripPresence'
 import type { ConnectionStatus } from '@/trip/TripSync'
 
 /**
@@ -34,6 +35,7 @@ export type TabMessage =
   | { type: 'no-access' }
   /** This is the saved copy now. */
   | { type: 'replaced'; copyId: string; isRefused: boolean }
+  | PresenceTabMessage
 
 /** Operations go as JSON, because another tab may still run an older version of the app. */
 export function writeTabMessage(message: TabMessage): object {

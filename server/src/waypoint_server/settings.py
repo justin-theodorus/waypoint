@@ -15,6 +15,9 @@ CONNECTIONS_PER_SECOND = 100
 
 PING_SECONDS = 20
 
+# How often to ask everyone on a trip whether they are still there.
+PRESENCE_CHECK_SECONDS = 5
+
 
 @dataclass(frozen=True)
 class SmtpSettings:
@@ -44,6 +47,7 @@ class Settings:
     connections_per_second: int
     # How often to ping a replica, and how long it may then take nothing.
     ping_seconds: int
+    presence_check_seconds: int
     # None serves no metrics.
     metrics_address: Address | None
     # Where a collector takes traces over OTLP. None traces nothing.
@@ -72,6 +76,9 @@ def load_settings() -> Settings:
             "WAYPOINT_CONNECTIONS_PER_SECOND", CONNECTIONS_PER_SECOND
         ),
         ping_seconds=_whole_number("WAYPOINT_PING_SECONDS", PING_SECONDS),
+        presence_check_seconds=_whole_number(
+            "WAYPOINT_PRESENCE_CHECK_SECONDS", PRESENCE_CHECK_SECONDS
+        ),
         metrics_address=_address("WAYPOINT_METRICS_ADDRESS"),
         traces_url=_http_url("WAYPOINT_TRACES_URL"),
         trace_ratio=_ratio("WAYPOINT_TRACE_RATIO"),

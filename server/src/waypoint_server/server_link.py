@@ -3,7 +3,8 @@
 import asyncio
 import json
 import logging
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
+from itertools import islice
 from typing import Any
 from uuid import uuid4
 
@@ -16,7 +17,10 @@ from redis.exceptions import RedisError
 from waypoint_server.tracing import fail, start_step, trace_context_of
 
 CHANNEL = "waypoint:servers"
+# Apart from the others, so that they do not have to wait behind it on their way.
+LATEST_CHANNEL = "waypoint:servers:latest"
 MAX_WAITING_MESSAGES = 1_000
+MAX_LATEST_PER_BATCH = 100
 TIMEOUT_SECONDS = 2
 RECONNECT_DELAY_SECONDS = 1
 
@@ -36,6 +40,9 @@ class ServerLink:
         )
         self._server_id = uuid4().hex
         self._waiting = asyncio.Queue[tuple[str, Span]](MAX_WAITING_MESSAGES)
+        # Apart from the others, so that it can neither hold them up nor take their place.
+        self._latest: dict[str, Mapping[str, object]] = {}
+        self._has_latest = asyncio.Event()
         # Whether messages get through in each direction, once that is known.
         self._gets_through: dict[str, bool] = {}
 
@@ -49,32 +56,56 @@ class ServerLink:
             span.end()
             self._note("to", "too many are waiting")
 
+    def send_latest(self, key: str, message: Mapping[str, object]) -> None:
+        """Send this, unless a newer message with the same key comes before it is its turn."""
+        self._latest[key] = message
+        self._has_latest.set()
+
     async def send_waiting(self) -> None:
         """Send what is waiting, until cancelled."""
         while True:
             messages = [await self._waiting.get()]
             while not self._waiting.empty():
                 messages.append(self._waiting.get_nowait())
-            try:
-                async with self._redis.pipeline(transaction=False) as pipeline:
-                    for message, _ in messages:
-                        pipeline.publish(CHANNEL, message)
-                    await pipeline.execute()
-            except (RedisError, OSError) as error:
-                self._note("to", repr(error))
-                for _, span in messages:
-                    fail(span, error)
-            else:
-                self._note("to")
+            error = await self._publish(CHANNEL, [message for message, _ in messages])
             for _, span in messages:
+                if error:
+                    fail(span, error)
                 span.end()
 
-    async def receive(self, handle: Callable[[Mapping[str, Any]], None]) -> None:
-        """Hand over every message from other servers, until cancelled."""
+    async def send_waiting_latest(self) -> None:
+        """Send what send_latest was given, until cancelled."""
+        while True:
+            await self._has_latest.wait()
+            batch = [
+                self._latest.pop(key) for key in list(islice(self._latest, MAX_LATEST_PER_BATCH))
+            ]
+            if not self._latest:
+                self._has_latest.clear()
+            await self._publish(
+                LATEST_CHANNEL,
+                [json.dumps({**message, "server": self._server_id}) for message in batch],
+            )
+
+    async def _publish(self, channel: str, messages: Sequence[str]) -> Exception | None:
+        """Returns what went wrong, if anything."""
+        try:
+            async with self._redis.pipeline(transaction=False) as pipeline:
+                for message in messages:
+                    pipeline.publish(channel, message)
+                await pipeline.execute()
+        except (RedisError, OSError) as error:
+            self._note("to", repr(error))
+            return error
+        self._note("to")
+        return None
+
+    async def receive(self, channel: str, handle: Callable[[Mapping[str, Any]], None]) -> None:
+        """Hand over every message from other servers on this channel, until cancelled."""
         while True:
             try:
                 async with self._redis.pubsub() as subscription:
-                    await subscription.subscribe(CHANNEL)
+                    await subscription.subscribe(channel)
                     async for received in subscription.listen():
                         if received["type"] == "message":
                             self._read(received["data"], handle)

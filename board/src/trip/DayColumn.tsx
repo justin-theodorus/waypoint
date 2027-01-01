@@ -11,6 +11,7 @@ import {
   CardTitle,
 } from '@/components/ui/card'
 import { formatDay } from '@/dates'
+import { PeopleOn } from '@/presence/PeopleOn'
 import { StopList } from '@/trip/StopList'
 
 interface Props extends Omit<ComponentProps<typeof StopList>, 'stops'> {
@@ -31,7 +32,7 @@ export function DayColumn({ ref, day, number, isMoving = false, actions, footer,
       ref={ref}
       aria-labelledby={headingId}
       data-day={idKey(day.id)}
-      className={cn('w-72 shrink-0 rounded-xl', isMoving && 'opacity-50 ring-2 ring-ring')}
+      className={cn('relative w-72 shrink-0 rounded-xl', isMoving && 'opacity-50 ring-2 ring-ring')}
     >
       <Card>
         <CardHeader>
@@ -46,6 +47,7 @@ export function DayColumn({ ref, day, number, isMoving = false, actions, footer,
           {footer}
         </CardContent>
       </Card>
+      <PeopleOn target={{ type: 'day', id: day.id }} />
     </section>
   )
 }

@@ -7,7 +7,7 @@ import time
 from collections.abc import Iterator
 from contextlib import contextmanager, suppress
 from dataclasses import asdict, dataclass
-from typing import Annotated, Any
+from typing import Annotated, Any, TypeGuard, cast
 from urllib.parse import urlsplit
 
 import psycopg
@@ -36,6 +36,7 @@ from waypoint_server.history import (
 )
 from waypoint_server.members import Role, lock_role
 from waypoint_server.metrics import CAUGHT_UP_OPERATIONS, CONNECTIONS, RECONNECTS, CatchUpReason
+from waypoint_server.presence import Pointer, Presence, Target
 from waypoint_server.rate_limit import ConnectionLimit
 from waypoint_server.rooms import (
     MAX_OPERATIONS_PER_MESSAGE,
@@ -49,6 +50,9 @@ from waypoint_server.sessions import SESSION_COOKIE, Session, find_session
 from waypoint_server.snapshots import CatchUp, SnapshotBuilder, read_catch_up
 from waypoint_server.tracing import start_step, start_trace, trace_step
 from waypoint_server.users import User
+
+# Presence is only passed on, so a long made-up ID would go to everyone.
+MAX_REPLICA_ID_LENGTH = 64
 
 logger = logging.getLogger(__name__)
 
@@ -146,6 +150,8 @@ def sync_routes(
                     break
                 if message["type"] == "vector":
                     await _fill_gaps(connection, trip_id, user, _read_vector(message))
+                elif message["type"] == "presence":
+                    rooms.show_presence(trip_id, connection, user, _read_presence(message))
                 else:
                     values = _read_ops(message)
                     with start_trace("accept operations", received_at, operations=len(values)):
@@ -205,6 +211,8 @@ def _write_catch_up(catch_up: CatchUp, role: Role) -> str:
             # Which of its own operations the replica does not have to send again.
             "version_vector": catch_up.version_vector,
             "server_time": now_ms(),
+            # A server of an earlier version ends the connection when it is told of presence.
+            "takes_presence": True,
         }
     )
     if catch_up.snapshot is None:
@@ -300,10 +308,39 @@ def _read_vector(message: dict[str, Any]) -> dict[str, int]:
     return vector
 
 
+def _read_presence(message: dict[str, Any]) -> Presence:
+    place, dragging = _read_target(message.get("place")), _read_target(message.get("dragging"))
+    pointer = message.get("pointer")
+    if pointer is None:
+        return Presence(place, dragging, None)
+    if not isinstance(pointer, dict) or place is None:
+        raise malformed("The pointer must be on a day or a stop.")
+    x, y = pointer.get("x"), pointer.get("y")
+    if not _is_part(x) or not _is_part(y):
+        raise malformed("The pointer must be given in parts of the day or stop.")
+    return Presence(place, dragging, Pointer(x, y))
+
+
+def _is_part(value: object) -> TypeGuard[float]:
+    return type(value) in (int, float) and 0 <= cast(float, value) <= 1
+
+
+def _read_target(value: object) -> Target | None:
+    if value is None:
+        return None
+    kind, named = (value.get("type"), value.get("id")) if isinstance(value, dict) else (None, None)
+    if kind in ("day", "stop") and isinstance(named, dict):
+        with suppress(InvalidOperationError):
+            operation_id = OperationId(named.get("replica_id", ""), named.get("seq", 0))
+            if len(operation_id.replica_id) <= MAX_REPLICA_ID_LENGTH:
+                return Target(kind, asdict(operation_id))
+    raise malformed("Someone can only be on a day or a stop.")
+
+
 def _read_ops(message: dict[str, Any]) -> list[object]:
     values = message.get("ops")
     if message["type"] != "ops" or not isinstance(values, list):
-        raise malformed("Only operations or a version vector can follow.")
+        raise malformed("Only operations, a version vector or presence can follow.")
     if len(values) > MAX_OPERATIONS_PER_MESSAGE:
         raise malformed("There are too many operations in one message.")
     return values

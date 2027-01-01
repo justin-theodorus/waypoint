@@ -1,5 +1,6 @@
 import type { Stop, Trip } from '@waypoint/core'
 import { idKey } from '@waypoint/core'
+import { useDoing } from '@/presence/usePlaceFinder'
 import { DayColumn } from '@/trip/DayColumn'
 import { DayRow } from '@/trip/DayRow'
 import { IdeasColumn } from '@/trip/IdeasColumn'
@@ -15,6 +16,7 @@ interface Props {
 
 /** Ideas and the days of a trip for someone who may follow it but not change it. */
 export function ReadOnlyBoard({ trip, userId, nameOf }: Props) {
+  useDoing({ dragging: null, opened: null, canPoint: false })
   const renderStop = (stop: Stop) => (
     <ReadOnlyStopCard
       stop={stop}

@@ -8,6 +8,7 @@ import {
   snapshotFromJson,
 } from '@waypoint/core'
 import type { Role } from '@/api'
+import type { Person, Pointer, Presence, Target } from '@/presence/presence'
 
 /** What the server sends. */
 export type ServerMessage =
@@ -19,10 +20,16 @@ export type ServerMessage =
       ops: Operation[]
       versionVector: Record<string, number>
       serverMs: number
+      /** An earlier version of the server does not. */
+      takesPresence: boolean
     }
   | { type: 'ops'; ops: Operation[] }
   | { type: 'vector'; versionVector: Record<string, number> }
   | { type: 'role'; role: Role }
+  /** Who came or moved, and the connections of those who left. */
+  | { type: 'presence'; people: Person[]; left: string[] }
+  /** Asks where the user is, to find out whether they are still there. */
+  | { type: 'presence_check' }
   | { type: 'ack'; opIds: OperationId[] }
   | { type: 'error'; code: string; message: string }
 
@@ -39,6 +46,7 @@ export function readServerMessage(data: unknown): ServerMessage {
         ops: readList(message.ops).map(operationFromJson),
         versionVector: readVersionVector(message.version_vector),
         serverMs: readTime(message.server_time),
+        takesPresence: message.takes_presence === true,
       }
     case 'ops':
       return { type: 'ops', ops: readList(message.ops).map(operationFromJson) }
@@ -46,6 +54,14 @@ export function readServerMessage(data: unknown): ServerMessage {
       return { type: 'vector', versionVector: readVersionVector(message.version_vector) }
     case 'role':
       return { type: 'role', role: readRole(message.role) }
+    case 'presence':
+      return {
+        type: 'presence',
+        people: readList(message.people).map(readPerson),
+        left: readList(message.left).map(String),
+      }
+    case 'presence_check':
+      return { type: 'presence_check' }
     case 'ack':
       return { type: 'ack', opIds: readList(message.op_ids).map(readId) }
     case 'error':
@@ -75,6 +91,20 @@ export function opsMessage(operations: readonly Operation[]): string {
   return JSON.stringify({ type: 'ops', ops: operations.map(operationToJson) })
 }
 
+export function presenceMessage({ place, dragging, pointer }: Presence): string {
+  return JSON.stringify({
+    type: 'presence',
+    place: place && targetToJson(place),
+    dragging: dragging && targetToJson(dragging),
+    pointer,
+  })
+}
+
+const targetToJson = ({ type, id }: Target) => ({
+  type,
+  id: { replica_id: id.replicaId, seq: id.seq },
+})
+
 /** Ask for everything that a replica with this version vector lacks. */
 export function vectorMessage(versionVector: Record<string, number>): string {
   return JSON.stringify({ type: 'vector', version_vector: versionVector })
@@ -85,6 +115,36 @@ function readId(value: unknown): OperationId {
     throw new Error('the message has an unreadable operation ID')
   }
   return { replicaId: value.replica_id, seq: value.seq }
+}
+
+function readPerson(value: unknown): Person {
+  if (!isObject(value) || typeof value.id !== 'string' || typeof value.user_id !== 'string') {
+    throw new Error('the message has an unreadable person')
+  }
+  return {
+    connectionId: value.id,
+    userId: value.user_id,
+    movedAtMs: Number(value.moved_at),
+    place: readTarget(value.place),
+    dragging: readTarget(value.dragging),
+    pointer: readPointer(value.pointer),
+  }
+}
+
+function readTarget(value: unknown): Target | null {
+  if (value === null) return null
+  if (!isObject(value) || (value.type !== 'day' && value.type !== 'stop')) {
+    throw new Error('the message has an unreadable day or stop')
+  }
+  return { type: value.type, id: readId(value.id) }
+}
+
+function readPointer(value: unknown): Pointer | null {
+  if (value === null) return null
+  if (!isObject(value) || typeof value.x !== 'number' || typeof value.y !== 'number') {
+    throw new Error('the message has an unreadable pointer')
+  }
+  return { x: value.x, y: value.y }
 }
 
 function readRole(value: unknown): Role {

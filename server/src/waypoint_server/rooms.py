@@ -3,10 +3,12 @@
 import asyncio
 import json
 import logging
+import time
 from collections.abc import AsyncIterator, Mapping, Sequence
 from contextlib import asynccontextmanager, suppress
 from dataclasses import dataclass
 from typing import Any
+from uuid import uuid4
 
 import psycopg
 from fastapi import WebSocket, WebSocketDisconnect
@@ -15,16 +17,29 @@ from psycopg_pool import AsyncConnectionPool
 from starlette.websockets import WebSocketDisconnected
 from waypoint_core import FORMAT_VERSION
 
-from waypoint_server.history import MAX_OPERATION_BYTES, newest_format, read_version_vectors
+from waypoint_server.history import (
+    MAX_OPERATION_BYTES,
+    newest_format,
+    now_ms,
+    read_version_vectors,
+)
 from waypoint_server.members import Role, find_roles, lock_role
 from waypoint_server.metrics import ROOMS, Propagation, PropagationPath
-from waypoint_server.server_link import ServerLink
+from waypoint_server.presence import (
+    People,
+    Presence,
+    PresenceNews,
+    PresenceRelay,
+)
+from waypoint_server.server_link import CHANNEL, LATEST_CHANNEL, ServerLink
 from waypoint_server.tracing import continue_trace, start_step
 from waypoint_server.users import User
 from waypoint_server.websocket_protocol import cut_off_after
 
 MAX_OPERATIONS_PER_MESSAGE = 100
 COMPARE_TIMEOUT_SECONDS = 30
+# Enough for every device someone has. Otherwise one member could make a trip costly to relay.
+MAX_PER_USER = 10
 # With some room for what is around each operation.
 MAX_MESSAGE_BYTES = MAX_OPERATIONS_PER_MESSAGE * (MAX_OPERATION_BYTES + 1024)
 # What may wait for one replica, in characters. Thousands of ordinary operations.
@@ -68,8 +83,16 @@ class Connection:
 
     def __init__(self, websocket: WebSocket) -> None:
         self._websocket = websocket
-        self._outbox = asyncio.Queue[Outgoing]()
+        # None is for whatever is the latest presence when it is its turn.
+        self._outbox = asyncio.Queue[Outgoing | None]()
         self._waiting_length = 0
+        self.id = uuid4().hex
+        # None unless a page shows the trip and says so. Only then the replica hears of others.
+        self.presence: Presence | None = None
+        self.heard_at = 0.0
+        self.moved_at_ms = 0
+        self._news = PresenceNews(self.id)
+        self._is_news_waiting = False
         # What the replica was last told. Read and sent under the lock, so that the last role that
         # it hears is the current one.
         self.role: Role | None = None
@@ -141,6 +164,21 @@ class Connection:
             text = "This trip has changes that need a newer version of the app."
             self.send({"type": "error", "code": "update_needed", "message": text})
 
+    def show_people(self, people: People) -> None:
+        self._news.show(people)
+        self._send_news()
+
+    def check_presence(self) -> None:
+        """Ask for the presence again, because a browser slows down the timers of hidden pages."""
+        self._news.check()
+        self._send_news()
+
+    def _send_news(self) -> None:
+        # One at a time, so it needs no part of MAX_WAITING_LENGTH.
+        if not self._is_news_waiting and not self.is_finished:
+            self._outbox.put_nowait(None)
+            self._is_news_waiting = True
+
     def tell_stored(self, version_vector: Mapping[str, int]) -> None:
         """Say what is stored, so that a replica that lacks some of it asks for that."""
         if self.is_outdated:
@@ -184,12 +222,21 @@ class Connection:
             with suppress(asyncio.QueueShutDown):
                 while True:
                     outgoing = await self._outbox.get()
+                    if outgoing is None:
+                        await self._write_news()
+                        continue
                     await self._websocket.send_text(outgoing.text)
                     outgoing.span.end()
                     self._waiting_length -= outgoing.counted_length
                     if outgoing.propagation:
                         outgoing.propagation.note_sent()
             await self._websocket.close()
+
+    async def _write_news(self) -> None:
+        self._is_news_waiting = False
+        # Someone who was just removed must not see where the others are now.
+        for news in [] if self.is_finished else self._news.take():
+            await self._websocket.send_text(news)
 
 
 class Rooms:
@@ -200,12 +247,20 @@ class Rooms:
     """
 
     def __init__(
-        self, postgres: AsyncConnectionPool, link: ServerLink, compare_interval_seconds: int
+        self,
+        postgres: AsyncConnectionPool,
+        link: ServerLink,
+        compare_interval_seconds: int,
+        presence_check_seconds: int,
     ) -> None:
         self._postgres = postgres
         self._link = link
         self._compare_interval_seconds = compare_interval_seconds
         self._rooms: dict[str, dict[Connection, User]] = {}
+        self._presence_check_seconds = presence_check_seconds
+        self._presence = PresenceRelay(
+            link, presence_check_seconds, self._people_here, self._show_people
+        )
 
     @asynccontextmanager
     async def running(self) -> AsyncIterator[None]:
@@ -217,8 +272,11 @@ class Rooms:
 
             background = [
                 tasks.create_task(self._link.send_waiting()),
-                tasks.create_task(self._link.receive(take)),
+                tasks.create_task(self._link.send_waiting_latest()),
+                tasks.create_task(self._link.receive(CHANNEL, take)),
+                tasks.create_task(self._link.receive(LATEST_CHANNEL, take)),
                 tasks.create_task(self._compare_regularly()),
+                tasks.create_task(self._check_presence_regularly()),
             ]
             yield
             for task in background:
@@ -235,6 +293,8 @@ class Rooms:
         if not room:
             self._rooms.pop(trip_id, None)
         ROOMS.set(len(self._rooms))
+        if connection.presence:
+            self._presence.note_change_here(trip_id)
 
     def close(self, trip_id: str) -> None:
         self._close_here(trip_id)
@@ -264,6 +324,18 @@ class Rooms:
                 "received_at": received_at,
             }
         )
+
+    def show_presence(
+        self, trip_id: str, connection: Connection, user: User, presence: Presence
+    ) -> None:
+        """Show the others on the trip where someone is now, whatever their server."""
+        if connection.presence is None and self._count_present(trip_id, user) >= MAX_PER_USER:
+            return
+        connection.heard_at = time.monotonic()
+        if presence != connection.presence:
+            connection.presence = presence
+            connection.moved_at_ms = now_ms()
+            self._presence.note_change_here(trip_id)
 
     async def recheck_access(self, trip_id: str, user_id: str) -> None:
         """Apply a changed role or a removal to the user's open connections (ADR 0014).
@@ -297,6 +369,10 @@ class Rooms:
             case "recheck_access":
                 # On its own, because it waits for Postgres while others want their messages.
                 tasks.create_task(self._recheck_here(trip_id, message["user_id"]))
+            case "presence":
+                self._presence.take_from_another_server(
+                    trip_id, message["server"], message["people"]
+                )
             case unknown:
                 raise ValueError(f"unknown type {unknown}")
 
@@ -311,6 +387,44 @@ class Rooms:
         for connection in self._rooms.get(trip_id, {}).keys() - {sender}:
             span = start_step("send to a connection")
             connection.send_operations(text, format_version, propagation, span)
+
+    def _count_present(self, trip_id: str, user: User) -> int:
+        room = self._rooms.get(trip_id, {})
+        return sum(each.presence is not None for each, owner in room.items() if owner.id == user.id)
+
+    def _people_here(self, trip_id: str) -> People:
+        return {
+            connection.id: {
+                **connection.presence.shown_as(user, connection.role),
+                "moved_at": connection.moved_at_ms,
+            }
+            for connection, user in self._rooms.get(trip_id, {}).items()
+            # Someone who was removed is finished before their connection is closed.
+            if connection.presence and connection.role and not connection.is_finished
+        }
+
+    def _show_people(self, trip_id: str, people: People) -> None:
+        for connection in self._rooms.get(trip_id, {}):
+            if connection.presence and not connection.is_finished:
+                connection.show_people(people)
+
+    async def _check_presence_regularly(self) -> None:
+        while True:
+            await asyncio.sleep(self._presence_check_seconds)
+            for trip_id, room in self._rooms.items():
+                for connection in room:
+                    self._check_presence(trip_id, connection)
+                self._presence.repeat(trip_id)
+            self._presence.forget_silent_servers()
+
+    def _check_presence(self, trip_id: str, connection: Connection) -> None:
+        if not connection.presence:
+            return
+        if time.monotonic() - connection.heard_at > self._presence.lifetime_seconds:
+            # It is shown again once it answers.
+            connection.presence = None
+            self._presence.note_change_here(trip_id)
+        connection.check_presence()
 
     def _close_here(self, trip_id: str) -> None:
         for connection in self._rooms.get(trip_id, {}):
@@ -338,6 +452,10 @@ class Rooms:
             elif role != connection.role:
                 connection.role = role
                 connection.send({"type": "role", "role": role})
+            else:
+                return
+            # It says what the others may see of them.
+            self._presence.note_change_here(trip_id)
 
     async def _compare_regularly(self) -> None:
         while True:
