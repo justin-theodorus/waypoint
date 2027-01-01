@@ -15,4 +15,6 @@ done
 
 uv sync --all-packages --locked
 pnpm install --frozen-lockfile
-pnpm --filter @waypoint/board exec playwright install --only-shell chromium
+# Playwright heeds this variable only when npm installs it. CI sets it where no browser is needed.
+[ -n "${PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD:-}" ] \
+  || pnpm --filter @waypoint/board exec playwright install --only-shell chromium
