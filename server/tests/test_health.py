@@ -12,17 +12,18 @@ from uuid import uuid4
 import httpx
 import psycopg
 from redis import Redis
+from waypoint_server.app import POSTGRES_CONNECTIONS
 from waypoint_server.server_link import CHANNEL
 
-from .conftest import CreateUsers, StartServer
+from .conftest import CreateUsers, Server, SignedInUser, StartServer
+from .sync_client import wait_for_blocked_connection
 
 # As long as the real one, because it is swapped inside a message that says its length.
 OWN_CHANNEL = CHANNEL[::-1]
 DIE_TIMEOUT_SECONDS = 5
 # Psycopg would wait for 130 seconds.
 CONNECT_AGAIN_TIMEOUT_SECONDS = 15
-REQUESTS_AT_ONCE = 30
-MIN_POOLED = 5
+REQUESTS_AT_ONCE = 3 * POSTGRES_CONNECTIONS
 
 
 def test_healthy_when_postgres_and_redis_answer(start_server: StartServer) -> None:
@@ -87,26 +88,22 @@ def test_one_failed_check_replaces_every_connection_that_postgres_has_closed(
     name = uuid4().hex
     server = start_server(WAYPOINT_DATABASE_URL=f"{postgres_url}?application_name={name}")
     [ada] = create_users(1)
-    client = server.client(ada)
 
-    def ask(_: int) -> int:
-        return client.get("/api/me").status_code
-
-    with (
-        ThreadPoolExecutor(REQUESTS_AT_ONCE) as pool,
-        psycopg.connect(postgres_url, autocommit=True) as postgres,
-    ):
-        assert set(pool.map(ask, range(10 * REQUESTS_AT_ONCE))) == {200}
+    with psycopg.connect(postgres_url, autocommit=True) as postgres:
+        assert _ask_on_every_connection(server, ada, postgres) == {200}
+        # The timeout makes it wait until each has really ended.
         ended = postgres.execute(
-            "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE application_name = %s",
-            [name],
+            """
+            SELECT pg_terminate_backend(pid, %s) FROM pg_stat_activity WHERE application_name = %s
+            """,
+            [DIE_TIMEOUT_SECONDS * 1000, name],
         ).fetchall()
-        assert len(ended) >= MIN_POOLED
+        assert ended == [(True,)] * POSTGRES_CONNECTIONS
 
         checks = [httpx.get(f"{server.url}/healthz").status_code for _ in range(2)]
 
         assert checks == [503, 200]
-        assert set(pool.map(ask, range(REQUESTS_AT_ONCE))) == {200}
+        assert _ask_on_every_connection(server, ada, postgres) == {200}
 
 
 def test_connects_again_soon_after_an_address_of_postgres_where_nobody_answers(
@@ -125,6 +122,24 @@ def test_connects_again_soon_after_an_address_of_postgres_where_nobody_answers(
         deadline = time.monotonic() + CONNECT_AGAIN_TIMEOUT_SECONDS
         while httpx.get(f"{server.url}/healthz").status_code != 200:
             assert time.monotonic() < deadline, "it still waits for the old address"
+
+
+def _ask_on_every_connection(
+    server: Server, user: SignedInUser, postgres: psycopg.Connection
+) -> set[int]:
+    """The statuses of many requests at once, which together use the whole pool of the server."""
+
+    def ask(_: int) -> int:
+        with server.client(user) as client:
+            return client.get("/api/me").status_code
+
+    with ThreadPoolExecutor(REQUESTS_AT_ONCE) as pool:
+        with postgres.transaction():
+            # Whoever has a connection keeps it, so the pool has to open all it may.
+            postgres.execute("LOCK TABLE sessions")
+            statuses = pool.map(ask, range(REQUESTS_AT_ONCE))
+            wait_for_blocked_connection(postgres, POSTGRES_CONNECTIONS)
+        return set(statuses)
 
 
 @contextlib.contextmanager

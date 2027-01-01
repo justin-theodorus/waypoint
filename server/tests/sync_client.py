@@ -177,9 +177,9 @@ def relay_of(*operations: Operation) -> dict[str, Any]:
     return {"type": "ops", "ops": [operation_to_json(each) for each in operations]}
 
 
-def wait_for_blocked_connection(postgres: psycopg.Connection) -> None:
-    """Until a connection of the server waits for this one."""
-    _wait_for_blocked(postgres, "pid")
+def wait_for_blocked_connection(postgres: psycopg.Connection, count: int = 1) -> None:
+    """Until this many connections of the server wait for this one."""
+    _wait_for_blocked(postgres, "pid", count)
 
 
 def end_blocked_connection(postgres: psycopg.Connection) -> None:
@@ -187,16 +187,18 @@ def end_blocked_connection(postgres: psycopg.Connection) -> None:
     _wait_for_blocked(postgres, "pg_terminate_backend(pid)")
 
 
-def _wait_for_blocked(postgres: psycopg.Connection, act: LiteralString) -> None:
+def _wait_for_blocked(postgres: psycopg.Connection, act: LiteralString, count: int = 1) -> None:
     deadline = time.monotonic() + ANSWER_TIMEOUT_SECONDS
     while time.monotonic() < deadline:
+        # A transaction otherwise keeps seeing what was going on at its first look.
+        postgres.execute("SELECT pg_stat_clear_snapshot()")
         blocked = postgres.execute(
             f"""
             SELECT {act} FROM pg_stat_activity
             WHERE pg_backend_pid() = ANY(pg_blocking_pids(pid))
             """
         ).fetchall()
-        if blocked:
+        if len(blocked) >= count:
             return
         time.sleep(0.01)
     pytest.fail("the server did not wait for the lock")

@@ -40,7 +40,12 @@ class Address:
     url: str
 
     def client(self, user: SignedInUser | None = None) -> httpx.Client:
-        """A new browser, at an address of its own so that tests do not share rate limits."""
+        """A new browser, at an address of its own so that tests do not share rate limits.
+
+        Threads that ask at once each need their own. Otherwise one can close the connection that
+        another has just been given, whose request then gets no answer:
+        https://github.com/encode/httpcore/discussions/1132
+        """
         number = next(_client_numbers)
         address = f"10.0.{number // 256}.{number % 256}"
         cookies = {"waypoint_session": user.session} if user else {}

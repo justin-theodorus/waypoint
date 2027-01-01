@@ -72,10 +72,14 @@ def test_a_code_sent_many_times_at_once_works_once(server: Server) -> None:
     challenge = ask_for_code(client, "race@example.com")
     code = server.logged_code("race@example.com")
 
-    with ThreadPoolExecutor(max_workers=5) as pool:
-        attempts = [pool.submit(enter_code, client, challenge, code) for _ in range(5)]
+    def enter_in_same_browser(_: int) -> int:
+        with server.client() as own:
+            own.cookies = client.cookies
+            return enter_code(own, challenge, code).status_code
 
-    statuses = sorted(attempt.result().status_code for attempt in attempts)
+    with ThreadPoolExecutor(max_workers=5) as pool:
+        statuses = sorted(pool.map(enter_in_same_browser, range(5)))
+
     assert statuses == [200, 400, 400, 400, 400]
 
 
