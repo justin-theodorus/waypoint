@@ -140,6 +140,7 @@ const STORES_SINCE = {
   3: ['snapshots'],
   4: ['snapshots', 'user', 'trips'],
   5: ['snapshots', 'user', 'trips', 'notAccepted'],
+  6: ['snapshots', 'user', 'trips', 'notAccepted', 'memberNames'],
 }
 
 const GO_BACK = `new Promise((resolve, reject) => {
@@ -184,3 +185,48 @@ export const goBackToVersion = (page: Page, version: keyof typeof STORES_SINCE) 
       String(version),
     ),
   )
+
+const READ_BROWSER = `(async () => {
+  const settle = (request) => new Promise((resolve, reject) => {
+    request.onsuccess = () => resolve(request.result)
+    request.onerror = () => reject(request.error)
+  })
+  const stores = {}
+  for (const { name } of await indexedDB.databases()) {
+    const database = await settle(indexedDB.open(name))
+    for (const store of database.objectStoreNames) {
+      const reading = database.transaction(store).objectStore(store)
+      const [keys, values] = await Promise.all([
+        settle(reading.getAllKeys()), settle(reading.getAll()),
+      ])
+      stores[name + ' ' + store] = keys.map((key, index) => [key, values[index]])
+    }
+    database.close()
+  }
+  const cached = []
+  for (const name of await caches.keys()) {
+    const cache = await caches.open(name)
+    cached.push(...(await cache.keys()).map(({ url }) => url))
+  }
+  return {
+    stores,
+    cached,
+    local: Object.entries(localStorage),
+    session: Object.entries(sessionStorage),
+    cookies: document.cookie,
+    address: location.href,
+  }
+})()`
+
+/** Everything that a page of Waypoint can find in this browser. */
+export const readBrowser = (page: Page) =>
+  page.evaluate<{
+    /** The entries of every store in every database. */
+    stores: Record<string, [key: unknown, value: unknown][]>
+    /** The addresses of what the service worker keeps. */
+    cached: string[]
+    local: [string, string][]
+    session: [string, string][]
+    cookies: string
+    address: string
+  }>(READ_BROWSER)

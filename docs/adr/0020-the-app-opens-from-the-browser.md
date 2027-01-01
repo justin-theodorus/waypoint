@@ -12,7 +12,7 @@ A new version is downloaded in the background and starts only when the person ag
 
 ## Consequences
 
-Anyone who opens the browser profile sees the trips of whoever signed in last, also after their session has expired. When someone else signs in, their own trips are shown instead (ADR 0013).
+Until they sign out, anyone who opens the browser profile sees the trips of whoever signed in last, also after their session has expired. Signing out deletes the trips (ADR 0035). When someone else signs in, their own trips are shown instead (ADR 0013).
 
 Safari deletes what a site has saved after seven days of use without a visit, unless the app is installed. A tab warns about this while there are changes that cannot be sent. An installed app on an iPhone has storage of its own and does not get what is pending in the browser, so the warning says to send that first.
 

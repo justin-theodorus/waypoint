@@ -32,6 +32,7 @@ from waypoint_server.presence import (
     PresenceRelay,
 )
 from waypoint_server.server_link import CHANNEL, LATEST_CHANNEL, ServerLink
+from waypoint_server.sessions import find_ended_sessions
 from waypoint_server.tracing import continue_trace, start_step
 from waypoint_server.users import User
 from waypoint_server.websocket_protocol import cut_off_after
@@ -69,6 +70,10 @@ def no_access() -> ClosingError:
     return ClosingError("no_access", NO_ACCESS)
 
 
+def signed_out() -> ClosingError:
+    return ClosingError("signed_out", "Sign in first.")
+
+
 @dataclass(frozen=True)
 class Outgoing:
     text: str
@@ -87,6 +92,8 @@ class Connection:
         self._outbox = asyncio.Queue[Outgoing | None]()
         self._waiting_length = 0
         self.id = uuid4().hex
+        # Of the session that it was opened with, and known before it is in a room.
+        self.session_hash = b""
         # None unless a page shows the trip and says so. Only then the replica hears of others.
         self.presence: Presence | None = None
         self.heard_at = 0.0
@@ -190,6 +197,10 @@ class Connection:
 
     def send_error(self, error: ClosingError) -> None:
         self.send({"type": "error", "code": error.code, "message": str(error)})
+
+    def end_session(self) -> None:
+        self.send_error(signed_out())
+        self.finish()
 
     async def receive(self) -> dict[str, Any]:
         """The next message, which has a type. Raises WebSocketDisconnect when there is none."""
@@ -345,9 +356,21 @@ class Rooms:
         self._link.send({"type": "recheck_access", "trip_id": trip_id, "user_id": user_id})
         await self._recheck_here(trip_id, user_id)
 
+    def end_session(self, session_hash: bytes) -> None:
+        """Close every connection of a session, whatever their server.
+
+        Call it after the session was deleted. Nothing brings one back, so unlike a role it does
+        not have to be read again.
+        """
+        self._end_session_here(session_hash)
+        self._link.send({"type": "end_session", "session_hash": session_hash.hex()})
+
     def _take_from_another_server(
         self, message: Mapping[str, Any], tasks: asyncio.TaskGroup
     ) -> None:
+        if message["type"] == "end_session":
+            self._end_session_here(bytes.fromhex(message["session_hash"]))
+            return
         trip_id = message["trip_id"]
         match message["type"]:
             case "relay":
@@ -430,6 +453,12 @@ class Rooms:
         for connection in self._rooms.get(trip_id, {}):
             connection.finish()
 
+    def _end_session_here(self, session_hash: bytes) -> None:
+        for room in self._rooms.values():
+            for connection in room:
+                if connection.session_hash == session_hash:
+                    connection.end_session()
+
     async def _recheck_here(self, trip_id: str, user_id: str) -> None:
         room = self._rooms.get(trip_id, {})
         connections = [(each, user) for each, user in room.items() if user.id == user_id]
@@ -478,12 +507,16 @@ class Rooms:
         if not caught_up:
             return
         trip_ids = list({trip_id for trip_id, _, _ in caught_up})
+        session_hashes = {connection.session_hash for _, connection, _ in caught_up}
         async with self._postgres.connection() as database:
             roles = await find_roles(database, trip_ids)
             vectors = await read_version_vectors(database, trip_ids)
+            ended = await find_ended_sessions(database, session_hashes)
         changed = []
         for trip_id, connection, user in caught_up:
-            if roles.get((trip_id, user.id)) == connection.role:
+            if connection.session_hash in ended:
+                connection.end_session()
+            elif roles.get((trip_id, user.id)) == connection.role:
                 connection.tell_stored(vectors.get(trip_id, {}))
             else:
                 changed.append((trip_id, connection, user))

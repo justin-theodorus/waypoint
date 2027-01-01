@@ -6,6 +6,7 @@ import { requestPersistence } from '@/offline/persistence'
 import { JoinTrip } from '@/sharing/JoinTrip'
 import { SignIn } from '@/sign-in/SignIn'
 import { SignInAgain } from '@/sign-in/SignInAgain'
+import { UnfinishedSignOut } from '@/sign-in/UnfinishedSignOut'
 import { useSession } from '@/sign-in/useSession'
 import { TripPage } from '@/trip/TripPage'
 import { useCopyTrips } from '@/trip/useCopyTrips'
@@ -26,6 +27,9 @@ export function App() {
       <UpdateNotice />
       {session.status === 'failed' && <LoadError message={session.message} onRetry={retry} />}
       {session.status === 'signed-out' && <SignIn onSignedIn={onSignedIn} />}
+      {session.status === 'signing-out' && (
+        <UnfinishedSignOut problem={session.problem} onRetry={retry} />
+      )}
       {session.status === 'known' && (
         <>
           {session.isExpired && <SignInAgain user={session.user} onSignedIn={onSignedIn} />}

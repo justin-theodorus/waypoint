@@ -16,16 +16,17 @@ import type { Role } from '@/api'
 import { describeChanges } from '@/not-accepted/describeChanges'
 import { noteNotAccepted, tellNotAccepted } from '@/not-accepted/notAccepted'
 import {
+  CURRENT,
+  keysUnder,
+  newRandomId,
   type OperationKey,
   type SavedClock,
   type SavedReplica,
   transact,
   type Transaction,
 } from '@/offline/database'
-import { dropTrip, tellTripGone } from '@/offline/savedUser'
+import { dropTrip, goOnAfterChange, tellTripGone } from '@/offline/savedUser'
 
-const REPLICA_ID_BYTES = 16
-const CURRENT = 'current'
 /** As many as the server waits for before it builds a snapshot (ADR 0016). */
 const OPERATIONS_BEFORE_COMPACTION = 500
 
@@ -50,8 +51,8 @@ export interface Received {
  * One user's copy of one trip, kept in this browser with the operations that are still pending.
  *
  * Other tabs may use the same copy, so each change starts by reading what they saved. The replica
- * also belongs to the user's other trips. It is retired when its storage is lost, when someone else
- * signs in and when one of its operations is rejected (ADR 0013).
+ * also belongs to the user's other trips. It is retired when its storage is lost, when its user
+ * signs out, when someone else signs in and when one of its operations is rejected (ADR 0013).
  *
  * If a change or a new start fails, this no longer matches what is saved. Open the trip again.
  */
@@ -144,6 +145,7 @@ export class LocalTrip {
           ]
         }),
       )
+      if (made.length > 0) await goOnAfterChange(transaction)
       return { ...current, pending: [...current.pending, ...made] }
     })
   }
@@ -561,7 +563,7 @@ const copyIdOf = (saved: SavedReplica, tripId: string): string =>
 async function claimReplica(transaction: Transaction, userId: string): Promise<SavedReplica> {
   const saved = await readSavedReplica(transaction)
   if (saved?.userId === userId) return saved
-  const claimed = { id: newReplicaId(), userId }
+  const claimed = { id: newRandomId(), userId }
   await transaction.objectStore('replica').put(claimed, CURRENT)
   return claimed
 }
@@ -608,15 +610,4 @@ async function readOperations(
   userId: string,
 ): Promise<Operation[]> {
   return (await store.getAll(keysUnder([userId, tripId]))).map(operationFromJson)
-}
-
-/** Every key that starts with these parts. An array sorts after any text or number. */
-function keysUnder(start: string[]): IDBKeyRange {
-  return IDBKeyRange.bound(start, [...start, []])
-}
-
-function newReplicaId(): string {
-  // Not crypto.randomUUID, which browsers offer only over HTTPS and on localhost.
-  const bytes = crypto.getRandomValues(new Uint8Array(REPLICA_ID_BYTES))
-  return Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('')
 }

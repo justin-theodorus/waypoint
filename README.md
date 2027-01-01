@@ -86,12 +86,13 @@ With `--volumes` at the end, it also **deletes every trip and user**, and the ne
 - **Offline changes are safe only in the installed app.** In a browser tab they usually survive too, but the browser may delete them. Safari does so after seven days of use in which you do not open Waypoint. The board warns you while there is something to lose.
 - **Not yet confirmed: an iPhone that is offline for more than a week.** Whether the installed app still has its pending changes after eight days is being tested in [#21](https://github.com/justin-theodorus/waypoint/issues/21), until 9 January 2027 at the earliest.
 - **Changes that were never sent exist only on your device.** If you lose the device, they are gone. The promise that nothing is lost begins when a server has acknowledged a change.
+- **Your trips stay in the browser until you sign out,** also after your sign-in has expired, and whoever can open that browser can read them. On a computer that is not yours, choose Sign out on the list of trips. This deletes your trips from the browser, including changes that were never sent, and the board asks you first if there are any.
 - **If two people change the same field, the later change shows.** Both are in the history, but they are not blended, also not in notes.
 - **If you lose the right to change a trip while you are offline, your changes are not accepted.** The board lists them and lets you save them as a file.
 - **Deleting does not hide anything from the others on a trip, or from those who join later.** Whoever joins can read everything ever written on the trip, also what was deleted or changed before they came. The board says so where the owner makes an invite link.
 - **Removing someone cannot erase what they have seen.** Their browser deletes its copy when it next connects.
 - **No end-to-end encryption.** Whoever runs the servers can read the trips.
-- **Some things need a connection.** These are creating and deleting a trip, inviting and removing people, signing in, and reading the history.
+- **Some things need a connection.** These are creating and deleting a trip, inviting and removing people, signing in and out, and reading the history.
 - **Not everything can be restored.** A trip that its owner deleted is gone for its members, and moves and votes are listed in the history but not undone from there.
 - **No map without a connection.** The pins stay, and the base map under them is missing. It comes from [OpenFreeMap](https://openfreemap.org), which learns roughly what area you look at.
 - **No bookings, no search for places and no currency conversion.**

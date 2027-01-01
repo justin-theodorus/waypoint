@@ -3,7 +3,7 @@ import logging
 import secrets
 from typing import Annotated
 
-from fastapi import APIRouter, HTTPException, Request, Response, status
+from fastapi import APIRouter, Cookie, HTTPException, Request, Response, status
 from psycopg import AsyncConnection
 from psycopg_pool import AsyncConnectionPool
 from pydantic import BaseModel, StringConstraints
@@ -11,7 +11,14 @@ from redis.asyncio import Redis
 
 from waypoint_server.mail import MailError, code_sender
 from waypoint_server.rate_limit import RateLimit, client_address, spend
-from waypoint_server.sessions import SESSION_COOKIE, create_session, hash_token, new_token
+from waypoint_server.rooms import Rooms
+from waypoint_server.sessions import (
+    SESSION_COOKIE,
+    create_session,
+    end_session,
+    hash_token,
+    new_token,
+)
 from waypoint_server.settings import Settings
 from waypoint_server.users import Email, User, find_or_create_user
 
@@ -42,7 +49,9 @@ class CodeEntry(BaseModel):
     code: Annotated[str, StringConstraints(strip_whitespace=True, max_length=20)]
 
 
-def sign_in_routes(postgres: AsyncConnectionPool, redis: Redis, settings: Settings) -> APIRouter:
+def sign_in_routes(
+    postgres: AsyncConnectionPool, redis: Redis, settings: Settings, rooms: Rooms
+) -> APIRouter:
     router = APIRouter(prefix="/api/sign-in")
     send_code = code_sender(settings.smtp)
 
@@ -90,6 +99,22 @@ def sign_in_routes(postgres: AsyncConnectionPool, redis: Redis, settings: Settin
             samesite="lax",
         )
         return user
+
+    # Not a POST, which a page elsewhere could send without asking, because this needs no body.
+    @router.delete("", status_code=status.HTTP_204_NO_CONTENT)
+    async def sign_out(
+        response: Response,
+        waypoint_session: Annotated[str | None, Cookie(alias=SESSION_COOKIE)] = None,
+    ) -> None:
+        """Also if the session is over, because the answer to an earlier attempt may be lost."""
+        if waypoint_session:
+            token_hash = hash_token(waypoint_session)
+            async with postgres.connection() as connection:
+                await end_session(connection, token_hash)
+            rooms.end_session(token_hash)
+        response.delete_cookie(
+            SESSION_COOKIE, httponly=True, secure=settings.secure_cookies, samesite="lax"
+        )
 
     return router
 

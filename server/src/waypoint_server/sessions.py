@@ -1,6 +1,6 @@
 import hashlib
 import secrets
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Collection
 from dataclasses import dataclass
 from typing import Annotated
 
@@ -18,6 +18,7 @@ type RequireUser = Callable[..., Awaitable[User]]
 
 @dataclass(frozen=True)
 class Session:
+    token_hash: bytes
     user: User
     seconds_left: float
 
@@ -59,7 +60,29 @@ async def find_session(connection: AsyncConnection, token: str) -> Session | Non
     if row is None:
         return None
     user_id, email, seconds_left = row
-    return Session(User(id=user_id, email=email), seconds_left)
+    return Session(hash_token(token), User(id=user_id, email=email), seconds_left)
+
+
+async def end_session(connection: AsyncConnection, token_hash: bytes) -> None:
+    await connection.execute("DELETE FROM sessions WHERE token_hash = %s", [token_hash])
+
+
+async def lock_session(connection: AsyncConnection, token_hash: bytes) -> bool:
+    """Whether nobody has ended the session. That stays so until the transaction ends."""
+    cursor = await connection.execute(
+        "SELECT FROM sessions WHERE token_hash = %s FOR KEY SHARE", [token_hash]
+    )
+    return cursor.rowcount > 0
+
+
+async def find_ended_sessions(
+    connection: AsyncConnection, token_hashes: Collection[bytes]
+) -> set[bytes]:
+    """Which of these sessions are not there any more."""
+    cursor = await connection.execute(
+        "SELECT token_hash FROM sessions WHERE token_hash = ANY(%s)", [list(token_hashes)]
+    )
+    return set(token_hashes) - {token_hash for (token_hash,) in await cursor.fetchall()}
 
 
 def user_requirement(postgres: AsyncConnectionPool) -> RequireUser:

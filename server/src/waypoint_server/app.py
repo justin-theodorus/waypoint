@@ -76,7 +76,7 @@ def create_app() -> FastAPI:
         telemetry={"tracing": False, "metrics": False, "logs": False},
     )
     require_user = user_requirement(postgres)
-    app.include_router(sign_in_routes(postgres, redis, settings))
+    app.include_router(sign_in_routes(postgres, redis, settings, rooms))
     app.include_router(trip_routes(postgres, require_user))
     app.include_router(sharing_routes(postgres, require_user, rooms))
     app.include_router(history_routes(postgres, require_user))

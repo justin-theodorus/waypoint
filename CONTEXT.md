@@ -85,7 +85,7 @@ _Avoid_: Debt, total
 ### Keeping copies in agreement
 
 **Replica**:
-One user's copy of their trips in one browser profile, shared by all of its tabs. A replica is retired when it loses its storage, when one of its operations is rejected and when another user signs in, and what replaces it is a new replica.
+One user's copy of their trips in one browser profile, shared by all of its tabs. A replica is retired when it loses its storage, when one of its operations is rejected, when its user signs out and when another user signs in, and what replaces it is a new replica.
 _Avoid_: Device, client, tab, session
 
 **Operation**:
