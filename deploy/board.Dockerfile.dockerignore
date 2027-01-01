@@ -1,0 +1,15 @@
+*
+!package.json
+!pnpm-lock.yaml
+!pnpm-workspace.yaml
+!tsconfig.base.json
+!core/typescript/package.json
+!core/typescript/tsconfig*.json
+!core/typescript/src
+!board/package.json
+!board/tsconfig*.json
+!board/vite.config.ts
+!board/*.html
+!board/public
+!board/src
+**/.env*

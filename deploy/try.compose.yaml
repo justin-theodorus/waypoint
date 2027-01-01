@@ -1,0 +1,62 @@
+# What compose.try.yaml changes in compose.yaml: everything starts without a profile, the proxy has
+# the board too, and there is a sample trip. Paths start at the root of the repo.
+
+services:
+  postgres:
+    # Whoever tries Waypoint may have a Postgres of their own on that port. The same for Redis.
+    ports: !reset []
+    # Like the servers, which cannot do without them after Docker itself was started again.
+    restart: unless-stopped
+    # Has a name, so that `down` keeps what people did and only `down --volumes` removes it.
+    volumes:
+      - database:/var/lib/postgresql
+
+  redis:
+    ports: !reset []
+    restart: unless-stopped
+
+  migrate:
+    profiles: !reset []
+
+  # Does nothing if the sample people are there already.
+  sample:
+    build:
+      context: .
+      dockerfile: deploy/server.Dockerfile
+    command: ['python', '/sample_trip.py']
+    environment:
+      WAYPOINT_DATABASE_URL: postgresql://waypoint:waypoint@postgres:5432/waypoint
+    volumes:
+      - ./server/simulation/sample_trip.py:/sample_trip.py:ro
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+
+  server:
+    profiles: !reset []
+
+  proxy:
+    profiles: !reset []
+    # Otherwise the image with the board would take the name of the official one.
+    image: !reset null
+    build:
+      context: .
+      dockerfile: deploy/board.Dockerfile
+    healthcheck:
+      test: ['CMD', 'wget', '-q', '-O', '/dev/null', 'http://127.0.0.1/healthz']
+      interval: 5s
+      start_period: 30s
+      start_interval: 1s
+    depends_on:
+      sample: { condition: service_completed_successfully }
+
+  prometheus:
+    profiles: !reset []
+
+  tempo:
+    profiles: !reset []
+
+  grafana:
+    profiles: !reset []
+
+volumes:
+  database:

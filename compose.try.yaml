@@ -1,0 +1,7 @@
+# Everything that Waypoint is, with a sample trip, for someone who wants to try it. It needs only
+# Docker. README.md says how to sign in.
+#   docker compose --file compose.try.yaml up --build --detach --wait
+name: waypoint-try
+
+include:
+  - path: [compose.yaml, deploy/try.compose.yaml]
