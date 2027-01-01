@@ -35,7 +35,7 @@ flowchart LR
 | **Trip board** | What people see, a web app that can be installed. It keeps everything in the browser's database, IndexedDB |
 | **Sync server** | Checks who may do what, stores operations and passes them on. It reads trips with the Python core to build snapshots, but it never picks the winner of a conflict ([ADR 0006](adr/0006-server-reads-trips-and-keeps-every-operation.md)) |
 | **Postgres** | Keeps every operation forever, and users, roles and invites |
-| **Redis** | Carries operations and presence between servers quickly, and counts attempts to sign in. It may lose messages, and no operation depends on it ([ADR 0007](adr/0007-any-server-serves-any-trip.md)) |
+| **Redis** | Carries operations and presence between servers quickly, and counts requests that are limited, such as attempts to sign in. It may lose messages, and no operation depends on it ([ADR 0007](adr/0007-any-server-serves-any-trip.md)) |
 
 ## How an edit travels
 
@@ -134,6 +134,7 @@ Some things need one answer at once, and a merge could not give it:
 | Whoever joins gets the whole trip | Every replica can restore what was deleted, together with the changes made to it since, also offline. That works only if each one has what was deleted | New members can read everything ever written on the trip, also what was deleted before they came. Hiding deleted things from them would leave them with replicas that cannot restore the same as others can, and replaced values are in the history that every member reads ([ADR 0003](adr/0003-delete-wins-with-restore.md), [ADR 0010](adr/0010-snapshots-hold-the-operations-that-still-matter.md), [ADR 0030](adr/0030-the-server-lists-history-and-the-board-explains-it.md)) |
 | The server can read trips | Quick joining, from snapshots that the server builds | No end-to-end encryption ([ADR 0006](adr/0006-server-reads-trips-and-keeps-every-operation.md)) |
 | Any server serves any trip | A server can die at any time, without a handover | Every server reads the messages of all trips, which limits how far adding servers helps ([ADR 0017](adr/0017-the-server-says-what-is-stored-and-replicas-ask.md)) |
+| Operations that come too fast are slowed down, never refused | One busy user does not hold up the others, and nobody loses work | Each server counts for itself, so someone connected to several of them may send more ([ADR 0033](adr/0033-requests-are-refused-and-operations-only-slowed-down.md)) |
 | Operations as readable JSON | Both languages can share test vectors that people can read | More bytes than a binary format ([ADR 0009](adr/0009-versioned-json-operations.md)) |
 | Our own CRDT, in two languages | It fits trips exactly, such as moves that never duplicate | Each change to it has to be made and tested twice |
 | The base map comes from a public service | No key and no map server | It learns roughly where the trip goes, and is missing offline ([ADR 0032](adr/0032-the-pins-work-without-the-base-map.md)) |

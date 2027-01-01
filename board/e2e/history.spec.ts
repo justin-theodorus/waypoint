@@ -306,6 +306,7 @@ test('after many changes by others, history starts again from the newest', async
     await older(ada).click()
     await expect(entry(ada, /changed the name of Sintra/)).toHaveCount(count)
   }
+  await older(ada).click()
   await expect(entry(ada, 'You added 3 days')).toBeVisible()
   await expect(older(ada)).toHaveCount(0)
 })

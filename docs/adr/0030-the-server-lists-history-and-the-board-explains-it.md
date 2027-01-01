@@ -8,7 +8,7 @@ They come in the order in which the cores decide who wins, newest first, and not
 
 A change made offline appears at the time it was made, so it can turn up below changes that people have already read.
 
-The same can happen among the changes that are already loaded. So whenever the trip changes, the board reads everything again back to the oldest change it has. Reading far back makes each of these requests larger.
+The same can happen among the changes that are already loaded. So when the trip changes, the board asks the server for the changes that it does not have yet, and puts each in its place ([ADR 0033](0033-requests-are-refused-and-operations-only-slowed-down.md)).
 
 Every restore is an ordinary change with a new timestamp. Restoring an earlier version of an expense adds a complete new revision. A deletion can be undone at any time. A value can be restored only while the thing it belongs to is on the trip, so what was deleted comes back first.
 
