@@ -122,3 +122,11 @@ Open `/benchmark.html` at the address it prints and choose Start. The page needs
 It makes a trip with 10,000 operations. The last 1,000 of them are made while another person makes 1,000 more offline. Then it measures how long these take to merge into a copy of the trip, several times, and shows the median, the spread, each step and the settings. You can change the numbers. The time runs from the message with the operations, as text, until the merged trip can be shown and is saved in IndexedDB. The network and drawing the board are not part of it. The code is in `board/src/benchmark`, and `board/e2e/benchmark.spec.ts` runs it in an automated browser.
 
 Close other apps before you measure, and give the browser and the device with every number.
+
+## Measure how long a large trip takes to open
+
+```sh
+scripts/with-services.sh pnpm --filter @waypoint/board measure:open
+```
+
+This starts a server with a database of its own, makes trips of several sizes, opens each in Chromium and prints a table. It measures the time until the stops are drawn and the page reacts, once in a browser that has never seen the trip and once from the copy in that browser, and how long the server takes to list a user's trips when this is the only one. `planned` trips have 300 stops that were changed again and again. `added` ones have nothing but stops, far more than the board allows, as only a changed app could make them. `WAYPOINT_TRIPS="5000 planned, 5000 added"` and `WAYPOINT_RUNS=5` in front of the command set the trips and how often each is opened. The limit on the size of a trip follows from this ([ADR 0034](adr/0034-a-trip-has-a-largest-number-of-operations.md)).

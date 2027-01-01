@@ -106,6 +106,8 @@ This starts two sync servers with Postgres, Redis and the proxy, puts load on th
 | `trips` | The same with more and more trips of five editors |
 | `storage` | Plans one trip with 500 to 10,000 operations and compares its snapshot with the operations |
 
+A trip takes at most 25,000 operations ([ADR 0034](adr/0034-a-trip-has-a-largest-number-of-operations.md)). The defaults stay below that. With a longer `--seconds` or more `--editors`, keep editors × rate × seconds on one trip under it, or the run fails because the trip is full.
+
 Latency runs from when an operation was due, by a schedule fixed before the run, until the last of the other members has received it. Both times come from the clock of the load generator. An operation that did not arrive counts as infinitely slow. The report has the machine, the settings, the processors that each container used and how many connections were closed. It also says when the load generator itself was too slow, because then the run says nothing about the servers. [ADR 0028](adr/0028-the-load-test-measures-from-a-fixed-schedule.md) has the reasons.
 
 Everything shares one machine, so close other apps before you measure, and give the machine with every number. On a Mac, Docker Desktop passes on every message between the load generator and the proxy. That takes processor time too, which the report does not show. The command fails if an acknowledged operation is missing from Postgres, if a server refuses one, or if one of the headline run does not reach everyone. Being slow is a result and not a failure.
