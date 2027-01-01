@@ -154,6 +154,24 @@ uv run python -m server.chaos --kubernetes
 
 The scenarios there are `kill-server`, `restart-postgres`, `restart-redis` and `rolling-restart`, in which every server is stopped and replaced in turn. That one also fails if a server did not stop by itself in time. The checks and the report are the same. Kubernetes replaces a killed pod at once, also before the time for the fault is over. CI runs this too. [ADR 0027](adr/0027-chaos-runs-compare-operations-not-counts.md) and [ADR 0029](adr/0029-ready-needs-postgres-and-alive-does-not.md) have the reasons.
 
+## Limits
+
+These are fixed, and the same for everyone, including the load test and the chaos tests. Each counts for one user, because everyone in one home or behind one proxy can share an address. Sign-in is the exception, since nobody is signed in yet.
+
+| What | Limit | Over it |
+| --- | --- | --- |
+| Reading history | 240 times a minute, on all servers together | Status 429 with the time to wait, which the board shows |
+| Creating trips | 100 an hour, on all servers together | The same |
+| Sending operations | 2,000 at once, then 100 per second, on each server | The server reads them later. None is refused or lost |
+| Asking for sign-in codes | 5 an hour for an email from one address, 20 for an email and 20 from an address | Status 429 |
+| Entering sign-in codes | 50 an hour from an address | Status 429 |
+
+An open history reads at most once a second. One answer has a page of 50 operations, or up to 101 when a board asks for what is new.
+
+If Redis does not answer, each server counts the first two by itself, so trips and history still work. Signing in does not. [ADR 0033](adr/0033-requests-are-refused-and-operations-only-slowed-down.md) has the reasons.
+
+Nothing that the tests do by default comes near a limit. An editor of the load test makes one operation per second, and a member in the chaos tests two. With `--rate` or `--changes-per-second` above 100, a run would measure the limit instead of the servers. A whole load test has the same user create at most about 60 trips.
+
 ## Server settings
 
 | Variable | Meaning |

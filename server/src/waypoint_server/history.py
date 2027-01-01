@@ -3,8 +3,8 @@
 import json
 import time
 from collections.abc import Mapping, Sequence
-from dataclasses import asdict, dataclass
-from typing import Any
+from dataclasses import dataclass
+from typing import Any, LiteralString
 
 from psycopg import AsyncConnection
 from psycopg.types.json import Jsonb
@@ -24,28 +24,23 @@ from waypoint_server.users import ID_LENGTH, User
 MAX_OPERATION_BYTES = 32 * 1024
 OPERATIONS_PER_PAGE = 50
 
-# With what the core compares to decide which value wins (ADR 0030). It compares replica IDs as
-# text, whatever the collation of the database.
-_COMPARED = """
-WITH compared AS (
-  SELECT
-    operation,
-    (operation #>> '{timestamp,wall_ms}')::bigint AS wall_ms,
-    (operation #>> '{timestamp,counter}')::bigint AS counter,
-    replica_id COLLATE "C" AS replica_id,
-    seq
-  FROM operations
-  WHERE trip_id = %(trip_id)s
+# For a request that is not for a page. An older board may have loaded more than this.
+MAX_UNPAGED_OPERATIONS = 100
+
+# What the core compares to decide which value wins (ADR 0030), as the index operations_history has
+# it. The core compares replica IDs as text, whatever the collation of the database.
+_ORDER: tuple[LiteralString, ...] = (
+    "(operation #>> '{timestamp,wall_ms}')::bigint",
+    "(operation #>> '{timestamp,counter}')::bigint",
+    'replica_id COLLATE "C"',
+    "seq",
 )
-"""
-_NEWEST_FIRST = " ORDER BY wall_ms DESC, counter DESC, replica_id DESC, seq DESC"
-# Neither true nor false if the trip does not have that operation.
-_IS_OLDER = """
-(wall_ms, counter, replica_id, seq) < (
-  SELECT wall_ms, counter, replica_id, seq FROM compared
-  WHERE replica_id = %(replica_id)s AND seq = %(seq)s
-)
-"""
+_PRECEDENCE = ", ".join(_ORDER)
+_NEWEST_FIRST = ", ".join([each + " DESC" for each in _ORDER])
+_IS_OLDER: LiteralString = f"AND ({_PRECEDENCE}) < (%s, %s, %s, %s)"
+_IS_NEWER: LiteralString = f"AND ({_PRECEDENCE}) > (%s, %s, %s, %s)"
+
+type Precedence = tuple[int, int, str, int]
 
 
 class RejectedError(Exception):
@@ -202,41 +197,128 @@ def newest_format(operations: Sequence[Mapping[str, Any]]) -> int:
     return max((operation["format_version"] for operation in operations), default=1)
 
 
-async def read_newest_operations(
-    connection: AsyncConnection, trip_id: str, before: OperationId | None = None
-) -> list[dict[str, object]]:
-    """One page of a trip's operations, or of those older than this one, newest first."""
-    older = "" if before is None else " WHERE " + _IS_OLDER
-    cursor = await connection.execute(
-        _COMPARED + "SELECT operation FROM compared" + older + _NEWEST_FIRST + " LIMIT %(limit)s",
-        {
-            "trip_id": trip_id,
-            "limit": OPERATIONS_PER_PAGE,
-            **({} if before is None else asdict(before)),
-        },
+@dataclass(frozen=True)
+class HistoryPage:
+    # Newest first.
+    operations: list[dict[str, object]]
+    has_older: bool
+
+
+async def read_newest_page(connection: AsyncConnection, trip_id: str) -> HistoryPage:
+    return _page_of(await _read_newest_first(connection, trip_id, "", [], OPERATIONS_PER_PAGE + 1))
+
+
+async def read_page_before(
+    connection: AsyncConnection, trip_id: str, newer: OperationId
+) -> HistoryPage:
+    """The operations that come just before this one. Empty if the trip does not have it."""
+    found = await _find(connection, trip_id, newer)
+    if found is None:
+        return HistoryPage([], has_older=False)
+    _, precedence = found
+    return _page_of(
+        await _read_newest_first(
+            connection, trip_id, _IS_OLDER, precedence, OPERATIONS_PER_PAGE + 1
+        )
     )
-    return [operation for (operation,) in await cursor.fetchall()]
 
 
-async def read_operations_back_to(
+async def read_page_back_to(
     connection: AsyncConnection, trip_id: str, oldest: OperationId
+) -> HistoryPage:
+    """This operation and the newer ones, or only the newest of those if there are many.
+
+    It comes last in any case, because a board of an earlier version goes on from the last one.
+    """
+    found = await _find(connection, trip_id, oldest)
+    if found is None:
+        return HistoryPage([], has_older=False)
+    operation, precedence = found
+    newer = await _read_newest_first(
+        connection, trip_id, _IS_NEWER, precedence, MAX_UNPAGED_OPERATIONS
+    )
+    older = await _read_newest_first(connection, trip_id, _IS_OLDER, precedence, 1)
+    return HistoryPage([*newer, operation], has_older=bool(older))
+
+
+async def read_missing(
+    connection: AsyncConnection,
+    trip_id: str,
+    stored: Mapping[str, int],
+    held: Mapping[str, int],
 ) -> list[dict[str, object]]:
-    """This operation and every newer one, newest first."""
+    """Some of what the first version vector covers and the second does not.
+
+    Those of one replica are the next ones after what is held, so the rest can be asked for later.
+    """
+    # Exactly those rows, so that it never matters how long the trip is.
+    wanted: list[tuple[str, int, int]] = []
+    room = MAX_UNPAGED_OPERATIONS
+    for replica_id, last in stored.items():
+        first = held.get(replica_id, 0) + 1
+        if room and first <= last:
+            count = min(room, last - first + 1)
+            wanted.append((replica_id, first, first + count - 1))
+            room -= count
     cursor = await connection.execute(
-        _COMPARED + "SELECT operation FROM compared WHERE NOT " + _IS_OLDER + _NEWEST_FIRST,
-        {"trip_id": trip_id, **asdict(oldest)},
+        """
+        SELECT operation
+        FROM unnest(%s::text[], %s::bigint[], %s::bigint[]) AS wanted (replica_id, first, last)
+        CROSS JOIN LATERAL (
+          SELECT operation FROM operations
+          WHERE trip_id = %s AND operations.replica_id = wanted.replica_id
+            AND seq BETWEEN first AND last
+          -- Keeps Postgres from reading the whole trip once and comparing it with what is wanted.
+          ORDER BY seq LIMIT %s
+        ) AS found
+        """,
+        [
+            *([each[column] for each in wanted] for column in range(3)),
+            trip_id,
+            MAX_UNPAGED_OPERATIONS,
+        ],
     )
     return [operation for (operation,) in await cursor.fetchall()]
 
 
-async def has_older_operations(
-    connection: AsyncConnection, trip_id: str, than: OperationId
-) -> bool:
+def _page_of(operations: list[dict[str, object]]) -> HistoryPage:
+    """A page from one operation more than fits, if there are that many."""
+    return HistoryPage(operations[:OPERATIONS_PER_PAGE], len(operations) > OPERATIONS_PER_PAGE)
+
+
+async def _read_newest_first(
+    connection: AsyncConnection,
+    trip_id: str,
+    condition: LiteralString,
+    compared_with: Sequence[object],
+    limit: int,
+) -> list[dict[str, object]]:
+    # Where most trips are short, Postgres expects that of a long one too, and would rather sort
+    # all of it than follow the index. This lasts until the transaction ends.
+    await connection.execute("SET LOCAL enable_sort = off")
     cursor = await connection.execute(
-        _COMPARED + "SELECT FROM compared WHERE " + _IS_OLDER + " LIMIT 1",
-        {"trip_id": trip_id, **asdict(than)},
+        f"""
+        SELECT operation FROM operations
+        WHERE trip_id = %s {condition} ORDER BY {_NEWEST_FIRST} LIMIT %s
+        """,
+        [trip_id, *compared_with, limit],
     )
-    return await cursor.fetchone() is not None
+    return [operation for (operation,) in await cursor.fetchall()]
+
+
+async def _find(
+    connection: AsyncConnection, trip_id: str, operation_id: OperationId
+) -> tuple[dict[str, object], Precedence] | None:
+    # On its own, because a comparison with a subquery cannot use the index.
+    cursor = await connection.execute(
+        f"""
+        SELECT operation, {_PRECEDENCE} FROM operations
+        WHERE trip_id = %s AND replica_id = %s AND seq = %s
+        """,
+        [trip_id, operation_id.replica_id, operation_id.seq],
+    )
+    row = await cursor.fetchone()
+    return None if row is None else (row[0], row[1:])
 
 
 async def _lock_replica(connection: AsyncConnection, trip_id: str, replica_id: str) -> None:

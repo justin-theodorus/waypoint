@@ -40,10 +40,15 @@ export interface HistoryPage {
   /** Newest first. */
   operations: unknown[]
   has_older: boolean
+  /** What was stored at the time. Only the newest page has it. */
+  version_vector?: Record<string, number>
 }
 
-/** Which part of a history to read, by the text of an operation ID. */
-export type HistoryRange = { before: string } | { back_to: string }
+export interface MissingHistory {
+  operations: unknown[]
+  /** How many more there are, to be asked for next. */
+  left_count: number
+}
 
 type Method = 'GET' | 'POST' | 'PATCH' | 'DELETE'
 
@@ -88,9 +93,13 @@ export const getMembers = (tripId: string) => request<Member[]>(`/api/trips/${tr
 export const getMemberNames = (tripId: string) =>
   request<MemberName[]>(`/api/trips/${tripId}/member-names`)
 
-/** The newest page without a range, also for viewers. */
-export const getHistory = (tripId: string, range?: HistoryRange) =>
-  request<HistoryPage>(`/api/trips/${tripId}/history?${new URLSearchParams({ ...range })}`)
+/** The newest page, or the one before the operation with this ID as text. Also for viewers. */
+export const getHistory = (tripId: string, before?: string) =>
+  request<HistoryPage>(`/api/trips/${tripId}/history${before ? `?before=${before}` : ''}`)
+
+/** What came after this version vector, or the first part of it, in no particular order. */
+export const getMissingHistory = (tripId: string, versionVector: Record<string, number>) =>
+  request<MissingHistory>(`/api/trips/${tripId}/history/missing`, { version_vector: versionVector })
 
 export const changeRole = (tripId: string, memberId: string, role: InvitedRole) =>
   request<void>(`/api/trips/${tripId}/members/${memberId}`, { role }, 'PATCH')

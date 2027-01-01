@@ -37,7 +37,7 @@ from waypoint_server.history import (
 from waypoint_server.members import Role, lock_role
 from waypoint_server.metrics import CAUGHT_UP_OPERATIONS, CONNECTIONS, RECONNECTS, CatchUpReason
 from waypoint_server.presence import Pointer, Presence, Target
-from waypoint_server.rate_limit import ConnectionLimit
+from waypoint_server.rate_limit import ConnectionLimit, OperationPace, OperationPaces
 from waypoint_server.rooms import (
     MAX_OPERATIONS_PER_MESSAGE,
     ClosingError,
@@ -76,6 +76,7 @@ def sync_routes(
 ) -> APIRouter:
     router = APIRouter()
     limit = ConnectionLimit(connections_per_second)
+    paces = OperationPaces()
 
     @router.websocket("/api/sync")
     async def sync(
@@ -99,8 +100,8 @@ def sync_routes(
                 tasks.create_task(connection.write())
                 try:
                     session = await _authenticate(postgres, waypoint_session)
-                    with _ending_with(session, connection):
-                        await _serve(connection, session)
+                    with _ending_with(session, connection), paces.of(session.user) as pace:
+                        await _serve(connection, session, pace)
                 except WebSocketDisconnect:
                     pass
                 except ClosingError as error:
@@ -110,7 +111,7 @@ def sync_routes(
                 finally:
                     connection.finish()
 
-    async def _serve(connection: Connection, session: Session) -> None:
+    async def _serve(connection: Connection, session: Session, pace: OperationPace) -> None:
         user = session.user
         hello = _read_hello(await connection.receive())
         trip_id = hello.trip_id
@@ -148,6 +149,9 @@ def sync_routes(
                     connection.ask_to_update()
             snapshots.note_opened(trip_id, catch_up)
             while not connection.is_finished:
+                # Before reading, so that what is too fast waits in the network and not in memory.
+                if seconds := pace.seconds_to_wait():
+                    await connection.pause(seconds)
                 message = await connection.receive()
                 received_at = time.time()
                 # It may still have a lot to read before the connection closes.
@@ -159,8 +163,13 @@ def sync_routes(
                     rooms.show_presence(trip_id, connection, user, _read_presence(message))
                 else:
                     values = _read_ops(message)
-                    with start_trace("accept operations", received_at, operations=len(values)):
-                        await _accept(connection, trip_id, user, values, received_at)
+                    pace.note(len(values))
+                    async with pace.turn:
+                        # The session may have expired while it waited.
+                        if connection.is_finished:
+                            break
+                        with start_trace("accept operations", received_at, operations=len(values)):
+                            await _accept(connection, trip_id, user, values, received_at)
         finally:
             rooms.leave(trip_id, connection)
 

@@ -11,12 +11,15 @@ from waypoint_core import Operation, OperationId, Replica
 
 from waypoint_server.history import append_operations, now_ms
 from waypoint_server.members import Role, add_member
+from waypoint_server.rate_limit import RateLimit, UserLimits
 from waypoint_server.sessions import RequireUser
 from waypoint_server.snapshots import CatchUp, load_replica, read_catch_up
 from waypoint_server.users import User, new_id
 
 MAX_DAYS = 60
 MAX_TITLE_LENGTH = 100
+# The load test has one user create up to about 60 trips in a row.
+NEW_TRIPS = RateLimit("trips", 100, 60 * 60, "You have created many trips.")
 
 type Title = Annotated[
     str,
@@ -47,7 +50,9 @@ class Trip(BaseModel):
     role: Role
 
 
-def trip_routes(postgres: AsyncConnectionPool, require_user: RequireUser) -> APIRouter:
+def trip_routes(
+    postgres: AsyncConnectionPool, require_user: RequireUser, limits: UserLimits
+) -> APIRouter:
     router = APIRouter(prefix="/api/trips")
 
     @router.get("")
@@ -59,6 +64,7 @@ def trip_routes(postgres: AsyncConnectionPool, require_user: RequireUser) -> API
 
     @router.post("", status_code=status.HTTP_201_CREATED)
     async def create_trip(body: NewTrip, user: Annotated[User, Depends(require_user)]) -> Trip:
+        await limits.spend(NEW_TRIPS, user)
         trip = Trip(id=new_id(), role="owner", **body.model_dump())
         async with postgres.connection() as connection:
             await _save_trip(connection, trip, user)
