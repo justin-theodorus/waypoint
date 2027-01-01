@@ -35,7 +35,7 @@ One member's current yes or no on one stop. A member holds at most one vote per 
 _Avoid_: Like, score, count
 
 **Full**:
-Said of a trip that takes no more operations. It can still be read, shared and deleted, but not made smaller.
+Said of a trip that has as many operations as it can take. The board stops changing it a little earlier than the server, so that what was made offline still arrives. It can still be read, shared and deleted, but not made smaller.
 _Avoid_: Closed, archived, locked
 
 ### People

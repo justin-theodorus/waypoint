@@ -1,12 +1,12 @@
 # A trip has a largest number of operations
 
-The server stores at most 25,000 operations of a trip. Without a limit, one member with a script could make a trip that nobody can open any more, and everybody has to open all of it. The board stops at 20,000 and warns from 19,000, so the difference is room for what people did offline: five of them can each come back with 1,000 operations after the board has stopped everyone else.
+The server stores at most 25,000 operations of a trip. Everyone on a trip has to open all of it, and without a limit it could grow until that is slow for all of them. The board stops at 20,000 and warns from 19,000, so the difference is room for what people did offline: five of them can each come back with 1,000 operations after the board has stopped everyone else.
 
 A real trip stays far below that. Two weeks with ten stops a day, each changed ten times, are about 1,400 operations.
 
 ## Why 25,000
 
-A trip of that size still opens in about a second. `scripts/with-services.sh pnpm --filter @waypoint/board measure:open` measures it. These are medians of 3 runs in Chromium 161 on an Apple M4, taken while other work kept the machine busy (load average 23 with 10 processors). They are provisional, and a quiet machine should be faster:
+A trip of that size still opens in about a second. `scripts/with-services.sh pnpm --filter @waypoint/board measure:open` measures it. These are medians of 3 runs in Chromium 161 on an Apple M4, taken while other work kept the machine busy (load average 23 with 10 processors). They are provisional, and a quiet machine should be faster. No phone was measured:
 
 | Trip | Opened for the first time | Opened from the copy in the browser | List of trips |
 | --- | --- | --- | --- |
@@ -34,9 +34,13 @@ Two servers must not pass the limit together. While a trip has room, those that 
 
 ## Consequences
 
-Past half of the limit, operations of one trip are stored one after the other.
+Past half of the limit, operations of one trip are stored one after the other. A server that loses its network while it stores some would keep everyone else waiting, so Postgres ends its transaction after ten seconds of silence. Only those who add operations wait for each other, so a viewer who sends some again and again holds nobody up.
 
-The limit says nothing about bytes. Each operation has a limit of its own, so a trip has an upper bound, but a trip of very long notes takes longer to open than the table says.
+Any editor can fill a trip with a script, and removing them afterwards does not make room. They could also delete everything on it, but that can be restored.
+
+The limit says nothing about bytes. An operation can have 32 KiB, so a changed app could still make a trip of hundreds of megabytes, which may be too large to open. In the app that takes far more effort, because a trip has at most 500 stops at a time.
+
+Apps from before the limit do not stop at 20,000. They can use up the room that is meant for what was made offline.
 
 More than 5,000 operations made offline can still be rejected, even though the board allowed them. The server may also take the first part of a change that consists of two operations, such as a new stop but not its name.
 

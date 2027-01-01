@@ -11,7 +11,7 @@ How to set up a checkout, run the checks and start the parts one by one. To only
 | `core/vectors` | Test vectors that both cores must pass |
 | `server` | Sync server, FastAPI (`waypoint_server`), and in `server/loadtest` its load test |
 | `board` | Trip board, React and Vite (`@waypoint/board`) |
-| `server/simulation` | Simulated members, on the Python core and the real protocol, the users and trips of the chaos and load tests, and the sample trip |
+| `server/simulation` | Simulated members, on the Python core and the real protocol, the users and trips of the chaos and load tests, trips with a long history, and the sample trip |
 | `server/chaos` | Chaos tests |
 | `compose.yaml`, `compose.try.yaml` | Postgres, Redis and the servers in Docker, and everything together with the sample trip |
 | `deploy` | Container images of the server and of the board, the proxy in front of both, and the setup of Prometheus, Tempo, Grafana and Toxiproxy. `deploy/kind` runs the servers on Kubernetes |
