@@ -110,7 +110,7 @@ This was measured on 2 January 2027, on AWS and on an iPhone. [docs/measurements
 | How long until everyone on a trip has an edit? | Under 200 ms for 99 of 100 edits, with 20 editors | **Met.** 6 ms in each of five runs, without the way through the internet |
 | How many editors and trips can the servers take? | None, the limit was to be found | 170 to 180 editors on one trip, or 240 to 260 trips with five editors each, on two sync servers. Everyone makes a change every second |
 | How long do 1,000 offline operations take to merge into a trip of 10,000? | Under 1 second on an iPhone | **Met.** 32 and 35 ms on an iPhone 15 Pro Max, the medians of five runs each. This is the replica that receives the operations, not the one that was offline |
-| Does an acknowledged operation survive when servers are killed? | All of them | TODO-CHAOS |
+| Does an acknowledged operation survive when servers are killed? | All of them | **Met.** 40 servers were killed while 20 people edited, and Postgres and Redis 40 times each. None of 480,167 operations was missing |
 | How much does a trip store? | None, to be reported | About 400 bytes for each operation. A snapshot is about three quarters as large as the operations it stands for |
 
 ## Read more

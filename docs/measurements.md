@@ -8,7 +8,7 @@ Waypoint is an app in which a group plans a trip together. Everyone has a comple
 | [How many editors can one trip take?](#how-many-editors-one-trip-takes) | None, the limit was to be found | 170 to 180 editors who each make a change every second |
 | [How many trips can the servers take?](#how-many-trips-the-servers-take) | None, the limit was to be found | 240 to 260 trips of five such editors, all at once |
 | [How long do 1,000 offline operations take to merge into a trip of 10,000?](#how-long-a-large-offline-session-takes-to-merge) | Under 1 second on an iPhone | **Met.** 32 and 35 ms on an iPhone 15 Pro Max |
-| [Does an acknowledged operation survive when servers are killed?](#what-survives-when-things-break) | All of them | TODO-CHAOS |
+| [Does an acknowledged operation survive when servers are killed?](#what-survives-when-things-break) | All of them | **Met.** 40 servers were killed, and none of 480,167 operations was missing |
 | [Do all replicas end up with the same trip?](#whether-replicas-converge) | Every random run | TODO-CONVERGENCE |
 | [How much does a trip store?](#how-much-a-trip-stores) | None, to be reported | 397 bytes for each operation. A snapshot is 71 to 77% of the size of the operations |
 
@@ -143,11 +143,56 @@ Sizes are JSON text, as a replica gets it. A snapshot saves only about a quarter
 
 ## What survives when things break
 
-TODO-CHAOS
+Once a server has told someone that a change is stored, the change must never get lost, whatever fails after that. So the chaos tests kill servers and databases and cut connections, while 20 simulated people edit a trip on 3 sync servers with 2 changes per second each. Some of them lose their network meanwhile, go on editing and come back. Afterwards, every operation that a server had acknowledged must be in Postgres, and every replica must show the same trip, also a new one.
+
+Each fault lasted at least 30 seconds, and each scenario ran 20 times, each time on a new trip. Every run passed:
+
+| What was broken, on Docker Compose | Runs passed | Operations made and acknowledged | Of them made offline | Connections lost |
+| --- | --- | --- | --- | --- |
+| The server with the most people was killed | 20 of 20 | 29,090 | 5,926 | 126 |
+| Postgres was killed | 20 of 20 | 36,952 | 7,727 | 280 |
+| Redis was killed | 20 of 20 | 28,324 | 5,863 | 0 |
+| Every connection was slow | 20 of 20 | 28,539 | 5,766 | 0 |
+| Messages got lost, on four routes in turn | 20 of 20 | 112,961 | 24,265 | 780 |
+| Connections were cut again and again, on three routes in turn | 20 of 20 | 118,631 | 25,434 | 2,549 |
+| **Together** | **120 of 120** | **354,497** | **74,981** | **3,735** |
+
+The same with the servers on Kubernetes, in a kind cluster on the same machine. There, 3 servers were also stopped and replaced one after another, as when a new version comes out:
+
+| What was broken, on Kubernetes | Runs passed | Operations made and acknowledged | Of them made offline | Connections lost |
+| --- | --- | --- | --- | --- |
+| The server with the most people was killed | 20 of 20 | 30,093 | 6,342 | 132 |
+| Postgres was killed | 20 of 20 | 28,268 | 5,902 | 271 |
+| Redis was killed | 20 of 20 | 28,082 | 5,797 | 0 |
+| Every server was stopped and replaced in turn | 20 of 20 | 39,227 | 8,347 | 281 |
+| **Together** | **80 of 80** | **125,670** | **26,388** | **684** |
+
+In all, **40 servers were killed**, 20 in each table, and Postgres and Redis 40 times each.
+
+[operating.md](operating.md#break-the-servers) says what each scenario does and checks. The target is **met**: none of the 480,167 acknowledged operations was missing. These tests show what survives, and not how fast it is. Everything ran on the load generator, in stacks of their own, and the hosted servers were not touched. At the same time the convergence runs below were going on, but on the other machine.
+
+```sh
+cd /opt/waypoint   # in deploy/aws/stack.sh shell load
+uv run python -m server.chaos --rounds 20 --fault-seconds 30 --members 20 --servers 3
+uv run python -m server.chaos --kubernetes --rounds 20 --fault-seconds 30 --members 20 --servers 3
+```
 
 ## Whether replicas converge
 
+Every copy of a trip must show the same plan in the end, whoever changed what and in whatever order the changes arrived. One test run makes random changes on three replicas and delivers them in random orders, some of them twice and some clocks wrong. Then it checks that all replicas show the same trip. This was repeated as often as the machine could in about 7 hours:
+
 TODO-CONVERGENCE
+
+The runs differ because each one is random. In the second row, some of the replicas run in Python and some in TypeScript, which is what browsers use, and they exchange operations and snapshots. A run that did not converge would have ended the command and shown how to repeat it. No number of random runs proves that there is no mistake left, but it makes a common one very unlikely.
+
+Both ran at the same time on the server machine, which did nothing else meanwhile but keep the hosted version up, with Python 3.13.14, Hypothesis 6.179.0 and Node.js 24.24.0:
+
+```sh
+uv run python core/python/tests/converge.py 4000000 --jobs 6
+uv run python core/python/tests/converge.py 1000000 --jobs 2 --both-languages
+```
+
+The commit that was measured did not have `--both-languages` yet. There, a line of Python around `converge.py` chose the same test, and everything else was the same.
 
 ## How long a large offline session takes to merge
 
@@ -195,5 +240,7 @@ WAYPOINT_RUNS=9 scripts/with-services.sh pnpm --filter @waypoint/board measure:o
 It ran in the container `mcr.microsoft.com/playwright:v1.66.1-noble`, because Playwright has no browsers for Amazon Linux.
 
 ## What it cost
+
+Both machines ran only for this, at the [prices in aws.md](aws.md#what-it-costs). The load generator was up for 4.3 hours, which is 0.83 dollars.
 
 TODO-COST
