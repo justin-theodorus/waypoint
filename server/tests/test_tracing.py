@@ -176,6 +176,9 @@ def test_traces_name_nobody_and_nothing_of_a_trip(
     trip_id = create_trip(server, ada)
     add_member(trip_id, vera, "viewer")
     assert server.client(ada).get(f"/api/trips/{trip_id}/members").status_code == 200
+    name = {"display_name": "Countess"}
+    response = server.client(ada).put(f"/api/users/{ada.id}/display-name", json=name)
+    assert response.status_code == 200
 
     with join_trip(server, ada, trip_id) as author, join_trip(server, vera, trip_id) as viewer:
         accepted = author.replica.set_trip_field("name", "Secret surprise", now_ms=now_ms())
@@ -200,7 +203,7 @@ def test_traces_name_nobody_and_nothing_of_a_trip(
     assert {span.error for span in failed} == {"AdminShutdown"}
     private = [
         *(trip_id, accepted.id.replica_id, rejected.id.replica_id),
-        *("Secret", "Porto", TRIP["name"], TRIP["destination"], TRIP["start_date"]),
+        *("Countess", "Secret", "Porto", TRIP["name"], TRIP["destination"], TRIP["start_date"]),
         *("SELECT", "INSERT", "lovelace", str(code_client.cookies["waypoint_session"])),
         *(urlsplit(postgres_url).netloc, urlsplit(redis_url).netloc),
     ]

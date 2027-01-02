@@ -2,10 +2,9 @@ import asyncio
 import logging
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
-from typing import Annotated
 
 import psycopg
-from fastapi import Depends, FastAPI, Request, Response, status
+from fastapi import FastAPI, Request, Response, status
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, PlainTextResponse
 from psycopg_pool import AsyncConnectionPool
@@ -25,7 +24,7 @@ from waypoint_server.snapshots import SnapshotBuilder
 from waypoint_server.sync import sync_routes
 from waypoint_server.tracing import export_traces
 from waypoint_server.trips import trip_routes
-from waypoint_server.users import User
+from waypoint_server.user_routes import user_routes
 
 HEALTH_CHECK_TIMEOUT_SECONDS = 2
 POSTGRES_CONNECTIONS = 10
@@ -82,14 +81,11 @@ def create_app() -> FastAPI:
     require_user = user_requirement(postgres)
     limits = UserLimits(redis)
     app.include_router(sign_in_routes(postgres, redis, settings, rooms))
+    app.include_router(user_routes(postgres, require_user, limits))
     app.include_router(trip_routes(postgres, require_user, limits))
     app.include_router(sharing_routes(postgres, require_user, rooms))
     app.include_router(history_routes(postgres, require_user, limits))
     app.include_router(sync_routes(postgres, rooms, snapshots, settings.connections_per_second))
-
-    @app.get("/api/me")
-    async def me(user: Annotated[User, Depends(require_user)]) -> User:
-        return user
 
     @app.middleware("http")
     async def forbid_caching(

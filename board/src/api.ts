@@ -1,6 +1,8 @@
 export interface User {
   id: string
   email: string
+  /** What they chose for others to see. Missing if they chose nothing. */
+  display_name?: string
 }
 
 export interface NewTrip {
@@ -50,11 +52,11 @@ export interface MissingHistory {
   left_count: number
 }
 
-type Method = 'GET' | 'POST' | 'PATCH' | 'DELETE'
+type Method = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'
 
 const UNAUTHORIZED = 401
 /** So that a network without a way out does not keep someone waiting for minutes. */
-const SIGN_OUT_TIMEOUT_MS = 10_000
+const ANSWER_TIMEOUT_MS = 10_000
 const INVALID_INPUT = 422
 const NO_CONTENT = 204
 const UNEXPECTED = 'Something went wrong. Try again.'
@@ -71,6 +73,15 @@ export class ApiError extends Error {
 
 export const getMe = () => request<User>('/api/me')
 
+/** Null removes it. It fails if someone else has signed in meanwhile. */
+export const setDisplayName = (userId: string, name: string | null) =>
+  request<User>(
+    `/api/users/${userId}/display-name`,
+    { display_name: name },
+    'PUT',
+    AbortSignal.timeout(ANSWER_TIMEOUT_MS),
+  )
+
 export const askForCode = (email: string) =>
   request<{ challenge: string }>('/api/sign-in/codes', { email })
 
@@ -79,7 +90,7 @@ export const enterCode = (challenge: string, code: string) =>
 
 /** Also works when the session has ended already. */
 export const endSession = () =>
-  request<void>('/api/sign-in', undefined, 'DELETE', AbortSignal.timeout(SIGN_OUT_TIMEOUT_MS))
+  request<void>('/api/sign-in', undefined, 'DELETE', AbortSignal.timeout(ANSWER_TIMEOUT_MS))
 
 export const getTrips = () => request<Trip[]>('/api/trips')
 

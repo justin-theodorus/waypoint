@@ -1,5 +1,14 @@
-import { useEffect, useState } from 'react'
-import { ApiError, createTrip, getMe, getTrips, type NewTrip, type Trip } from '@/api'
+import { useEffect, useRef, useState } from 'react'
+import {
+  ApiError,
+  createTrip,
+  getMe,
+  getTrips,
+  type NewTrip,
+  setDisplayName,
+  type Trip,
+  type User,
+} from '@/api'
 import { onTripGone, readTrips, saveTrips } from '@/offline/savedUser'
 
 const RETRY_DELAY_MS = 2_000
@@ -10,6 +19,8 @@ interface Options {
   readonly openTripId: string | undefined
   readonly signIns: number
   readonly onSignedOut: () => void
+  /** Called with who the user is, as the server says. */
+  readonly onUserRead: (user: User) => void
 }
 
 export type UserTrips = ReturnType<typeof useTrips>
@@ -19,7 +30,7 @@ export type UserTrips = ReturnType<typeof useTrips>
  *
  * Use it on every page, so that the list is there without a network whatever was opened before.
  */
-export function useTrips({ userId, openTripId, signIns, onSignedOut }: Options) {
+export function useTrips({ userId, openTripId, signIns, onSignedOut, onUserRead }: Options) {
   const [trips, setTrips] = useState<readonly Trip[] | null>(null)
   /** The last list that the server gave this page, and never a saved one. */
   const [listed, setListed] = useState<readonly Trip[] | null>(null)
@@ -27,6 +38,8 @@ export function useTrips({ userId, openTripId, signIns, onSignedOut }: Options) 
   const [problem, setProblem] = useState<string | null>(null)
   /** Goes up when the list has to be read again on the same page. */
   const [refreshes, setRefreshes] = useState(0)
+  /** Goes up when the user's name begins to change and when it has changed. */
+  const nameChangeCount = useRef(0)
 
   useEffect(() => {
     let isOver = false
@@ -45,6 +58,7 @@ export function useTrips({ userId, openTripId, signIns, onSignedOut }: Options) 
     }
 
     async function ask() {
+      const nameChangesBefore = nameChangeCount.current
       try {
         const [listed, me] = await Promise.all([getTrips(), getMe()])
         if (isOver) return
@@ -53,6 +67,8 @@ export function useTrips({ userId, openTripId, signIns, onSignedOut }: Options) 
           onSignedOut()
           return
         }
+        // An answer from before the name was changed may still have the old one.
+        if (nameChangeCount.current === nameChangesBefore) onUserRead(me)
         setTrips(listed)
         setListed(listed)
         setProblem(null)
@@ -65,7 +81,7 @@ export function useTrips({ userId, openTripId, signIns, onSignedOut }: Options) 
         else retrying = setTimeout(() => void ask(), RETRY_DELAY_MS)
       }
     }
-  }, [userId, openTripId, signIns, refreshes, onSignedOut])
+  }, [userId, openTripId, signIns, refreshes, onSignedOut, onUserRead])
 
   useEffect(() => {
     const refresh = () => setRefreshes((now) => now + 1)
@@ -102,6 +118,21 @@ export function useTrips({ userId, openTripId, signIns, onSignedOut }: Options) 
         )
         setTrips(byStartDate)
         keep(userId, byStartDate)
+      } catch (error) {
+        if (error instanceof ApiError && error.isSignedOut) onSignedOut()
+        throw error
+      }
+    },
+    /** Change the user's display name, or remove it with null. Throws an ApiError too. */
+    renameUser: async (name: string | null) => {
+      nameChangeCount.current += 1
+      const change = nameChangeCount.current
+      try {
+        const user = await setDisplayName(userId, name)
+        // The answer to an earlier change can come last.
+        if (nameChangeCount.current !== change) return
+        nameChangeCount.current += 1
+        onUserRead(user)
       } catch (error) {
         if (error instanceof ApiError && error.isSignedOut) onSignedOut()
         throw error

@@ -117,7 +117,12 @@ function OpenTrip({
             </p>
           )}
           {isSharing && role === 'owner' && (
-            <Sharing key={signIns} tripId={tripId} onSignedOut={onSignedOut} />
+            <Sharing
+              key={signIns}
+              tripId={tripId}
+              isConnected={connection !== 'offline'}
+              onSignedOut={onSignedOut}
+            />
           )}
           {isEditor && <ChangeLimit operationCount={operationCount} isOwner={role === 'owner'} />}
           <Tabs

@@ -7,12 +7,13 @@ import { useSharing } from '@/sharing/useSharing'
 
 interface Props {
   tripId: string
+  isConnected: boolean
   onSignedOut: () => void
 }
 
 /** Where the owner invites people, changes their roles and removes them. */
-export function Sharing({ tripId, onSignedOut }: Props) {
-  const sharing = useSharing(tripId, onSignedOut)
+export function Sharing({ tripId, isConnected, onSignedOut }: Props) {
+  const sharing = useSharing(tripId, isConnected, onSignedOut)
   const { loaded, newLink, error } = sharing
 
   if (loaded.status === 'failed') {

@@ -36,7 +36,7 @@ export function HistoryItem({ entry, nameOf, onRestore, hasRoom }: Props) {
     >
       <div className="flex min-w-0 grow flex-col gap-1">
         <p className="break-words">
-          <span className="font-medium">{nameOf(author)}</span> {action}
+          <bdi className="font-medium">{nameOf(author)}</bdi> {action}
         </p>
         <Moment wallMs={wallMs} />
         {value !== null && <LongText text={value} />}
@@ -44,8 +44,9 @@ export function HistoryItem({ entry, nameOf, onRestore, hasRoom }: Props) {
         {replacement && (
           <div className="mt-1 border-l-2 pl-3 text-muted-foreground">
             <p className="break-words">
-              {nameOf(replacement.author)} {replacement.value === null ? 'removed' : 'replaced'}{' '}
-              this, <Moment wallMs={replacement.wallMs} />
+              <bdi>{nameOf(replacement.author)}</bdi>{' '}
+              {replacement.value === null ? 'removed' : 'replaced'} this,{' '}
+              <Moment wallMs={replacement.wallMs} />
             </p>
             {replacement.value !== null && <LongText text={replacement.value} />}
           </div>

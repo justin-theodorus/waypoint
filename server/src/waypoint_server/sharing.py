@@ -84,7 +84,7 @@ def sharing_routes(
             for member_id in former_ids:
                 await rooms.recheck_access(trip_id, member_id)
 
-    @router.get("/trips/{trip_id}/members")
+    @router.get("/trips/{trip_id}/members", response_model_exclude_none=True)
     async def list_members(trip_id: Id, user: Annotated[User, signed_in]) -> list[Member]:
         async with postgres.connection() as connection:
             await _require_owner(connection, trip_id, user)
