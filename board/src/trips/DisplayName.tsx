@@ -55,7 +55,10 @@ function DisplayNameForm({ user, onRename, onClose }: Props & { onClose: () => v
     onClose()
   })
 
-  useEffect(() => input.current?.select(), [])
+  useEffect(() => {
+    input.current?.focus()
+    input.current?.select()
+  }, [])
 
   return (
     <Card>

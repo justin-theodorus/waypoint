@@ -19,7 +19,7 @@ interface Props {
 }
 
 export function Trips({ user, list, hasUnsent }: Props) {
-  const { trips, problem, retry, create, rename } = list
+  const { trips, problem, retry, create, renameUser } = list
   const [isCreating, setIsCreating] = useState(false)
 
   async function createAndClose(newTrip: NewTrip) {
@@ -39,7 +39,7 @@ export function Trips({ user, list, hasUnsent }: Props) {
           {trips && !isCreating && <Button onClick={() => setIsCreating(true)}>New trip</Button>}
         </div>
       </div>
-      <DisplayName user={user} onRename={rename} />
+      <DisplayName user={user} onRename={renameUser} />
       <NotAcceptedChanges userId={user.id} />
       {problem && !trips && <LoadError message={problem} onRetry={retry} />}
       {problem && trips && (

@@ -25,15 +25,23 @@ export async function saveUser(user: User): Promise<void> {
   )
 }
 
-/** Save who it is and their display name, unless both are known already. */
+/** Save who it is, unless that is known already. */
 export async function noteUser(user: User): Promise<void> {
   await transact('strict', async (transaction) => {
     const store = transaction.objectStore('user')
+    if ((await store.get(CURRENT))?.id !== user.id) await store.put(withoutNote(user), CURRENT)
+  })
+}
+
+/** Save the user's display name, unless someone else has signed in meanwhile. */
+export async function saveDisplayName(user: User): Promise<void> {
+  await transact('relaxed', async (transaction) => {
+    const store = transaction.objectStore('user')
     const saved = await store.get(CURRENT)
-    if (saved?.id === user.id && saved.display_name === user.display_name) return
+    if (saved?.id !== user.id || saved.display_name === user.display_name) return
     // They may want to sign out, which a new name does not change.
-    const isSigningOut = saved?.id === user.id && saved.isSigningOut
-    await store.put({ ...withoutNote(user), ...(isSigningOut && { isSigningOut }) }, CURRENT)
+    const note = saved.isSigningOut ? { isSigningOut: true } : {}
+    await store.put({ ...withoutNote(user), ...note }, CURRENT)
   })
 }
 
@@ -74,7 +82,7 @@ export async function noteSigningOut(user: User, agreedCount: number): Promise<C
     const store = transaction.objectStore('user')
     const saved = await store.get(CURRENT)
     if (saved && saved.id !== user.id) return 'someone-else'
-    await store.put({ ...user, isSigningOut: true }, CURRENT)
+    await store.put({ ...withoutNote(user), isSigningOut: true }, CURRENT)
     return 'noted'
   })
 }

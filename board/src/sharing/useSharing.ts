@@ -29,7 +29,7 @@ type Loaded =
   | { status: 'ready'; access: Access }
 
 /** Who is on a trip and which links are open, with what its owner can change about that. */
-export function useSharing(tripId: string, onSignedOut: () => void) {
+export function useSharing(tripId: string, isConnected: boolean, onSignedOut: () => void) {
   const [loaded, setLoaded] = useState<Loaded>({ status: 'loading' })
   const [newLink, setNewLink] = useState<NewLink | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -38,6 +38,19 @@ export function useSharing(tripId: string, onSignedOut: () => void) {
     if (loaded.status === 'loading') void loadAccess(tripId).then(setLoaded)
     if (loaded.status === 'signed-out') onSignedOut()
   }, [loaded.status, tripId, onSignedOut])
+
+  // A panel that stays open shows new names after a reconnect, as the rest of the trip does.
+  useEffect(() => {
+    if (!isConnected) return
+    let isOver = false
+    getMembers(tripId).then(
+      (members) => !isOver && setLoaded((now) => withNamesOf(members, now)),
+      (error: unknown) => console.error('The names of the members could not be loaded', error),
+    )
+    return () => {
+      isOver = true
+    }
+  }, [tripId, isConnected])
 
   function update(change: (access: Access) => Access) {
     setLoaded((now) => (now.status === 'ready' ? { ...now, access: change(now.access) } : now))
@@ -91,6 +104,17 @@ export function useSharing(tripId: string, onSignedOut: () => void) {
         invites: [],
       })),
   }
+}
+
+/** Takes nothing but the names, because the owner may be changing a role. */
+function withNamesOf(members: readonly Member[], now: Loaded): Loaded {
+  if (now.status !== 'ready') return now
+  const fresh = new Map(members.map((member) => [member.id, member]))
+  const renamed = now.access.members.map((member) => ({
+    ...(fresh.get(member.id) ?? member),
+    role: member.role,
+  }))
+  return { ...now, access: { ...now.access, members: renamed } }
 }
 
 async function loadAccess(tripId: string): Promise<Loaded> {

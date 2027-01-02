@@ -153,6 +153,7 @@ REFUSED = {
     "right to left mark": "Ada\u200fLovelace",
     "Arabic letter mark": "Ada\u061cLovelace",
     "nothing to see": "\u200b\u200d",
+    "a letter that is blank": "\u3164",
     "half a character": "Ada\ud800",
     "a number": 42,
     "a list": ["Ada"],

@@ -2,7 +2,8 @@ import { ApiError, type User } from '@/api'
 import { MAX_DISPLAY_NAME_LENGTH } from '@/limits'
 
 const NOT_ALLOWED = /[\p{Cc}\p{Zl}\p{Zp}\p{Bidi_Control}]/u
-const VISIBLE = /[\p{L}\p{N}\p{P}\p{S}]/u
+/** Without letters and a symbol that fonts draw as nothing. */
+const VISIBLE = /(?![\u115f\u1160\u2800\u3164\uffa0])[\p{L}\p{N}\p{P}\p{S}]/u
 
 /** What others see of someone who chose no display name. The server has the same rule. */
 export const nameFromEmail = ({ email }: User): string => email.slice(0, email.lastIndexOf('@'))

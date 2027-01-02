@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { ApiError, getMe, type User } from '@/api'
-import { noteUser, readUser, saveUser } from '@/offline/savedUser'
+import { noteUser, readUser, saveDisplayName, saveUser } from '@/offline/savedUser'
 import { explainFailure, finishSigningOut, hasSignedOut, SIGN_INS } from '@/sign-in/signingOut'
 
 export type Session =
@@ -76,7 +76,9 @@ export function useSession() {
 
   /** The server has said who the user is, perhaps with another display name. */
   const onUserRead = useCallback((user: User) => {
-    void keep(noteUser(user))
+    saveDisplayName(user).catch((error: unknown) =>
+      console.error('The name of the user could not be saved', error),
+    )
     setSession((now) => (isNewNameOf(now, user) ? { ...now, user } : now))
   }, [])
 

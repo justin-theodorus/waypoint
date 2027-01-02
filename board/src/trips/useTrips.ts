@@ -38,6 +38,7 @@ export function useTrips({ userId, openTripId, signIns, onSignedOut, onUserRead 
   const [problem, setProblem] = useState<string | null>(null)
   /** Goes up when the list has to be read again on the same page. */
   const [refreshes, setRefreshes] = useState(0)
+  /** Goes up when the user's name begins to change and when it has changed. */
   const nameChangeCount = useRef(0)
 
   useEffect(() => {
@@ -123,9 +124,13 @@ export function useTrips({ userId, openTripId, signIns, onSignedOut, onUserRead 
       }
     },
     /** Change the user's display name, or remove it with null. Throws an ApiError too. */
-    rename: async (name: string | null) => {
+    renameUser: async (name: string | null) => {
+      nameChangeCount.current += 1
+      const change = nameChangeCount.current
       try {
         const user = await setDisplayName(userId, name)
+        // The answer to an earlier change can come last.
+        if (nameChangeCount.current !== change) return
         nameChangeCount.current += 1
         onUserRead(user)
       } catch (error) {

@@ -79,6 +79,10 @@ test('others see the chosen name everywhere once they connect again, also on old
   await expect(ada.getByRole('button', { name: 'Countess (you)' })).toBeVisible()
   await expect(people(grace)).toHaveText(['You', nameIn(adaEmail)])
 
+  await grace.getByRole('button', { name: 'Share' }).click()
+  const member = grace.getByRole('list', { name: 'Members' }).getByRole('listitem').nth(1)
+  await expect(member).toContainText(adaEmail)
+
   const list = await ada.context().newPage()
   await list.goto('/')
   await expect(nameNow(list)).toHaveText(`Others see you as ${nameIn(adaEmail)}`)
@@ -87,6 +91,8 @@ test('others see the chosen name everywhere once they connect again, also on old
   await link.drop()
 
   await expect(people(grace).nth(1)).toContainText('Ada Lovelace')
+  await expect(member.getByText('Ada Lovelace')).toBeVisible()
+  await expect(member.getByText(adaEmail)).toBeVisible()
   await openTab(ada, 'Plan')
   await day(ada, 1).hover()
   await expect(grace.getByTestId('pointer').locator('[data-name]')).toHaveAttribute(
@@ -119,11 +125,8 @@ test('others see the chosen name everywhere once they connect again, also on old
   await expect(history.getByText('Ada Lovelace added Sintra to Ideas')).toBeVisible()
   const linked = history.getByRole('listitem').filter({ hasText: 'linked Countess to a member' })
   await expect(linked.getByText('Ada Lovelace')).toHaveCount(2)
-  await expect(grace.getByText(nameIn(adaEmail))).toHaveCount(0)
   await grace.getByRole('button', { name: 'Share' }).click()
-  const member = grace.getByRole('list', { name: 'Members' }).getByRole('listitem').nth(1)
-  await expect(member.getByText('Ada Lovelace')).toBeVisible()
-  await expect(member.getByText(adaEmail)).toBeVisible()
+  await expect(grace.getByText(nameIn(adaEmail))).toHaveCount(0)
 })
 
 test('the name is the same on another trip, and can be removed', async ({ browser, server }) => {
@@ -201,6 +204,7 @@ test('the board says what is wrong with a name and keeps it', async ({ browser, 
     ['Ada\u202eecalevoL', 'hidden characters'],
     ['Ada\tLovelace', 'hidden characters'],
     ['\u200b', 'nothing that others could see'],
+    ['\u3164', 'nothing that others could see'],
   ] as const) {
     await input(ada).fill(typed)
     await saveButton(ada).click()

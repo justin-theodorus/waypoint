@@ -1,5 +1,6 @@
 import secrets
 import unicodedata
+from collections.abc import Iterable
 from typing import Annotated
 
 from psycopg import AsyncConnection
@@ -13,19 +14,24 @@ LINE_BREAKS_AND_CONTROLS = frozenset({"Cc", "Zl", "Zp"})
 # What Unicode calls Bidi_Control, which unicodedata does not have. Letters that are written from
 # right to left do not need them.
 TURN_TEXT = frozenset("\u061c\u200e\u200f\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069")
+# Letters and a symbol that fonts draw as nothing.
+BLANKS = frozenset("\u115f\u1160\u2800\u3164\uffa0")
 
 
 def _check_display_name(name: str) -> str:
     """The board has the same rules, in readDisplayName.ts."""
     if name != name.strip():
         raise ValueError("there are spaces around the name")
-    categories = {unicodedata.category(character) for character in name}
-    if categories & LINE_BREAKS_AND_CONTROLS or TURN_TEXT.intersection(name):
+    if TURN_TEXT.intersection(name) or _categories(name) & LINE_BREAKS_AND_CONTROLS:
         raise ValueError("the name has characters that it cannot have")
     # A letter, number, symbol or punctuation mark.
-    if not any(category[0] in "LNPS" for category in categories):
+    if not any(category[0] in "LNPS" for category in _categories(set(name) - BLANKS)):
         raise ValueError("there is nothing to see of the name")
     return name
+
+
+def _categories(characters: Iterable[str]) -> set[str]:
+    return {unicodedata.category(character) for character in characters}
 
 
 type Email = Annotated[EmailStr, AfterValidator(str.lower)]

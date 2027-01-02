@@ -68,7 +68,14 @@ function RemoveButton({ member, onRemove }: { member: Member; onRemove: () => vo
       <AlertDialogContent>
         <AlertDialogHeader>
           <AlertDialogTitle className="break-all">
-            Remove <bdi>{describe(member)}</bdi>?
+            Remove{' '}
+            {member.display_name && (
+              <>
+                <bdi>{member.display_name}</bdi> (
+              </>
+            )}
+            {member.email}
+            {member.display_name && ')'}?
           </AlertDialogTitle>
           <AlertDialogDescription>
             They lose access to the trip at once. All invite links stop working too, so that they
