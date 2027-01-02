@@ -46,7 +46,7 @@ A month in which everything is stopped costs about 3 dollars for the disk of the
 deploy/aws/stack.sh deploy             # or a commit, branch or tag that is on GitHub
 ```
 
-The first time takes about 15 minutes, mostly because of CloudFront. Later ones take a few, and everyone goes on offline while the servers are replaced. At the end it prints the address. Nobody can sign in before the next step.
+The first time takes about 20 minutes, mostly because of CloudFront. Later ones take a few, and everyone goes on offline while the servers are replaced. At the end it prints the address. Nobody can sign in before the next step.
 
 ## Send sign-in codes
 

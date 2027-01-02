@@ -4,7 +4,7 @@
 # profile. WAYPOINT_AWS_PROFILE names it, or else AWS_PROFILE.
 #
 #   stack.sh deploy [commit]       create or update everything and run Waypoint at a commit, branch
-#                                  or tag that is on GitHub (main), for 3 hours. Takes about 15
+#                                  or tag that is on GitHub (main), for 3 hours. Takes about 20
 #                                  minutes at first
 #   stack.sh mail [sender] [...]   have SES send the sign-in codes from this address to these. Without
 #                                  any, the addresses are the lines of deploy/aws/.env.mail
