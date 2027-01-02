@@ -7,7 +7,7 @@ import httpx
 import pytest
 from prometheus_client.parser import text_string_to_metric_families
 
-from .conftest import Server, StartServer
+from .conftest import Server, StartServer, start_linked
 
 ANY_FREE_PORT = "127.0.0.1:0"
 # Longer than the time between two readings of the operation log.
@@ -15,9 +15,7 @@ METRIC_TIMEOUT_SECONDS = 10
 
 
 def start_measured(start_server: StartServer, **env: str) -> Server:
-    server = start_server(WAYPOINT_METRICS_ADDRESS=ANY_FREE_PORT, **env)
-    server.wait_for_log("Messages from other servers get through")
-    return server
+    return start_linked(start_server, WAYPOINT_METRICS_ADDRESS=ANY_FREE_PORT, **env)
 
 
 def read_metrics_text(server: Server) -> str:

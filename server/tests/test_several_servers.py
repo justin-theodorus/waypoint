@@ -12,7 +12,7 @@ from redis import Redis
 from waypoint_core import Operation, Replica, operation_to_json
 from websockets.exceptions import ConnectionClosed
 
-from .conftest import AddMember, CreateUsers, Server, SignedInUser, StartServer
+from .conftest import AddMember, CreateUsers, Server, SignedInUser, StartServer, start_linked
 from .sync_client import (
     Connection,
     ack_of,
@@ -29,10 +29,7 @@ EDITORS_PER_SERVER = 2
 @pytest.fixture
 def servers(start_server: StartServer) -> tuple[Server, Server]:
     """They have only Redis between them, because they would not compare with Postgres in time."""
-    both = start_server(), start_server()
-    for server in both:
-        server.wait_for_log("Messages from other servers get through")
-    return both
+    return start_linked(start_server), start_linked(start_server)
 
 
 @pytest.fixture

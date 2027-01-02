@@ -8,7 +8,7 @@ import pytest
 from redis import Redis
 from waypoint_core import operation_to_json
 
-from .conftest import AddMember, CreateUsers, Server, StartServer, sign_in
+from .conftest import AddMember, CreateUsers, StartServer, sign_in, start_linked
 from .sync_client import (
     TRIP,
     ack_of,
@@ -31,19 +31,12 @@ OWN_SERVER = [
     f"{ACCEPT} > send to a connection",
     SEND_ON,
 ]
-LINKED = "Messages from other servers get through"
 
 
 @pytest.fixture
 def collector() -> Iterator[TraceCollector]:
     with run_trace_collector() as running:
         yield running
-
-
-def _start_linked(start_server: StartServer, env: dict[str, str]) -> Server:
-    server = start_server(**env)
-    server.wait_for_log(LINKED)
-    return server
 
 
 def _named(spans: list[CollectedSpan], name: str) -> list[CollectedSpan]:
@@ -56,7 +49,7 @@ def test_one_trace_follows_operations_to_members_on_two_servers(
     create_users: CreateUsers,
     add_member: AddMember,
 ) -> None:
-    here, there = (_start_linked(start_server, collector.env()) for _ in range(2))
+    here, there = (start_linked(start_server, **collector.env()) for _ in range(2))
     [ada, grace] = create_users(2)
     trip_id = create_trip(here, ada)
     add_member(trip_id, grace)
@@ -98,7 +91,7 @@ def test_the_server_that_accepts_operations_decides_whether_they_are_traced(
     create_users: CreateUsers,
 ) -> None:
     """Otherwise sampling would leave traces with gaps."""
-    here, there = (_start_linked(start_server, collector.env(ratio)) for ratio in (first, second))
+    here, there = (start_linked(start_server, **collector.env(ratio)) for ratio in (first, second))
     [ada] = create_users(1)
     trip_id = create_trip(here, ada)
 
@@ -125,8 +118,8 @@ def test_operations_arrive_the_same_without_tracing(
     start_server: StartServer, create_users: CreateUsers
 ) -> None:
     """Also if the collector is away, or if only one of the servers traces."""
-    traced = _start_linked(start_server, {"WAYPOINT_TRACES_URL": "http://127.0.0.1:1/v1/traces"})
-    untraced = _start_linked(start_server, {})
+    traced = start_linked(start_server, WAYPOINT_TRACES_URL="http://127.0.0.1:1/v1/traces")
+    untraced = start_linked(start_server)
     [ada] = create_users(1)
     trip_id = create_trip(traced, ada)
 
@@ -170,7 +163,7 @@ def test_traces_name_nobody_and_nothing_of_a_trip(
         "FASTAPI_OTEL_AUTO_CONFIGURE": "true",
         "OTEL_EXPORTER_OTLP_ENDPOINT": collector.url,
     }
-    server = _start_linked(start_server, env)
+    server = start_linked(start_server, **env)
     [ada, vera] = create_users(2)
     code_client = sign_in(server, "ada.lovelace@example.com")
     trip_id = create_trip(server, ada)
@@ -217,7 +210,7 @@ def test_traces_name_nobody_and_nothing_of_a_trip(
 def test_a_server_without_the_trip_open_adds_nothing_to_the_trace(
     collector: TraceCollector, start_server: StartServer, create_users: CreateUsers
 ) -> None:
-    here, there = (_start_linked(start_server, collector.env()) for _ in range(2))
+    here, there = (start_linked(start_server, **collector.env()) for _ in range(2))
     [ada] = create_users(1)
     lisbon, porto = create_trip(here, ada), create_trip(here, ada)
 
@@ -243,7 +236,7 @@ def test_a_message_without_a_trace_starts_none(
     collector: TraceCollector, start_server: StartServer, create_users: CreateUsers, redis_url: str
 ) -> None:
     """A server of an earlier version sends such messages during an update."""
-    server = _start_linked(start_server, collector.env())
+    server = start_linked(start_server, **collector.env())
     [ada] = create_users(1)
     trip_id = create_trip(server, ada)
 
