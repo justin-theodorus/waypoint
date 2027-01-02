@@ -9,7 +9,7 @@ from typing import Any
 import pytest
 from websockets.exceptions import ConnectionClosed
 
-from .conftest import AddMember, CreateUsers, Server, SignedInUser, StartServer
+from .conftest import AddMember, CreateUsers, Server, SignedInUser, StartServer, start_linked
 from .sync_client import Connection, ack_of, create_trip, join_trip, now_ms, relay_of
 
 TIMEOUT_SECONDS = 10
@@ -66,10 +66,9 @@ def first_day(watcher: Watcher) -> dict[str, object]:
 
 @pytest.fixture
 def servers(start_server: StartServer) -> tuple[Server, Server]:
-    both = tuple(start_server(WAYPOINT_PRESENCE_CHECK_SECONDS="1") for _ in range(2))
-    for server in both:
-        server.wait_for_log("Messages from other servers get through")
-    here, there = both
+    here, there = (
+        start_linked(start_server, WAYPOINT_PRESENCE_CHECK_SECONDS="1") for _ in range(2)
+    )
     return here, there
 
 

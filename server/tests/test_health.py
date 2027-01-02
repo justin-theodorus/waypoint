@@ -15,7 +15,7 @@ from redis import Redis
 from waypoint_server.app import POSTGRES_CONNECTIONS
 from waypoint_server.server_link import CHANNEL
 
-from .conftest import CreateUsers, Server, SignedInUser, StartServer
+from .conftest import CreateUsers, Server, SignedInUser, StartServer, start_linked
 from .sync_client import wait_for_blocked_connection
 
 # As long as the real one, because it is swapped inside a message that says its length.
@@ -66,8 +66,7 @@ def test_not_alive_once_its_background_work_has_ended(
     start_server: StartServer, redis_url: str
 ) -> None:
     with _redis_with_own_channel(redis_url) as own_redis_url:
-        server = start_server(WAYPOINT_REDIS_URL=own_redis_url)
-        server.wait_for_log("Messages from other servers get through")
+        server = start_linked(start_server, WAYPOINT_REDIS_URL=own_redis_url)
         assert httpx.get(f"{server.url}/livez").status_code == 200
 
         unexpected = {"server": "other", "type": "recheck_access", "trip_id": [], "user_id": ""}

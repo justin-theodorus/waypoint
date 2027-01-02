@@ -17,10 +17,14 @@ from uuid import uuid4
 
 import httpx
 import pytest
+from redis import Redis
+from waypoint_server.server_link import CHANNEL, LATEST_CHANNEL
 
 STARTUP_TIMEOUT_SECONDS = 20
 SHUTDOWN_TIMEOUT_SECONDS = 10
 LOG_TIMEOUT_SECONDS = 5
+LINK_TIMEOUT_SECONDS = 5
+LINK_CHANNELS = (CHANNEL, LATEST_CHANNEL)
 STOP_SIGNALS = (signal.SIGINT, signal.SIGTERM)
 
 _client_numbers = count(1)
@@ -192,6 +196,28 @@ def run_command(env: dict[str, str], *args: str) -> str:
     )
     assert result.returncode == 0, result.stderr
     return result.stdout
+
+
+def start_linked(start_server: StartServer, **env: str) -> Server:
+    """Start a server and wait until messages from other servers reach it, on every channel.
+
+    The log only tells of the first channel, so this counts its subscriptions in Redis, which
+    finds them by a client name of their own.
+    """
+    name = uuid4().hex
+    redis_url = env.get("WAYPOINT_REDIS_URL") or _service_url("WAYPOINT_REDIS_URL")
+    server = start_server(**{**env, "WAYPOINT_REDIS_URL": f"{redis_url}?client_name={name}"})
+    deadline = time.monotonic() + LINK_TIMEOUT_SECONDS
+    with Redis.from_url(redis_url) as redis:
+        while (count := _count_subscriptions(redis, name)) != len(LINK_CHANNELS):
+            assert time.monotonic() < deadline, f"it listens to {count} of {LINK_CHANNELS}"
+            time.sleep(0.05)
+    return server
+
+
+def _count_subscriptions(redis: Redis, client_name: str) -> int:
+    clients = redis.client_list(_type="pubsub")
+    return sum(int(client["sub"]) for client in clients if client["name"] == client_name)
 
 
 def sign_in(server: Server, email: str) -> httpx.Client:

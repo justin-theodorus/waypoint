@@ -11,7 +11,7 @@ from psycopg.types.json import Jsonb
 from redis import Redis
 from waypoint_core import FORMAT_VERSION, Operation, Replica, operation_from_json, operation_to_json
 
-from .conftest import AddMember, CreateUsers, Server, SignedInUser, StartServer
+from .conftest import AddMember, CreateUsers, Server, SignedInUser, StartServer, start_linked
 from .sync_client import Connection, ack_of, create_trip, join_trip, now_ms, open_socket, relay_of
 
 FORMATS = Path(__file__).parents[2] / "core/vectors/formats"
@@ -128,8 +128,7 @@ def test_an_open_connection_gets_no_more_once_something_is_newer(
 def test_a_newer_operation_from_another_server_is_not_passed_on(
     start_server: StartServer, create_users: CreateUsers, redis_url: str
 ) -> None:
-    server = start_server()
-    server.wait_for_log("Messages from other servers get through")
+    server = start_linked(start_server)
     [ada] = create_users(1)
     trip_id = create_trip(server, ada)
     with (
