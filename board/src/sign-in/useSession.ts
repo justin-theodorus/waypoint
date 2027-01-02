@@ -1,7 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { ApiError, getMe, type User } from '@/api'
 import { noteUser, readUser, saveDisplayName, saveUser } from '@/offline/savedUser'
-import { explainFailure, finishSigningOut, hasSignedOut, SIGN_INS } from '@/sign-in/signingOut'
+import {
+  explainFailure,
+  finishSigningOut,
+  hasSignedOut,
+  SIGN_INS,
+  waitForSignOutHere,
+} from '@/sign-in/signingOut'
 
 export type Session =
   | { status: 'loading' }
@@ -130,6 +136,9 @@ const isNewNameOf = (now: Session, { id, display_name }: User): boolean =>
 
 /** The session is over. Finish signing out if that is why. Returns whether it is. */
 async function finishIfBegun(setSession: SetSession): Promise<boolean> {
+  // One that was begun in this page is not taken over, because its user is told there how it went.
+  await waitForSignOutHere()
+  if (await hasSignedOut()) return true
   const user = await readUser().catch(() => null)
   if (!user?.isSigningOut) return false
   await finish(user, setSession)

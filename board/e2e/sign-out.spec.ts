@@ -1,4 +1,4 @@
-import type { Browser, BrowserContextOptions, Page } from '@playwright/test'
+import type { Browser, BrowserContextOptions, Page, Request, Route } from '@playwright/test'
 import { readBrowser } from './saved-copy.ts'
 import type { RunningServer } from './server.ts'
 import { replicaOf, SyncLink } from './sync-link.ts'
@@ -270,6 +270,32 @@ test('signing out can be repeated if the answer got lost', async ({ browser, ser
 
   await dialog(page).getByRole('button', { name: 'Sign out' }).click()
 
+  await expect(signInForm(page)).toBeVisible()
+  await expectNothingLeft(page, email)
+})
+
+test('the page that signs out says that the answer got lost, also if it saw that the session is over', async ({
+  browser,
+  server,
+}) => {
+  const { page, context, email } = await openList(browser, server)
+  const loseAnswer = async (route: Route) => {
+    await route.fetch()
+    // It must not begin another sign-out when it sees that the session is over.
+    const isSignOut = (request: Request) => request.method() === 'DELETE'
+    const another = page.waitForRequest(isSignOut, { timeout: 1_000 }).catch(() => null)
+    const list = page.waitForResponse('**/api/trips')
+    await page.evaluate("void window.dispatchEvent(new Event('online'))")
+    expect((await list).status()).toBe(401)
+    await another
+    await route.abort()
+  }
+  await context.route('**/api/sign-in', loseAnswer, { times: 1 })
+
+  await signOutButton(page).click()
+
+  await expect(dialog(page)).toContainText('You are not signed out yet')
+  await dialog(page).getByRole('button', { name: 'Sign out' }).click()
   await expect(signInForm(page)).toBeVisible()
   await expectNothingLeft(page, email)
 })
