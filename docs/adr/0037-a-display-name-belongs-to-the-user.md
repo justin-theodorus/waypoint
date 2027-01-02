@@ -1,6 +1,6 @@
 # A display name belongs to the user, and replicas read it when they connect
 
-A user can choose the name that others see. It is a column of the user in Postgres, next to their email, and not part of any trip. As an operation it would have to be made on every trip again, would need an author with the right to edit, which viewers do not have, and would stay in the history for ever. Operations and presence keep naming their author by user ID only. So a new name also shows on everything that the user did before, and votes, history and pointers needed no change.
+A user can choose the name that others see. It is a column of the user in Postgres, next to their email, and not part of any trip. As an operation it would have to be made on every trip again, would need an author with the right to edit, which viewers do not have, and would stay in the history for ever. Operations and presence keep naming their author by user ID only. So a new name also shows on everything that the user did before.
 
 The board asks for the names of all members with each connection, as it did before. Nobody is told when a name changes, so others see it at the latest when they open the trip or connect again. A message to every server and trip of the user would be one more that can get lost, for something that hardly ever changes.
 

@@ -19,7 +19,7 @@ The people and the trip in these pictures are samples, and you can [try them you
 - **Get things back.** The history shows who changed what and when. Editors can restore an earlier value, and days, stops and expenses that were deleted.
 - **Split what you spend.** Every traveller has a balance for each currency, also children and others who never sign in, and the board suggests who should pay whom.
 - **See it on a map.** Stops with a location are pins, and a new pin becomes a stop.
-- **Decide who takes part.** Invite people with a link as editors or viewers, and remove them again. Signing in takes a code sent by email and no password.
+- **Decide who takes part.** Invite people with a link as editors or viewers, and remove them again. Everyone chooses the name that the others see. Signing in takes a code sent by email and no password.
 
 Underneath is a CRDT made for this, a way to store changes so that every copy ends up the same, whatever order they arrive in. There is a reference in Python, a port in TypeScript, and several sync servers, none of which ever picks the winner of a conflict.
 
