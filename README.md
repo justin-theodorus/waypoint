@@ -100,7 +100,7 @@ With `--volumes` at the end, it also **deletes every trip and user**, and the ne
 
 ## Status and results
 
-What the first section lists is built and has automated tests, in desktop browsers and with the screen and touch of a phone imitated. They cannot stand in for a real iPhone. Two things are not there yet: a hosted version ([#36](https://github.com/justin-theodorus/waypoint/issues/36)), which will run only for a short time, and the final measurements ([#37](https://github.com/justin-theodorus/waypoint/issues/37)). Until then, **every number here is provisional**.
+What the first section lists is built and has automated tests, in desktop browsers and with the screen and touch of a phone imitated. They cannot stand in for a real iPhone. Waypoint also [runs on AWS](docs/aws.md), but only for some hours at a time, so there is no address to try here. The final measurements are not there yet ([#37](https://github.com/justin-theodorus/waypoint/issues/37)). Until then, **every number here is provisional**.
 
 | Question | Target | So far |
 | --- | --- | --- |
@@ -122,5 +122,6 @@ You can repeat each of these: [convergence](docs/development.md#run-the-checks),
 | [CONTEXT.md](CONTEXT.md) | The words used here, such as replica, pending and acknowledged |
 | [docs/development.md](docs/development.md) | Work on Waypoint: layout, install, run the checks and the parts one by one |
 | [docs/operating.md](docs/operating.md) | Run several servers, on Kubernetes too, watch, measure and break them, and every setting |
+| [docs/aws.md](docs/aws.md) | Run Waypoint on AWS for some hours, with what that costs, and remove it again |
 
 To work on the code, you need [uv](https://docs.astral.sh/uv/), [Node.js](https://nodejs.org), [pnpm](https://pnpm.io) and Docker. Then `scripts/setup.sh` installs the rest, and `scripts/check.sh` runs the checks. Pull requests must also pass the load test, the chaos tests and the test of the command above, which have CI jobs of their own.

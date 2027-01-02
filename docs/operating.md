@@ -1,6 +1,6 @@
 # Running the servers
 
-How to run several sync servers, watch them, measure them and break them, and every setting they have. To only try Waypoint, see the [README](../README.md).
+How to run several sync servers, watch them, measure them and break them, and every setting they have. To only try Waypoint, see the [README](../README.md). To run it on AWS, see [aws.md](aws.md).
 
 ## Run several servers
 
