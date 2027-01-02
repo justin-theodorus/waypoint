@@ -100,24 +100,25 @@ With `--volumes` at the end, it also **deletes every trip and user**, and the ne
 
 ## Status and results
 
-What the first section lists is built and has automated tests, in desktop browsers and with the screen and touch of a phone imitated. They cannot stand in for a real iPhone. Waypoint also [runs on AWS](docs/aws.md), but only for some hours at a time, so there is no address to try here. The final measurements are not there yet ([#37](https://github.com/justin-theodorus/waypoint/issues/37)). Until then, **every number here is provisional**.
+What the first section lists is built and has automated tests, in desktop browsers and with the screen and touch of a phone imitated. They cannot stand in for a real iPhone. Waypoint also [runs on AWS](docs/aws.md), but only for some hours at a time, so there is no address to try here.
 
-| Question | Target | So far |
+This was measured on 2 January 2027, on AWS and on an iPhone. [docs/measurements.md](docs/measurements.md) has every run, with the hardware, the settings and the commands to repeat it.
+
+| Question | Target | Measured |
 | --- | --- | --- |
-| Do all replicas end up with the same trip? | Every random run | Provisional: all of 2,000 random runs with Python replicas and all of 2,000 with both languages, [during development](https://github.com/justin-theodorus/waypoint/pull/71). The machine was not noted, and makes no difference to this. Every pull request does 200 of each. A large run is not done yet |
-| How long until everyone on a trip has an edit? | Under 200 ms for 99 of 100 edits, with 20 editors | No number yet. The test for it exists, but has not run on a quiet machine |
-| How many editors and trips can the servers take? | None, the limit is to be found | No number yet. The same test measures it |
-| How long do 1,000 offline operations take to merge into a trip of 10,000? | Under 1 second on an iPhone | Not measured on an iPhone yet. Provisional: medians of 11 to 20 ms in Chromium 161 and 21 to 27 ms in WebKit 27.2, both without a window, on a MacBook with an Apple M4 that was [busy with other work](https://github.com/justin-theodorus/waypoint/pull/71). This is the replica that receives the operations, not the one that was offline |
-| Does an acknowledged operation survive when servers are killed? | All of them | Every pull request kills servers, Postgres and Redis and compares every operation. A long run is not done yet |
-| How much does a trip store? | None, to be reported | No number yet. The same test measures it |
-
-You can repeat each of these: [convergence](docs/development.md#run-the-checks), [merging](docs/development.md#measure-how-long-a-large-offline-session-takes-to-merge), [propagation, limits and storage](docs/operating.md#measure-how-much-the-servers-can-take), and [failures](docs/operating.md#break-the-servers).
+| Do all replicas end up with the same trip? | Every random run | TODO-CONVERGENCE |
+| How long until everyone on a trip has an edit? | Under 200 ms for 99 of 100 edits, with 20 editors | **Met.** 6 ms in each of five runs, without the way through the internet |
+| How many editors and trips can the servers take? | None, the limit was to be found | 170 to 180 editors on one trip, or 240 to 260 trips with five editors each, on two sync servers. Everyone makes a change every second |
+| How long do 1,000 offline operations take to merge into a trip of 10,000? | Under 1 second on an iPhone | **Met.** 32 and 35 ms on an iPhone 15 Pro Max, the medians of five runs each. This is the replica that receives the operations, not the one that was offline |
+| Does an acknowledged operation survive when servers are killed? | All of them | TODO-CHAOS |
+| How much does a trip store? | None, to be reported | About 400 bytes for each operation. A snapshot is about three quarters as large as the operations it stands for |
 
 ## Read more
 
 | Document | What is in it |
 | --- | --- |
 | [docs/design.md](docs/design.md) | How Waypoint works and why it is built this way |
+| [docs/measurements.md](docs/measurements.md) | What was measured, on which hardware, and how to repeat it |
 | [docs/adr](docs/adr) | Each technical decision with its reasons |
 | [CONTEXT.md](CONTEXT.md) | The words used here, such as replica, pending and acknowledged |
 | [docs/development.md](docs/development.md) | Work on Waypoint: layout, install, run the checks and the parts one by one |

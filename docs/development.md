@@ -66,7 +66,13 @@ The convergence tests make random changes on several replicas and deliver them i
 uv run python core/python/tests/converge.py 100000
 ```
 
-`--jobs` sets how many processes it uses. It stops at the first run that does not converge and exits non-zero.
+`--jobs` sets how many processes it uses. It stops at the first run that does not converge and exits non-zero. The same for the test with both languages:
+
+```sh
+PYTHONPATH=core/python/tests uv run python -c "import converge; converge.TEST = converge.TEST.replace('Test', 'TestCrossLanguage'); converge.main()" 100000
+```
+
+[measurements.md](measurements.md#whether-replicas-converge) has the results of our largest runs.
 
 ## Run it locally
 

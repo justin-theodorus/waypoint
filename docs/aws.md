@@ -97,6 +97,8 @@ deploy/aws/stack.sh load down
 
 `load up` creates the second machine with the commit that the servers run, and gives both the same lease. `load-test` runs [the load test](operating.md#measure-how-much-the-servers-can-take) there, against Caddy on the private address of the first machine, and takes the same arguments. The report goes to the standard output at the end. `settings` starts the servers again with these settings, and without arguments with the usual ones. `load down` deletes the second machine.
 
+For numbers to rely on, leave out `--short` and add `--processes 3`, because by default the load generator uses only one of its four processors. [measurements.md](measurements.md) has the commands and results of our runs.
+
 The users and trips of the test stay in the database. Remove and create everything again if you want them gone.
 
 The [chaos tests](operating.md#break-the-servers) start a stack of their own, so they run on either machine without touching the one that is hosted. Use the second one, in `deploy/aws/stack.sh shell load`:

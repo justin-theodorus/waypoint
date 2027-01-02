@@ -6,13 +6,13 @@ A real trip stays far below that. Two weeks with ten stops a day, each changed t
 
 ## Why 25,000
 
-A trip of that size still opens in about a second. `scripts/with-services.sh pnpm --filter @waypoint/board measure:open` measures it. These are medians of 3 runs in Chromium 161 on an Apple M4, taken while other work kept the machine busy (load average 23 with 10 processors). They are provisional, and a quiet machine should be faster. No phone was measured:
+A trip of that size still opens in about a second. `scripts/with-services.sh pnpm --filter @waypoint/board measure:open` measures it. These are medians of 9 runs in Chromium 161 on a quiet machine with AWS Graviton4 processors. [measurements.md](../measurements.md#how-long-a-large-trip-takes-to-open) has the slowest runs too, which took up to 2.3 times as long. No phone was measured:
 
 | Trip | Opened for the first time | Opened from the copy in the browser | List of trips |
 | --- | --- | --- | --- |
-| 10,000 operations on 300 stops | 0.4 s | 0.2 s | 0.2 s |
-| 25,000 operations on 300 stops | 0.9 s | 0.2 s | 0.6 s |
-| 25,000 operations that only add stops | 1.5 s | 1.8 s | 2.1 s |
+| 10,000 operations on 300 stops | 0.5 s | 0.4 s | 0.1 s |
+| 25,000 operations on 300 stops | 0.5 s | 0.3 s | 0.2 s |
+| 25,000 operations that only add stops | 1.8 s | 1.6 s | 0.6 s |
 
 The last row is the worst that we tried. The board stops at 500 stops, so it needs a changed app. The list of trips is read from the whole trip, and here the user has only this one.
 

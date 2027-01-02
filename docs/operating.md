@@ -97,6 +97,8 @@ Only the proxy is reachable from outside the cluster. Everyone has the same addr
 scripts/load-test.sh > load-test.md
 ```
 
+What we found is in [measurements.md](measurements.md).
+
 This starts two sync servers with Postgres, Redis and the proxy, puts load on them, writes a report and removes everything again. It takes about 15 minutes. `--short` only shows that everything works, in about a minute, and CI runs that. `--help` lists the other arguments, `--only` picks parts, and `WAYPOINT_SERVERS=4` in front of the command starts four servers.
 
 | Part | What it does |

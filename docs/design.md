@@ -152,4 +152,4 @@ Some things need one answer at once, and a merge could not give it:
 - **Browser tests.** Automated browsers use the real board and real servers, with the network switched off and on.
 - **Measurements.** Servers measure how long an edit takes through them and trace single ones. A load test measures the whole way ([ADR 0019](adr/0019-propagation-is-measured-by-the-servers.md), [ADR 0022](adr/0022-traces-start-where-a-server-receives.md), [ADR 0028](adr/0028-the-load-test-measures-from-a-fixed-schedule.md)).
 
-The final measurements are **not done yet** ([#37](https://github.com/justin-theodorus/waypoint/issues/37)). The README lists [what was measured so far](../README.md#status-and-results).
+On AWS, 99 of 100 edits reached all of 20 editors within about 6 ms, against a target of 200 ms. TODO-SUMMARY [measurements.md](measurements.md) has all results with the hardware, the settings and the commands.
