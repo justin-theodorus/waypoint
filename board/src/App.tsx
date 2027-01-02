@@ -19,7 +19,7 @@ import { UpdateNotice } from '@/UpdateNotice'
 const TRIP_PATH = '/trips/:tripId'
 
 export function App() {
-  const { session, onSignedIn, onSignedOut, retry } = useSession()
+  const { session, onSignedIn, onSignedOut, onUserRead, retry } = useSession()
 
   return (
     <main className="mx-auto flex min-h-svh w-full max-w-2xl flex-col gap-6 px-4 py-8 has-data-wide:max-w-none">
@@ -38,6 +38,7 @@ export function App() {
             user={session.user}
             signIns={session.signIns}
             onSignedOut={onSignedOut}
+            onUserRead={onUserRead}
           />
         </>
       )}
@@ -49,11 +50,12 @@ interface Props {
   user: User
   signIns: number
   onSignedOut: () => void
+  onUserRead: (user: User) => void
 }
 
-function KnownUser({ user, signIns, onSignedOut }: Props) {
+function KnownUser({ user, signIns, onSignedOut, onUserRead }: Props) {
   const openTripId = useMatch(TRIP_PATH)?.params.tripId
-  const list = useTrips({ userId: user.id, openTripId, signIns, onSignedOut })
+  const list = useTrips({ userId: user.id, openTripId, signIns, onSignedOut, onUserRead })
   const hasUnsent = useSendPending(user.id, openTripId, signIns)
   useCopyTrips(user.id, list, openTripId, signIns)
   useForgetTrips(user.id, list, openTripId)

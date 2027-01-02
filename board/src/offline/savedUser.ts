@@ -19,19 +19,29 @@ export const readUser = (): Promise<SavedUser | null> =>
   )
 
 /** Also decides that they do not want to sign out. */
-export async function saveUser({ id, email }: User): Promise<void> {
+export async function saveUser(user: User): Promise<void> {
   await transact('strict', (transaction) =>
-    transaction.objectStore('user').put({ id, email }, CURRENT),
+    transaction.objectStore('user').put(withoutNote(user), CURRENT),
   )
 }
 
-/** Save who it is, unless that is known already. */
-export async function noteUser({ id, email }: User): Promise<void> {
+/** Save who it is and their display name, unless both are known already. */
+export async function noteUser(user: User): Promise<void> {
   await transact('strict', async (transaction) => {
     const store = transaction.objectStore('user')
-    if ((await store.get(CURRENT))?.id !== id) await store.put({ id, email }, CURRENT)
+    const saved = await store.get(CURRENT)
+    if (saved?.id === user.id && saved.display_name === user.display_name) return
+    // They may want to sign out, which a new name does not change.
+    const isSigningOut = saved?.id === user.id && saved.isSigningOut
+    await store.put({ ...withoutNote(user), ...(isSigningOut && { isSigningOut }) }, CURRENT)
   })
 }
+
+const withoutNote = ({ id, email, display_name }: SavedUser): User => ({
+  id,
+  email,
+  ...(display_name !== undefined && { display_name }),
+})
 
 /** Count the user's trips with changes that are only in this browser, and that signing out deletes. */
 export const countTripsWithLosses = (userId: string): Promise<number> =>
@@ -57,14 +67,14 @@ export type Consent = 'noted' | 'someone-else' | { tripsWithLosses: number }
  *
  * If changes to more trips than they agreed to would be lost, it returns their number instead.
  */
-export async function noteSigningOut({ id, email }: User, agreedCount: number): Promise<Consent> {
+export async function noteSigningOut(user: User, agreedCount: number): Promise<Consent> {
   return transact('strict', async (transaction) => {
-    const tripsWithLosses = (await readTripsWithLosses(transaction, id)).size
+    const tripsWithLosses = (await readTripsWithLosses(transaction, user.id)).size
     if (tripsWithLosses > agreedCount) return { tripsWithLosses }
     const store = transaction.objectStore('user')
     const saved = await store.get(CURRENT)
-    if (saved && saved.id !== id) return 'someone-else'
-    await store.put({ id, email, isSigningOut: true }, CURRENT)
+    if (saved && saved.id !== user.id) return 'someone-else'
+    await store.put({ ...user, isSigningOut: true }, CURRENT)
     return 'noted'
   })
 }
@@ -73,7 +83,7 @@ export async function noteSigningOut({ id, email }: User, agreedCount: number): 
 export async function goOnAfterChange(transaction: Transaction): Promise<void> {
   const store = transaction.objectStore('user')
   const user = await store.get(CURRENT)
-  if (user?.isSigningOut) await store.put({ id: user.id, email: user.email }, CURRENT)
+  if (user?.isSigningOut) await store.put(withoutNote(user), CURRENT)
 }
 
 /**

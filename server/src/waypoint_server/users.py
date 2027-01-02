@@ -16,7 +16,7 @@ TURN_TEXT = frozenset("\u061c\u200e\u200f\u202a\u202b\u202c\u202d\u202e\u2066\u2
 
 
 def _check_display_name(name: str) -> str:
-    """The board has the same rules, in displayName.ts."""
+    """The board has the same rules, in readDisplayName.ts."""
     if name != name.strip():
         raise ValueError("there are spaces around the name")
     categories = {unicodedata.category(character) for character in name}

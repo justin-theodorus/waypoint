@@ -1,5 +1,7 @@
 /** The longest name of a trip, destination, stop or traveller. The server enforces it for trips. */
 export const MAX_TITLE_LENGTH = 100
+/** In characters, and not in units of UTF-16. The server enforces it too. */
+export const MAX_DISPLAY_NAME_LENGTH = 40
 export const MAX_NOTES_LENGTH = 5_000
 export const MAX_LINK_LENGTH = 2_000
 export const MAX_DESCRIPTION_LENGTH = 200

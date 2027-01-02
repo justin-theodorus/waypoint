@@ -44,6 +44,10 @@ _Avoid_: Closed, archived, locked
 A person with a Waypoint account, independent of any trip.
 _Avoid_: Account
 
+**Display name**:
+The name that a user chose for others to see, the same on all their trips. Until they choose one, others see the part of their email before the @. Two users may have the same one. It is not the name of a traveller, which belongs to one trip and which any editor can change.
+_Avoid_: Username, nickname, profile name
+
 **Member**:
 A user with a role on a particular trip.
 _Avoid_: Participant, collaborator

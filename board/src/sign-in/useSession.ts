@@ -74,9 +74,16 @@ export function useSession() {
     [resume],
   )
 
+  /** The server has said who the user is, perhaps with another display name. */
+  const onUserRead = useCallback((user: User) => {
+    void keep(noteUser(user))
+    setSession((now) => (isNewNameOf(now, user) ? { ...now, user } : now))
+  }, [])
+
   return {
     session,
     onSignedIn,
+    onUserRead,
     onSignedOut: useCallback(() => void onSignedOut(), [onSignedOut]),
     retry: () => setSession({ status: 'loading' }),
   }
@@ -115,6 +122,9 @@ const signedInAgain = (now: Session, user: User): Session => ({
   isExpired: false,
   signIns: now.status === 'known' ? now.signIns + 1 : 0,
 })
+
+const isNewNameOf = (now: Session, { id, display_name }: User): boolean =>
+  now.status === 'known' && now.user.id === id && now.user.display_name !== display_name
 
 /** The session is over. Finish signing out if that is why. Returns whether it is. */
 async function finishIfBegun(setSession: SetSession): Promise<boolean> {
