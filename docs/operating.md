@@ -1,6 +1,6 @@
 # Running the servers
 
-How to run several sync servers, watch them, measure them and break them, and every setting they have. To only try Waypoint, see the [README](../README.md).
+How to run several sync servers, watch them, measure them and break them, and every setting they have. To only try Waypoint, see the [README](../README.md). To run it on AWS, see [aws.md](aws.md).
 
 ## Run several servers
 
@@ -164,6 +164,7 @@ These are fixed, and the same for everyone, including the load test and the chao
 | --- | --- | --- |
 | Reading history | 240 times a minute, on all servers together | Status 429 with the time to wait, which the board shows |
 | Creating trips | 100 an hour, on all servers together | The same |
+| Changing the display name | 30 an hour, on all servers together | The same |
 | Sending operations | 2,000 at once, then 100 per second, on each server | The server reads them later. None is refused or lost |
 | Asking for sign-in codes | 5 an hour for an email from one address, 20 for an email and 20 from an address | Status 429 |
 | Entering sign-in codes | 50 an hour from an address | Status 429 |
@@ -172,7 +173,7 @@ The size of a trip has a limit too, for everyone on it together: 25,000 operatio
 
 An open history reads at most once a second. One answer has a page of 50 operations, or up to 101 when a board asks for what is new.
 
-If Redis does not answer, each server counts the first two by itself, so trips and history still work. Signing in does not. [ADR 0033](adr/0033-requests-are-refused-and-operations-only-slowed-down.md) has the reasons.
+If Redis does not answer, each server counts the first three by itself, so trips, history and names still work. Signing in does not. [ADR 0033](adr/0033-requests-are-refused-and-operations-only-slowed-down.md) has the reasons.
 
 Nothing that the tests do by default comes near a limit. An editor of the load test makes one operation per second, and a member in the chaos tests two. With `--rate` or `--changes-per-second` above 100, a run would measure the limit instead of the servers. A whole load test has the same user create at most about 60 trips.
 

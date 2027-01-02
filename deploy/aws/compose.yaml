@@ -1,0 +1,78 @@
+# What AWS changes in compose.yaml. machine.sh starts both with the profiles servers and monitoring,
+# as docs/aws.md describes. Paths start at the root of the repo.
+#
+# Only ports 80 and 5432 are published to the network of the machine, and its security group says
+# who reaches them. Everything else stays on loopback or in the network below.
+
+services:
+  postgres:
+    environment:
+      POSTGRES_PASSWORD: ${WAYPOINT_POSTGRES_PASSWORD:?}
+    ports: !override
+      - '5432:5432'
+    # Like everything here, it has to come back after the machine was stopped.
+    restart: unless-stopped
+    volumes:
+      - database:/var/lib/postgresql
+
+  redis:
+    ports: !reset []
+    restart: unless-stopped
+
+  migrate:
+    environment: &server-environment
+      WAYPOINT_DATABASE_URL: postgresql://waypoint:${WAYPOINT_POSTGRES_PASSWORD}@postgres:5432/waypoint
+      # Otherwise codes would go to the log and cookies over plain HTTP.
+      WAYPOINT_LOCAL: !reset null
+      # Until `stack.sh mail` has run, asking for a code fails.
+      WAYPOINT_SMTP_URL: ${WAYPOINT_SMTP_URL:-smtps://user:password@mail.invalid}
+      WAYPOINT_EMAIL_FROM: ${WAYPOINT_EMAIL_FROM:-nobody@mail.invalid}
+
+  server:
+    environment:
+      <<: *server-environment
+      # Again, because an alias does not carry it along.
+      WAYPOINT_LOCAL: !reset null
+      # The proxy, and nobody else in this network.
+      FORWARDED_ALLOW_IPS: ${WAYPOINT_NETWORK:-10.37.0}.10
+    # So that the health check can end the server, which could not be killed as process 1.
+    init: true
+    healthcheck:
+      test: ['CMD', 'python', '/health.py']
+      timeout: 30s
+    volumes:
+      - ./deploy/aws/health.py:/health.py:ro
+
+  proxy:
+    # Otherwise the image with the board would take the name of the official one.
+    image: !reset null
+    build:
+      context: .
+      dockerfile: deploy/board.Dockerfile
+    environment:
+      # Where CloudFront connects from, which machine.sh asks AWS for.
+      WAYPOINT_TRUSTED_PROXIES: ${WAYPOINT_TRUSTED_PROXIES:?}
+      WAYPOINT_FIND_SERVERS: asked-for-health
+      # The DNS of Docker leads to every container that runs, whether it can serve trips or not.
+      WAYPOINT_UPSTREAMS: ${COMPOSE_PROJECT_NAME}-server-1:8000 ${COMPOSE_PROJECT_NAME}-server-2:8000
+    ports: !override
+      - '80:80'
+    networks:
+      default:
+        ipv4_address: ${WAYPOINT_NETWORK:-10.37.0}.10
+
+  prometheus:
+    ports:
+      - '127.0.0.1:9090:9090'
+
+networks:
+  default:
+    ipam:
+      config:
+        # The containers get theirs from the upper half, away from the proxy.
+        - subnet: ${WAYPOINT_NETWORK:-10.37.0}.0/24
+          ip_range: ${WAYPOINT_NETWORK:-10.37.0}.128/25
+          gateway: ${WAYPOINT_NETWORK:-10.37.0}.1
+
+volumes:
+  database:

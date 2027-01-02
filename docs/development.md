@@ -14,7 +14,7 @@ How to set up a checkout, run the checks and start the parts one by one. To only
 | `server/simulation` | Simulated members, on the Python core and the real protocol, the users and trips of the chaos and load tests, trips with a long history, and the sample trip |
 | `server/chaos` | Chaos tests |
 | `compose.yaml`, `compose.try.yaml` | Postgres, Redis and the servers in Docker, and everything together with the sample trip |
-| `deploy` | Container images of the server and of the board, the proxy in front of both, and the setup of Prometheus, Tempo, Grafana and Toxiproxy. `deploy/kind` runs the servers on Kubernetes |
+| `deploy` | Container images of the server and of the board, the proxy in front of both, and the setup of Prometheus, Tempo, Grafana and Toxiproxy. `deploy/kind` runs the servers on Kubernetes, and `deploy/aws` everything [on AWS](aws.md) |
 | `scripts` | Setup, checks, the load test and the test of `compose.try.yaml`, the same for people and CI |
 
 ## Install

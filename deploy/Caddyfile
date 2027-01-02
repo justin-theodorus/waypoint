@@ -4,19 +4,45 @@
 	admin off
 }
 
+# Asks the DNS of Docker or Kubernetes, which knows the servers that are running.
+(found-by-dns) {
+	dynamic a server 8000 {
+		refresh 1s
+	}
+}
+
+# Asks each server itself whether it can serve trips, where the DNS does not know that.
+(asked-for-health) {
+	to {$WAYPOINT_UPSTREAMS}
+	health_uri /healthz
+	health_interval 2s
+	health_timeout 5s
+	health_fails 3
+}
+
 :80 {
 	root * /srv
 
 	@servers path /api/* /healthz
 	handle @servers {
-		reverse_proxy {
-			# Asks the DNS of Docker or Kubernetes, which knows the servers that are running.
-			dynamic a server 8000 {
-				refresh 1s
+		route {
+			# A request is from whoever connects, or if that is a proxy of ours, from whom it
+			# has added at the end. Everything before that is what the client has sent.
+			vars visitor {remote_host}
+			@from-proxy remote_ip {$WAYPOINT_TRUSTED_PROXIES}
+			map {header.X-Forwarded-For} {last_address} {
+				~([^,\s]+)\s*$ ${1}
+				default {remote_host}
 			}
-			# Whoever reaches a server that has just died is sent to another.
-			lb_try_duration 5s
-			fail_duration 5s
+			vars @from-proxy visitor {last_address}
+
+			reverse_proxy {
+				import {$WAYPOINT_FIND_SERVERS:found-by-dns}
+				header_up X-Forwarded-For {vars.visitor}
+				# Whoever reaches a server that has just died is sent to another.
+				lb_try_duration 5s
+				fail_duration 5s
+			}
 		}
 	}
 
