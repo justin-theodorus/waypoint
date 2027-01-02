@@ -1,0 +1,395 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: Waypoint on one machine behind CloudFront, and a second machine for the load test while something is measured. stack.sh creates and removes it.
+
+Parameters:
+  ImageId:
+    # Not AWS::EC2::Image::Id, whose check failed for an administrator who had signed in with
+    # `aws login`.
+    Type: String
+    AllowedPattern: ami-[0-9a-f]+
+    Description: >-
+      stack.sh looks up the latest one for a new stack only, because a change replaces the machines
+      and their disks.
+  InstanceType:
+    Type: String
+    Default: c8g.2xlarge
+  CloudFrontGroup:
+    Type: String
+    Default: ''
+    Description: >-
+      The security group that CloudFront makes for the VPC origin. It exists only after the origin,
+      so stack.sh looks it up and applies this template a second time.
+  LoadGenerator:
+    Type: String
+    Default: 'no'
+    AllowedValues: ['yes', 'no']
+  MailSender:
+    Type: String
+    Default: ''
+    Description: The one address that the SMTP user may send from. Empty for no such user.
+
+Conditions:
+  HasCloudFrontGroup: !Not [!Equals [!Ref CloudFrontGroup, '']]
+  HasLoadGenerator: !Equals [!Ref LoadGenerator, 'yes']
+  HasMailSender: !Not [!Equals [!Ref MailSender, '']]
+
+Mappings:
+  Machines:
+    First:
+      # Before anything is installed, so that a machine also stops if that fails.
+      Start: |
+        #!/bin/bash
+        cat >/etc/systemd/system/waypoint-lease.service <<'UNIT'
+        [Unit]
+        Description=Stop the machine 3 hours after each start
+        After=systemd-logind.service
+        # So that a lease given through Systems Manager comes later and wins.
+        Before=amazon-ssm-agent.service
+
+        [Service]
+        Type=oneshot
+        RemainAfterExit=yes
+        ExecStart=/usr/sbin/shutdown --poweroff +180
+
+        [Install]
+        WantedBy=multi-user.target
+        UNIT
+        systemctl daemon-reload
+        systemctl enable --now waypoint-lease
+
+Resources:
+  Vpc:
+    Type: AWS::EC2::VPC
+    Properties:
+      CidrBlock: 10.36.0.0/24
+      EnableDnsHostnames: true
+      Tags: [{ Key: Name, Value: waypoint }]
+
+  InternetGateway:
+    Type: AWS::EC2::InternetGateway
+    Properties:
+      Tags: [{ Key: Name, Value: waypoint }]
+
+  GatewayAttachment:
+    Type: AWS::EC2::VPCGatewayAttachment
+    Properties:
+      VpcId: !Ref Vpc
+      InternetGatewayId: !Ref InternetGateway
+
+  Routes:
+    Type: AWS::EC2::RouteTable
+    Properties:
+      VpcId: !Ref Vpc
+      Tags: [{ Key: Name, Value: waypoint }]
+
+  RouteToInternet:
+    Type: AWS::EC2::Route
+    DependsOn: GatewayAttachment
+    Properties:
+      RouteTableId: !Ref Routes
+      DestinationCidrBlock: 0.0.0.0/0
+      GatewayId: !Ref InternetGateway
+
+  # Only the machine and the network interfaces of CloudFront are in it, because Caddy believes
+  # whatever this subnet says about the address of a visitor (compose.yaml).
+  Subnet:
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId: !Ref Vpc
+      CidrBlock: 10.36.0.0/28
+      AvailabilityZone: !Sub '${AWS::Region}a'
+      # Instead of a NAT gateway, which costs more than the disks. It lets nobody in.
+      MapPublicIpOnLaunch: true
+      Tags: [{ Key: Name, Value: waypoint }]
+
+  SubnetRoutes:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Properties:
+      SubnetId: !Ref Subnet
+      RouteTableId: !Ref Routes
+
+  # No inbound rule but the three below. Access is through Session Manager.
+  SecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupName: waypoint-servers
+      GroupDescription: Waypoint. Lets in CloudFront and the load generator only.
+      VpcId: !Ref Vpc
+
+  FromCloudFront:
+    Type: AWS::EC2::SecurityGroupIngress
+    Condition: HasCloudFrontGroup
+    # CloudFront cannot delete its group while a rule names it, so this has to go first.
+    DependsOn: VpcOrigin
+    Properties:
+      GroupId: !Ref SecurityGroup
+      SourceSecurityGroupId: !Ref CloudFrontGroup
+      IpProtocol: tcp
+      FromPort: 80
+      ToPort: 80
+
+  Machine:
+    Type: AWS::EC2::Instance
+    DependsOn: [RouteToInternet, SubnetRoutes]
+    Properties:
+      ImageId: !Ref ImageId
+      InstanceType: !Ref InstanceType
+      SubnetId: !Ref Subnet
+      SecurityGroupIds: [!Ref SecurityGroup]
+      IamInstanceProfile: !Ref MachineProfile
+      # The lease shuts it down from inside, which must never terminate it.
+      InstanceInitiatedShutdownBehavior: stop
+      # One hop keeps containers away from the role.
+      MetadataOptions: { HttpTokens: required, HttpPutResponseHopLimit: 1 }
+      BlockDeviceMappings:
+        - DeviceName: /dev/xvda
+          Ebs: { VolumeType: gp3, VolumeSize: 30, Encrypted: true }
+      PropagateTagsToVolumeOnCreation: true
+      Tags: [{ Key: Name, Value: waypoint }]
+      UserData:
+        Fn::Base64: !FindInMap [Machines, First, Start]
+
+  MachineProfile:
+    Type: AWS::IAM::InstanceProfile
+    Properties:
+      Roles: [!Ref MachineRole]
+
+  MachineRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal: { Service: ec2.amazonaws.com }
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - !Sub 'arn:${AWS::Partition}:iam::aws:policy/AmazonSSMManagedInstanceCore'
+      Policies:
+        - PolicyName: read-only-own-parameters
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              # The managed policy allows every parameter of the account.
+              - Effect: Deny
+                Action: ssm:GetParameter*
+                NotResource: !Sub 'arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/waypoint-*'
+
+  # While something is measured, as a machine that the servers do not have to share.
+  LoadSubnet:
+    Type: AWS::EC2::Subnet
+    Condition: HasLoadGenerator
+    Properties:
+      VpcId: !Ref Vpc
+      CidrBlock: 10.36.0.16/28
+      AvailabilityZone: !Sub '${AWS::Region}a'
+      MapPublicIpOnLaunch: true
+      Tags: [{ Key: Name, Value: waypoint-load }]
+
+  LoadSubnetRoutes:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Condition: HasLoadGenerator
+    Properties:
+      SubnetId: !Ref LoadSubnet
+      RouteTableId: !Ref Routes
+
+  LoadSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Condition: HasLoadGenerator
+    Properties:
+      GroupName: waypoint-load
+      GroupDescription: The load generator of Waypoint. No inbound rules.
+      VpcId: !Ref Vpc
+
+  # To Caddy, and to Postgres, in which the load test makes its users and looks for what is stored.
+  FromLoadToCaddy:
+    Type: AWS::EC2::SecurityGroupIngress
+    Condition: HasLoadGenerator
+    Properties:
+      GroupId: !Ref SecurityGroup
+      SourceSecurityGroupId: !Ref LoadSecurityGroup
+      IpProtocol: tcp
+      FromPort: 80
+      ToPort: 80
+
+  FromLoadToPostgres:
+    Type: AWS::EC2::SecurityGroupIngress
+    Condition: HasLoadGenerator
+    Properties:
+      GroupId: !Ref SecurityGroup
+      SourceSecurityGroupId: !Ref LoadSecurityGroup
+      IpProtocol: tcp
+      FromPort: 5432
+      ToPort: 5432
+
+  LoadMachine:
+    Type: AWS::EC2::Instance
+    Condition: HasLoadGenerator
+    DependsOn: [RouteToInternet, LoadSubnetRoutes]
+    Properties:
+      ImageId: !Ref ImageId
+      InstanceType: c8g.xlarge
+      SubnetId: !Ref LoadSubnet
+      SecurityGroupIds: [!Ref LoadSecurityGroup]
+      IamInstanceProfile: !Ref LoadProfile
+      InstanceInitiatedShutdownBehavior: stop
+      MetadataOptions: { HttpTokens: required, HttpPutResponseHopLimit: 1 }
+      BlockDeviceMappings:
+        - DeviceName: /dev/xvda
+          Ebs: { VolumeType: gp3, VolumeSize: 20, Encrypted: true }
+      PropagateTagsToVolumeOnCreation: true
+      Tags: [{ Key: Name, Value: waypoint-load }]
+      UserData:
+        Fn::Base64: !FindInMap [Machines, First, Start]
+
+  LoadProfile:
+    Type: AWS::IAM::InstanceProfile
+    Condition: HasLoadGenerator
+    Properties:
+      Roles: [!Ref LoadRole]
+
+  LoadRole:
+    Type: AWS::IAM::Role
+    Condition: HasLoadGenerator
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal: { Service: ec2.amazonaws.com }
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - !Sub 'arn:${AWS::Partition}:iam::aws:policy/AmazonSSMManagedInstanceCore'
+      Policies:
+        - PolicyName: read-only-the-password-of-postgres
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Deny
+                Action: ssm:GetParameter*
+                NotResource: !Sub 'arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/waypoint-postgres-password'
+
+  VpcOrigin:
+    Type: AWS::CloudFront::VpcOrigin
+    Properties:
+      VpcOriginEndpointConfig:
+        Name: waypoint
+        Arn: !Sub 'arn:${AWS::Partition}:ec2:${AWS::Region}:${AWS::AccountId}:instance/${Machine}'
+        # Inside the VPC, so the machine needs no certificate.
+        OriginProtocolPolicy: http-only
+        HTTPPort: 80
+
+  Distribution:
+    Type: AWS::CloudFront::Distribution
+    Properties:
+      DistributionConfig:
+        Comment: waypoint
+        Enabled: true
+        HttpVersion: http2and3
+        IPV6Enabled: true
+        Origins:
+          - Id: machine
+            DomainName: !GetAtt Machine.PrivateDnsName
+            VpcOriginConfig: { VpcOriginId: !GetAtt VpcOrigin.Id }
+        # The API, WebSockets, index.html, sw.js and the manifest.
+        DefaultCacheBehavior:
+          TargetOriginId: machine
+          ViewerProtocolPolicy: redirect-to-https
+          AllowedMethods: [GET, HEAD, OPTIONS, PUT, PATCH, POST, DELETE]
+          # CachingDisabled
+          CachePolicyId: 4135ea2d-6df8-44a3-9df3-4b5a84be39ad
+          # AllViewer. The servers compare the Host header with the page that connects.
+          OriginRequestPolicyId: 216adef6-5c7f-47e4-b989-5492eafa07d3
+        CacheBehaviors:
+          # Their names change with their content.
+          - PathPattern: /assets/*
+            TargetOriginId: machine
+            ViewerProtocolPolicy: redirect-to-https
+            Compress: true
+            # CachingOptimized
+            CachePolicyId: 658327ea-f89d-4fab-a63d-7e88639e58f6
+        # CloudFront keeps errors for 10 seconds, also of requests that it does not cache.
+        CustomErrorResponses:
+          - { ErrorCode: 400, ErrorCachingMinTTL: 0 }
+          - { ErrorCode: 403, ErrorCachingMinTTL: 0 }
+          - { ErrorCode: 404, ErrorCachingMinTTL: 0 }
+          - { ErrorCode: 405, ErrorCachingMinTTL: 0 }
+          - { ErrorCode: 414, ErrorCachingMinTTL: 0 }
+          - { ErrorCode: 416, ErrorCachingMinTTL: 0 }
+          - { ErrorCode: 500, ErrorCachingMinTTL: 0 }
+          - { ErrorCode: 501, ErrorCachingMinTTL: 0 }
+          - { ErrorCode: 502, ErrorCachingMinTTL: 0 }
+          - { ErrorCode: 503, ErrorCachingMinTTL: 0 }
+          - { ErrorCode: 504, ErrorCachingMinTTL: 0 }
+
+  # In case the lease on a machine fails. `stack.sh lease` moves it for a longer lease.
+  DailyStop:
+    Type: AWS::Scheduler::Schedule
+    Properties:
+      Name: waypoint-daily-stop
+      Description: Stops the machines of Waypoint every night.
+      ScheduleExpression: cron(0 4 * * ? *)
+      ScheduleExpressionTimezone: Asia/Singapore
+      FlexibleTimeWindow: { Mode: 'OFF' }
+      Target:
+        Arn: !Sub 'arn:${AWS::Partition}:scheduler:::aws-sdk:ec2:stopInstances'
+        RoleArn: !GetAtt DailyStopRole.Arn
+        Input: !If
+          - HasLoadGenerator
+          - !Sub '{"InstanceIds": ["${Machine}", "${LoadMachine}"]}'
+          - !Sub '{"InstanceIds": ["${Machine}"]}'
+
+  DailyStopRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal: { Service: scheduler.amazonaws.com }
+            Action: sts:AssumeRole
+            Condition: { StringEquals: { 'aws:SourceAccount': !Ref AWS::AccountId } }
+      Policies:
+        - PolicyName: stop-machines
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: ec2:StopInstances
+                Resource:
+                  - !Sub 'arn:${AWS::Partition}:ec2:${AWS::Region}:${AWS::AccountId}:instance/${Machine}'
+                  - !If
+                    - HasLoadGenerator
+                    - !Sub 'arn:${AWS::Partition}:ec2:${AWS::Region}:${AWS::AccountId}:instance/${LoadMachine}'
+                    - !Ref AWS::NoValue
+
+  # SMTP to SES needs a user. stack.sh makes its key, which therefore appears in no stack.
+  MailUser:
+    Type: AWS::IAM::User
+    Condition: HasMailSender
+    Properties:
+      Policies:
+        - PolicyName: send-sign-in-codes
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: ses:SendRawEmail
+                Resource: !Sub 'arn:${AWS::Partition}:ses:${AWS::Region}:${AWS::AccountId}:identity/*'
+                Condition: { StringEquals: { 'ses:FromAddress': !Ref MailSender } }
+
+Outputs:
+  VpcId:
+    Value: !Ref Vpc
+  MachineId:
+    Value: !Ref Machine
+  MachineAddress:
+    Value: !GetAtt Machine.PrivateIp
+  LoadMachineId:
+    Condition: HasLoadGenerator
+    Value: !Ref LoadMachine
+  Address:
+    Value: !Sub 'https://${Distribution.DomainName}'
+  MailUser:
+    Condition: HasMailSender
+    Value: !Ref MailUser

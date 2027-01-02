@@ -1,0 +1,62 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "TheMachinesAndTheirNetwork",
+      "Effect": "Allow",
+      "Action": "ec2:*",
+      "Resource": "*",
+      "Condition": { "StringEquals": { "aws:RequestedRegion": "REGION" } }
+    },
+    {
+      "Sid": "NothingOfAnotherProject",
+      "Effect": "Deny",
+      "Action": "ec2:*",
+      "Resource": "*",
+      "Condition": {
+        "Null": { "aws:ResourceTag/Project": "false" },
+        "StringNotEquals": { "aws:ResourceTag/Project": "waypoint" }
+      }
+    },
+    {
+      "Sid": "TheAddress",
+      "Effect": "Allow",
+      "Action": [
+        "cloudfront:CreateDistribution*",
+        "cloudfront:GetDistribution*",
+        "cloudfront:UpdateDistribution",
+        "cloudfront:DeleteDistribution",
+        "cloudfront:*VpcOrigin*",
+        "cloudfront:TagResource",
+        "cloudfront:UntagResource",
+        "cloudfront:ListTagsForResource"
+      ],
+      "Resource": "*"
+    },
+    {
+      "Sid": "WhatCloudFrontMakesForVpcOrigins",
+      "Effect": "Allow",
+      "Action": "iam:CreateServiceLinkedRole",
+      "Resource": "*",
+      "Condition": {
+        "StringEquals": { "iam:AWSServiceName": "vpcorigin.cloudfront.amazonaws.com" }
+      }
+    },
+    {
+      "Sid": "TheDailyStop",
+      "Effect": "Allow",
+      "Action": "scheduler:*",
+      "Resource": "arn:aws:scheduler:REGION:ACCOUNT:schedule/default/waypoint-*"
+    },
+    {
+      "Sid": "RolesAndTheMailUser",
+      "Effect": "Allow",
+      "Action": "iam:*",
+      "Resource": [
+        "arn:aws:iam::ACCOUNT:role/waypoint-stack-*",
+        "arn:aws:iam::ACCOUNT:instance-profile/waypoint-stack-*",
+        "arn:aws:iam::ACCOUNT:user/waypoint-stack-*"
+      ]
+    }
+  ]
+}
