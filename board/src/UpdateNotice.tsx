@@ -32,17 +32,23 @@ export function UpdateNotice() {
   )
 }
 
-/** The plugin misses tabs that are open since the first visit or in the background. */
+/**
+ * The plugin misses tabs that are open since the first visit or in the background.
+ *
+ * A tab can be without a service worker although there is one, if it was loading when the first one
+ * took over the others, or after a forced reload. So the one that is active then counts as its own.
+ */
 function useReloadOnUpdate(): void {
   useEffect(() => {
     // Browsers offer it only over HTTPS and on localhost.
     const serviceWorker: ServiceWorkerContainer | undefined = navigator.serviceWorker
-    // The first one to take over this page is no update.
-    let isControlled = Boolean(serviceWorker?.controller)
+    let ownWorker = serviceWorker?.controller ?? null
     const onChange = () => {
-      if (isControlled) location.reload()
-      isControlled = true
+      const current = serviceWorker?.controller ?? null
+      if (ownWorker && current !== ownWorker) location.reload()
+      ownWorker = current
     }
+    void serviceWorker?.ready.then(({ active }) => (ownWorker ??= active))
     serviceWorker?.addEventListener('controllerchange', onChange)
     return () => serviceWorker?.removeEventListener('controllerchange', onChange)
   }, [])

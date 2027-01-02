@@ -16,6 +16,11 @@ export const SIGN_INS = 'waypoint.sign-ins'
 const NOT_DELETED =
   'Your trips could not be deleted from this browser. Try again, or delete the data of this site in the settings of the browser.'
 
+let signOutHere: Promise<unknown> = Promise.resolve()
+
+/** Wait until a sign-out that was begun in this page has ended, whether or not it worked. */
+export const waitForSignOutHere = (): Promise<unknown> => signOutHere
+
 /** What to tell someone whose sign-out failed. */
 export const explainFailure = (error: unknown): string =>
   error instanceof ApiError
@@ -29,7 +34,13 @@ export const explainFailure = (error: unknown): string =>
  * would be lost, it returns their number, so that the user can be asked. Throws an ApiError if the
  * server did not answer. In both cases nothing was deleted, and this can be repeated.
  */
-export async function signOut(user: User, agreedCount: number): Promise<number | null> {
+export function signOut(user: User, agreedCount: number): Promise<number | null> {
+  const attempt = endAndDelete(user, agreedCount)
+  signOutHere = attempt.catch(() => undefined)
+  return attempt
+}
+
+async function endAndDelete(user: User, agreedCount: number): Promise<number | null> {
   try {
     const consent = await noteOrCount(user, agreedCount)
     if (typeof consent === 'object') return consent.tripsWithLosses

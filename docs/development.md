@@ -45,6 +45,8 @@ To run one check at a time:
 | Tests | `scripts/with-services.sh uv run pytest` | `pnpm test` |
 | Browser tests | | `scripts/with-services.sh pnpm test:browser` |
 
+If a browser test fails in CI, the run keeps its trace in the artifact `browser-traces`. Open it with `pnpm --filter @waypoint/board exec playwright show-trace <absolute path to trace.zip>`.
+
 The browser tests use Chromium. Those about installing the app, expired sessions and storage also pass in WebKit, the engine of Safari:
 
 ```sh

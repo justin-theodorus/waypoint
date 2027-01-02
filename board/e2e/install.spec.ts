@@ -132,6 +132,44 @@ test('a new version is picked up without losing pending changes', async ({
   }
 })
 
+test('a tab that was loading while the app was installed gets a new version too', async ({
+  browser,
+  server,
+}, testInfo) => {
+  const board = await HostedBoard.start(server, testInfo.outputPath('board'))
+  let context: BrowserContext | undefined
+  try {
+    context = await browser.newContext({ baseURL: board.url })
+    const page = await context.newPage()
+    const otherTab = await context.newPage()
+    // The service worker takes over the pages that are open, and this one is not yet.
+    await otherTab.route('/', async (route) => {
+      const response = await route.fetch()
+      await page.goto('/')
+      await page.evaluate('window.isFirstLoad = true')
+      await page.waitForFunction('navigator.serviceWorker.controller')
+      await route.fulfill({ response })
+    })
+    await otherTab.goto('/')
+    await otherTab.evaluate(WAIT_FOR_SERVICE_WORKER)
+    expect(await otherTab.evaluate('navigator.serviceWorker.controller')).toBeNull()
+    await otherTab.unroute('/')
+
+    await board.release('Version 2')
+    await page.evaluate(`window.dispatchEvent(new Event('online'))`)
+    const update = page.getByRole('button', { name: 'Update' })
+    await expect(update).toBeVisible()
+    // The first version has not loaded it again.
+    expect(await page.evaluate('window.isFirstLoad')).toBe(true)
+    await update.click()
+
+    for (const tab of [page, otherTab]) await expect(tab).toHaveTitle('Version 2')
+  } finally {
+    await context?.close()
+    await board.stop()
+  }
+})
+
 test('an old tab says so when a newer version has changed the database', async ({
   page,
   server,
