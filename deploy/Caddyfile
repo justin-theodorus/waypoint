@@ -2,13 +2,6 @@
 # Caddy passes WebSockets and the Host header on.
 {
 	admin off
-	servers {
-		# A proxy in front of this one, which may say who a request is from. Without the variable
-		# there is none, and a request is from whoever connects.
-		trusted_proxies static {$WAYPOINT_TRUSTED_PROXIES}
-		# From the right, because the left is whatever the client has sent.
-		trusted_proxies_strict
-	}
 }
 
 # Asks the DNS of Docker or Kubernetes, which knows the servers that are running.
@@ -32,12 +25,24 @@
 
 	@servers path /api/* /healthz
 	handle @servers {
-		reverse_proxy {
-			import {$WAYPOINT_FIND_SERVERS:found-by-dns}
-			header_up X-Forwarded-For {client_ip}
-			# Whoever reaches a server that has just died is sent to another.
-			lb_try_duration 5s
-			fail_duration 5s
+		route {
+			# A request is from whoever connects, or if that is a proxy of ours, from whom it
+			# has added at the end. Everything before that is what the client has sent.
+			vars visitor {remote_host}
+			@from-proxy remote_ip {$WAYPOINT_TRUSTED_PROXIES}
+			map {header.X-Forwarded-For} {last_address} {
+				~([^,\s]+)\s*$ ${1}
+				default {remote_host}
+			}
+			vars @from-proxy visitor {last_address}
+
+			reverse_proxy {
+				import {$WAYPOINT_FIND_SERVERS:found-by-dns}
+				header_up X-Forwarded-For {vars.visitor}
+				# Whoever reaches a server that has just died is sent to another.
+				lb_try_duration 5s
+				fail_duration 5s
+			}
 		}
 	}
 

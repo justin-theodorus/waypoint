@@ -24,7 +24,7 @@ flowchart LR
 - The [Session Manager plugin](https://docs.aws.amazon.com/systems-manager/latest/userguide/session-manager-working-with-install-plugin.html), `jq`, `python3` and `openssl`.
 - Room for 12 vCPUs of standard machines in the region ap-southeast-1, 8 for the servers and 4 for the load generator.
 
-Everything is named `waypoint-...` and has the tag `Project=waypoint`. The script does not print the account, but it prints the address, and the logs of AWS commands name resources. Do not paste its output in public.
+Everything has `waypoint` in its name and, where AWS takes tags, the tag `Project=waypoint`. The output of the script names the address and resources of your account, so do not paste it in public.
 
 ## What it costs
 
@@ -58,7 +58,7 @@ deploy/aws/stack.sh mail sender@example.com ada@example.com grace@example.com
 
 The first address is the sender. Without arguments the script takes them from `deploy/aws/.env.mail`, one on each line, which Git ignores. SES writes to every address that it does not know yet. At the end the script lists who has opened the link (`SUCCESS`). Run it again for more addresses. Codes may land in the spam folder, because the sender's domain does not know about SES.
 
-To use another mail server instead, for example Gmail with an app password, run `deploy/aws/stack.sh smtp`. It asks for the address of the server, `smtps://user:password@smtp.gmail.com:465`, and for the sender, and the input does not show. Neither way needs a new deployment. Only the servers start again.
+To use another mail server instead, for example Gmail with an app password, run `deploy/aws/stack.sh smtp`. It asks for the address of the server, `smtps://user:password@smtp.gmail.com:465`, which does not show while you type, and for the sender. Both commands need the machine to run. They build nothing, and only the servers start again.
 
 ## It stops by itself
 
@@ -72,7 +72,7 @@ deploy/aws/stack.sh stop                        # stop now
 deploy/aws/stack.sh start 5h                    # start again. The servers need about a minute
 ```
 
-A lease is 23 hours at most, and the last one counts. If it ends after the next nightly stop, the script refuses it without `--past-daily-stop`. The nightly stop goes back to 04:00 with the next `lease` or `start` that ends before it. `deploy` always gives 3 hours.
+A lease is 23 hours at most, and the last one counts. If it ends after the next nightly stop, the script refuses it without `--past-daily-stop`. The nightly stop goes back to 04:00 with the next `lease` or `start` that ends before it. `deploy` always gives 3 hours, so after 01:00 in Singapore it needs the same option: `deploy main --past-daily-stop`.
 
 If you start a machine in the console of AWS, it also stops after 3 hours.
 
@@ -112,4 +112,4 @@ deploy/aws/stack.sh remove --yes   # deletes everything, with all trips
 deploy/aws/stack.sh left           # lists what is left, and fails if there is anything
 ```
 
-Removing takes about 15 minutes, again because of CloudFront, and ends with the same list. It searches by tag and by name, in the region and among what AWS keeps for the whole world, and includes the security group and the role that CloudFront made by itself. The tags of something that was just deleted can stay in the list of AWS for a while, so look again later if only lines with `tagged` are left. Addresses in SES are removed only if the script registered them.
+Removing takes about 15 minutes, again because of CloudFront, and ends with the same list. It searches by tag and by name, in the region and among what AWS keeps for the whole world, and includes the security group and the role that CloudFront made by itself. AWS can list the tags of something for a while after it was deleted, so look again later if only lines with `tagged` are left. Addresses in SES are removed only if the script registered them.

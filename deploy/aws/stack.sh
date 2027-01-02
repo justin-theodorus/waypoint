@@ -4,7 +4,8 @@
 # profile. WAYPOINT_AWS_PROFILE names it, or else AWS_PROFILE.
 #
 #   stack.sh deploy [commit]       create or update everything and run Waypoint at a commit, branch
-#                                  or tag that is on GitHub (main). Takes about 15 minutes at first
+#                                  or tag that is on GitHub (main), for 3 hours. Takes about 15
+#                                  minutes at first
 #   stack.sh mail [sender] [...]   have SES send the sign-in codes from this address to these. Without
 #                                  any, the addresses are the lines of deploy/aws/.env.mail
 #   stack.sh smtp                  send them through another mail server, which it asks you for
@@ -71,18 +72,23 @@ machines() {
 
 account() { aws sts get-caller-identity --query Account --output text; }
 
-# Whether the stack exists. Fails for any other reason than that it does not.
-is_there() {
+# exists <command>: whether AWS finds what it asks for. Any other error ends the script.
+exists() {
   local error
-  ! error=$(aws cloudformation describe-stacks --stack-name "$stack" 2>&1 >/dev/null) || return 0
-  [[ $error == *"does not exist"* ]] || fail "$error"
+  ! error=$("$@" 2>&1 >/dev/null) || return 0
+  [[ $error == *"does not exist"* || $error == *NoSuchEntity* || $error == *NotFoundException* ]] ||
+    fail "$error"
   return 1
 }
+
+is_there() { exists aws cloudformation describe-stacks --stack-name "$stack"; }
+
+has_builder() { exists aws iam get-role --role-name "$builder"; }
 
 ensure_builder() {
   local account trust policy
   account=$(account)
-  if ! aws iam get-role --role-name "$builder" >/dev/null 2>&1; then
+  if ! has_builder; then
     trust=$(jq --null-input --arg account "$account" '{Version: "2012-10-17", Statement: [{
       Effect: "Allow", Principal: {Service: "cloudformation.amazonaws.com"}, Action: "sts:AssumeRole",
       Condition: {StringEquals: {"aws:SourceAccount": $account}}}]}')
@@ -232,7 +238,7 @@ plan_stop() {
 
 deploy() {
   local id image parameters=()
-  plan_stop 3h --past-daily-stop
+  plan_stop 3h "${2:-}"
   ensure_builder
   ensure_postgres_password
   # A stack that exists keeps its image: another one would replace the machine and its disk.
@@ -327,7 +333,13 @@ shell() {
     --parameters 'command=["sudo -i"]'
 }
 
-settings() { on "$(machine)" "waypoint settings$(printf ' %q' "$@")"; }
+settings() {
+  local id command="waypoint settings"
+  id=$(machine)
+  # Without arguments, printf would make an empty one.
+  [ $# = 0 ] || command+=$(printf ' %q' "$@")
+  on "$id" "$command"
+}
 
 load_machine() { require_output LoadMachineId "there is no load generator; run stack.sh load up"; }
 
@@ -360,9 +372,17 @@ load_test() {
 
 # Asks SES to send a link to an address that it does not know yet.
 ensure_identity() {
-  ! aws sesv2 get-email-identity --email-identity "$1" >/dev/null 2>&1 || return 0
+  ! exists aws sesv2 get-email-identity --email-identity "$1" || return 0
   aws sesv2 create-email-identity --email-identity "$1" --tags Key=Project,Value=waypoint >/dev/null
   echo "SES has sent a link to $1, which somebody has to open"
+}
+
+# Before anything changes, because the machine reads the mail settings only when it is told to.
+require_running() {
+  local id running
+  id=$(machine)
+  running=$(running_machines)
+  [[ $running == *"$id"* ]] || fail "the machine is stopped; run stack.sh start"
 }
 
 mail() {
@@ -375,6 +395,7 @@ mail() {
   for address in "$@"; do
     [[ $address =~ ^[^[:space:]@]+@[^[:space:]@]+$ ]] || fail "'$address' is no email address"
   done
+  require_running
   apply "MailSender=$1"
   for address in "$@"; do ensure_identity "$address"; done
   user=$(require_output MailUser "the stack has no user for SMTP")
@@ -393,7 +414,8 @@ mail() {
 }
 
 smtp() {
-  local url sender
+  local url sender user
+  require_running
   # Nobody sees it, and it gets into no history.
   read -rsp "Mail server, such as smtps://user:password@smtp.gmail.com:465, percent-encoded: " url && echo
   read -rp "Sender: " sender
@@ -402,11 +424,14 @@ smtp() {
   save_secret waypoint-smtp-url <<<"$url"
   save_secret waypoint-email-from <<<"$sender"
   on "$(machine)" "waypoint mail"
+  user=$(output MailUser)
+  [ -z "$user" ] || delete_keys "$user"
 }
 
 delete_keys() {
-  local key
-  for key in $(aws iam list-access-keys --user-name "$1" --query 'AccessKeyMetadata[].AccessKeyId' --output text); do
+  local key keys
+  keys=$(aws iam list-access-keys --user-name "$1" --query 'AccessKeyMetadata[].AccessKeyId' --output text)
+  for key in $keys; do
     aws iam delete-access-key --user-name "$1" --access-key-id "$key"
   done
 }
@@ -419,17 +444,18 @@ names_of_parameters() {
 # Only those with our tag, because the account may send other email.
 # shellcheck disable=SC2016
 identities() {
-  local each
-  for each in $(aws sesv2 list-email-identities --query 'EmailIdentities[].IdentityName' --output text); do
-    [ "$(aws sesv2 get-email-identity --email-identity "$each" --output text \
-      --query 'Tags[?Key==`Project`]|[0].Value')" != waypoint ] || echo "$each"
+  local each all project
+  # It runs in command substitutions, in which an error does not end anything by itself.
+  all=$(aws sesv2 list-email-identities --query 'EmailIdentities[].IdentityName' --output text) || return
+  for each in $all; do
+    project=$(aws sesv2 get-email-identity --email-identity "$each" --output text \
+      --query 'Tags[?Key==`Project`]|[0].Value') || return
+    [ "$project" != waypoint ] || echo "$each"
   done
 }
 
-has_builder() { aws iam get-role --role-name "$builder" >/dev/null 2>&1; }
-
 remove() {
-  local each user
+  local each user parameters addresses
   [ "${1:-}" = --yes ] || fail "this deletes the machines and every trip on them; add --yes"
   if is_there; then
     user=$(output MailUser)
@@ -440,8 +466,10 @@ remove() {
     echo "Deleting the stack, which takes a while because CloudFront is slow"
     aws cloudformation wait stack-delete-complete --stack-name "$stack"
   fi
-  for each in $(names_of_parameters); do aws ssm delete-parameter --name "$each"; done
-  for each in $(identities); do aws sesv2 delete-email-identity --email-identity "$each"; done
+  parameters=$(names_of_parameters)
+  for each in $parameters; do aws ssm delete-parameter --name "$each"; done
+  addresses=$(identities)
+  for each in $addresses; do aws sesv2 delete-email-identity --email-identity "$each"; done
   if has_builder; then
     aws iam delete-role-policy --role-name "$builder" --policy-name build
     aws iam delete-role --role-name "$builder"
@@ -452,8 +480,10 @@ remove() {
 
 # CloudFront made it for itself. It is for all VPC origins of the account, and ours may be the only one.
 delete_cloudfront_role() {
-  aws iam get-role --role-name "$cloudfront_role" >/dev/null 2>&1 || return 0
-  [ "$(aws cloudfront list-vpc-origins --query 'VpcOriginList.Quantity' --output text)" = 0 ] || return 0
+  local origins
+  exists aws iam get-role --role-name "$cloudfront_role" || return 0
+  origins=$(aws cloudfront list-vpc-origins --query 'VpcOriginList.Quantity' --output text)
+  [ "$origins" = 0 ] || return 0
   aws iam delete-service-linked-role --role-name "$cloudfront_role" >/dev/null
   sleep 10
 }
@@ -461,23 +491,30 @@ delete_cloudfront_role() {
 # Each line says what it is and its name. By the tag and by the name, because neither finds all.
 # shellcheck disable=SC2016 # the backticks belong to the queries of the AWS CLI
 find_left() {
-  local region prefix="starts_with"
+  local region networks parameters addresses others each prefix="starts_with"
   # In a command substitution it is off, and then an error would look like nothing.
   set -e
+  # Without machines and disks, which keep their tags for an hour after they are deleted. Below are
+  # those that exist.
   for region in "$AWS_REGION" us-east-1; do
     aws resourcegroupstaggingapi get-resources --region "$region" --tag-filters Key=Project,Values=waypoint \
-      --query 'ResourceTagMappingList[].[`tagged`, ResourceARN]' --output text
+      --query 'ResourceTagMappingList[?!(contains(ResourceARN, `:instance/`) || contains(ResourceARN, `:volume/`))].[`tagged`, ResourceARN]' \
+      --output text
   done
   aws ec2 describe-instances --filters Name=tag:Project,Values=waypoint \
     Name=instance-state-name,Values=pending,running,stopping,stopped \
     --query 'Reservations[].Instances[].[`machine`, InstanceId, State.Name]' --output text
   aws ec2 describe-volumes --filters Name=tag:Project,Values=waypoint \
     --query 'Volumes[].[`disk`, VolumeId]' --output text
-  aws ec2 describe-vpcs --filters Name=tag:Project,Values=waypoint --query 'Vpcs[].[`network`, VpcId]' --output text
-  aws ec2 describe-security-groups --filters 'Name=group-name,Values=CloudFront-VPCOrigins-Service-SG*,waypoint-*' \
-    --query 'SecurityGroups[].[`security group`, GroupName, VpcId]' --output text
-  aws ec2 describe-network-interfaces --filters 'Name=description,Values=*CloudFront*' \
-    --query 'NetworkInterfaces[].[`network interface of CloudFront`, NetworkInterfaceId]' --output text
+  networks=$(aws ec2 describe-vpcs --filters Name=tag:Project,Values=waypoint --query 'Vpcs[].VpcId' --output text)
+  # What CloudFront makes has no tag of ours, and keeps the network from being deleted.
+  for each in $networks; do
+    echo "network	$each"
+    aws ec2 describe-security-groups --filters "Name=vpc-id,Values=$each" \
+      --query 'SecurityGroups[?GroupName!=`default`].[`security group`, GroupName]' --output text
+    aws ec2 describe-network-interfaces --filters "Name=vpc-id,Values=$each" \
+      --query 'NetworkInterfaces[].[`network interface`, NetworkInterfaceId, Description]' --output text
+  done
   aws cloudformation describe-stacks \
     --query "Stacks[?$prefix(StackName, 'waypoint-')].['stack', StackName, StackStatus]" --output text
   aws scheduler list-schedules --name-prefix waypoint- --query 'Schedules[].[`schedule`, Name]' --output text
@@ -487,12 +524,18 @@ find_left() {
   aws cloudfront list-vpc-origins \
     --query "VpcOriginList.Items[?Name=='waypoint'].['VPC origin', Id, Status]" --output text
   aws iam list-roles --output text \
-    --query "Roles[?$prefix(RoleName, 'waypoint-') || RoleName=='$cloudfront_role'].['role', RoleName]"
+    --query "Roles[?$prefix(RoleName, 'waypoint-')].['role', RoleName]"
+  # Another project may need it too.
+  others=$(aws cloudfront list-vpc-origins --output text --query "VpcOriginList.Items[?Name!='waypoint'].Id")
+  [[ $others =~ ^vo_ ]] || aws iam list-roles --output text \
+    --query "Roles[?RoleName=='$cloudfront_role'].['role of CloudFront', RoleName]"
   aws iam list-users --query "Users[?$prefix(UserName, 'waypoint-')].['user', UserName]" --output text
   aws iam list-instance-profiles --output text \
     --query "InstanceProfiles[?$prefix(InstanceProfileName, 'waypoint-')].['instance profile', InstanceProfileName]"
-  for region in $(names_of_parameters); do echo "parameter	$region"; done
-  for region in $(identities); do echo "address in SES	$region"; done
+  parameters=$(names_of_parameters)
+  for each in $parameters; do echo "parameter	$each"; done
+  addresses=$(identities)
+  for each in $addresses; do echo "address in SES	$each"; done
 }
 
 left() {
@@ -500,7 +543,8 @@ left() {
   # The CLI writes None for a list that is not there.
   found=$(find_left | { grep --invert-match '^None$' || true; } | sort --unique)
   [ -n "$found" ] || { echo "Nothing of Waypoint is left on AWS"; return 0; }
-  echo "$found"
+  # Without the number of the account, which is in every ARN.
+  sed -E 's/:[0-9]{12}:/:ACCOUNT:/g' <<<"$found"
   return 1
 }
 

@@ -49,6 +49,16 @@ class Stack:
     def servers(self) -> list[str]:
         return self.compose("ps", "--quiet", "server").split()
 
+    def visitor_through_cloudfront(self, forwarded_for: str) -> str:
+        path = f"/api/me?{uuid4().hex}"
+        header = f"X-Forwarded-For: {forwarded_for}"
+        self.compose(
+            *("exec", "--no-TTY", "redis", "wget", "-q", "-O", "-", "--header", header),
+            f"http://proxy{path}",
+            check=False,
+        )
+        return self.visitor_of(path)
+
     def visitor_of(self, path: str) -> str:
         """Who a server took this request to be from."""
         found = re.search(rf'(\S+):\d+ - "GET {re.escape(path)} ', self.compose("logs", "server"))
@@ -124,17 +134,15 @@ def test_the_servers_do_not_run_as_local_ones(
 
 @pytest.mark.containers
 def test_a_visitor_cannot_make_up_an_address(stack: Stack) -> None:
-    path = f"/api/me?{uuid4().hex}"
-    header = f"X-Forwarded-For: {MADE_UP}, {VISITOR}"
+    assert stack.visitor_through_cloudfront(f"{MADE_UP}, {VISITOR}") == VISITOR
 
-    # What CloudFront sends if a visitor has sent this header too.
-    stack.compose(
-        *("exec", "--no-TTY", "redis", "wget", "-q", "-O", "-", "--header", header),
-        f"http://proxy{path}",
-        check=False,
-    )
 
-    assert stack.visitor_of(path) == VISITOR
+@pytest.mark.containers
+def test_a_visitor_who_is_a_cloudfront_of_their_own_is_not_believed_either(stack: Stack) -> None:
+    """Anyone can put one in front of our address, and have it send what they like."""
+    theirs = f"{stack.env['WAYPOINT_NETWORK']}.200"
+
+    assert stack.visitor_through_cloudfront(f"{MADE_UP}, {theirs}") == theirs
 
 
 @pytest.mark.containers
