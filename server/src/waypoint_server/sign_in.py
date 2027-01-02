@@ -20,7 +20,7 @@ from waypoint_server.sessions import (
     new_token,
 )
 from waypoint_server.settings import Settings
-from waypoint_server.users import Email, User, find_or_create_user
+from waypoint_server.users import Email, NamedUser, find_named_user, find_or_create_user
 
 CODE_DIGITS = 8
 GUESSES_PER_CODE = 5
@@ -77,14 +77,15 @@ def sign_in_routes(
             ) from error
         return Challenge(challenge=challenge)
 
-    @router.post("")
-    async def enter_code(body: CodeEntry, request: Request, response: Response) -> User:
+    @router.post("", response_model_exclude_none=True)
+    async def enter_code(body: CodeEntry, request: Request, response: Response) -> NamedUser:
         await spend(redis, GUESSES_PER_ADDRESS, client_address(request))
         async with postgres.connection() as connection:
             email = await _use_code(connection, body.challenge, body.code)
             if email is not None:
                 user = await find_or_create_user(connection, email)
                 token = await create_session(connection, user, settings.session_lifetime_seconds)
+                named = await find_named_user(connection, user)
         # Raised only here, because an exception inside the block would undo counting the guess.
         if email is None:
             raise HTTPException(
@@ -98,7 +99,7 @@ def sign_in_routes(
             secure=settings.secure_cookies,
             samesite="lax",
         )
-        return user
+        return named
 
     # Not a POST, which a page elsewhere could send without asking, because this needs no body.
     @router.delete("", status_code=status.HTTP_204_NO_CONTENT)

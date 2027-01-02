@@ -225,6 +225,9 @@ def test_metrics_name_nobody_and_no_trip(
     [ada, grace] = create_users(2)
     trip_id = create_trip(server, ada)
     add_member(trip_id, grace)
+    name = {"display_name": "Countess"}
+    response = server.client(ada).put(f"/api/users/{ada.id}/display-name", json=name)
+    assert response.status_code == 200
     with join_trip(server, ada, trip_id) as author, join_trip(server, grace, trip_id) as other:
         day = author.add_day()
         author.send_operations(day)
@@ -233,7 +236,7 @@ def test_metrics_name_nobody_and_no_trip(
 
         text = read_metrics_text(server)
 
-    private = [trip_id, day.id.replica_id, TRIP["name"], TRIP["destination"]]
+    private = [trip_id, day.id.replica_id, TRIP["name"], TRIP["destination"], "Countess"]
     for user in (ada, grace):
         private += [user.id, user.email, user.email.partition("@")[0], user.session]
     assert [value for value in private if value in text] == []

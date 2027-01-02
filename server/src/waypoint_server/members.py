@@ -5,7 +5,7 @@ from psycopg import AsyncConnection
 from psycopg.rows import class_row
 from pydantic import BaseModel
 
-from waypoint_server.users import User
+from waypoint_server.users import NamedUser, User
 
 type Role = Literal["owner", "editor", "viewer"]
 # A trip gets its one owner when it is created, and keeps them until it is deleted.
@@ -14,9 +14,7 @@ type InvitedRole = Literal["editor", "viewer"]
 EDITING_ROLES: tuple[Role, ...] = ("owner", "editor")
 
 
-class Member(BaseModel):
-    id: str
-    email: str
+class Member(NamedUser):
     role: Role
 
 
@@ -52,7 +50,7 @@ async def find_members(connection: AsyncConnection, trip_id: str) -> list[Member
     async with connection.cursor(row_factory=class_row(Member)) as cursor:
         await cursor.execute(
             """
-            SELECT users.id, users.email, members.role
+            SELECT users.id, users.email, users.display_name, members.role
             FROM members JOIN users ON users.id = members.user_id
             WHERE members.trip_id = %s
             ORDER BY members.role <> 'owner', users.email
@@ -73,11 +71,12 @@ async def find_roles(
 
 
 async def find_member_names(connection: AsyncConnection, trip_id: str) -> list[MemberName]:
-    """Everyone on the trip, by the part of their email before the @."""
-    return [
-        MemberName(id=member.id, name=member.email.rpartition("@")[0])
-        for member in await find_members(connection, trip_id)
-    ]
+    """The owner first, then everyone else by name."""
+    members = sorted(
+        await find_members(connection, trip_id),
+        key=lambda member: (member.role != "owner", member.name_for_others.casefold()),
+    )
+    return [MemberName(id=member.id, name=member.name_for_others) for member in members]
 
 
 async def change_role(
