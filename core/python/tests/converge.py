@@ -2,7 +2,7 @@
 
 It stops at the first run that does not converge, and shows how to repeat that run.
 
-Usage: uv run python core/python/tests/converge.py [runs] [--jobs N]
+Usage: uv run python core/python/tests/converge.py [runs] [--jobs N] [--both-languages]
 """
 
 import argparse
@@ -13,7 +13,7 @@ import sys
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 
-TEST = f"{Path(__file__).with_name('test_convergence.py')}::TestConvergence"
+TESTS = Path(__file__).with_name("test_convergence.py")
 DEFAULT_RUNS = 100_000
 # Hypothesis remembers every run of a process, so one process for all of them would fill the memory.
 RUNS_PER_BATCH = 500
@@ -28,10 +28,10 @@ def positive_integer(text: str) -> int:
     return value
 
 
-def run_batch(runs: int) -> tuple[int, int, str]:
+def run_batch(test: str, runs: int) -> tuple[int, int, str]:
     """Do some runs in a new process. Returns how many converged, how many did not, and why."""
     result = subprocess.run(
-        [sys.executable, "-m", "pytest", "--hypothesis-show-statistics", TEST],
+        [sys.executable, "-m", "pytest", "--hypothesis-show-statistics", f"{TESTS}::{test}"],
         env={**os.environ, "WAYPOINT_CONVERGENCE_RUNS": str(runs)},
         stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT,
@@ -52,14 +52,20 @@ def main() -> int:
     parser = argparse.ArgumentParser(description="Report how many random runs converge.")
     parser.add_argument("runs", nargs="?", type=positive_integer, default=DEFAULT_RUNS)
     parser.add_argument("--jobs", type=positive_integer, default=max(1, (os.cpu_count() or 1) // 2))
+    parser.add_argument(
+        "--both-languages",
+        action="store_true",
+        help="some replicas run in TypeScript, which needs Node.js",
+    )
     arguments = parser.parse_args()
+    test = "TestCrossLanguageConvergence" if arguments.both_languages else "TestConvergence"
     runs: int = arguments.runs
     batches = [min(RUNS_PER_BATCH, runs - start) for start in range(0, runs, RUNS_PER_BATCH)]
 
     converged = 0
     failed = 0
     with ThreadPoolExecutor(arguments.jobs) as pool:
-        for batch in as_completed([pool.submit(run_batch, size) for size in batches]):
+        for batch in as_completed([pool.submit(run_batch, test, size) for size in batches]):
             batch_converged, failed, output = batch.result()
             converged += batch_converged
             if failed:

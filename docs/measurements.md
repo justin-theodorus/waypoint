@@ -1,6 +1,6 @@
 # Measurements
 
-What Waypoint was measured to do, on which hardware, with which settings, and how to repeat it. All of it is from 2 January 2027 and commit [`7f9edc6`](https://github.com/justin-theodorus/waypoint/commit/7f9edc6). Every run is listed, and not only the best one.
+Waypoint is an app in which a group plans a trip together. Everyone has a complete copy of the trip and can change it at any time, also without a connection, and servers pass the changes on. This page says how fast that is, how many people the servers can take, and whether anything gets lost, with the hardware, the settings and the commands to repeat it. All of it is from 2 January 2027 and commit [`7f9edc6`](https://github.com/justin-theodorus/waypoint/commit/7f9edc6). Every run is listed, and not only the best one.
 
 | Question | Target | Measured |
 | --- | --- | --- |
@@ -11,6 +11,10 @@ What Waypoint was measured to do, on which hardware, with which settings, and ho
 | [Does an acknowledged operation survive when servers are killed?](#what-survives-when-things-break) | All of them | TODO-CHAOS |
 | [Do all replicas end up with the same trip?](#whether-replicas-converge) | Every random run | TODO-CONVERGENCE |
 | [How much does a trip store?](#how-much-a-trip-stores) | None, to be reported | 397 bytes for each operation. A snapshot is 71 to 77% of the size of the operations |
+
+Three words come up everywhere. An **operation** is the record of one change, a **replica** is one copy of a trip, and a **sync server** is a program that stores operations and passes them on. [CONTEXT.md](../CONTEXT.md) defines them and the others.
+
+Times are given as **p50, p95 and p99**. p99 is the time within which 99 of 100 edits arrived, so only the slowest 1 in 100 took longer. p50 and p95 are the same for 50 and 95 of 100.
 
 ## The machines
 
@@ -26,7 +30,7 @@ Everything except the iPhone ran [on AWS](aws.md), in one zone of Singapore:
 
 ## How long an edit takes to reach everyone
 
-20 editors have one trip open, and each makes one change per second for two minutes. That is more than people do. The time runs from when an edit was due until the **last** of the other 19 has received it:
+When someone changes a trip, everyone else who has it open should see that at once. Here 20 people have one trip open, and the time runs from when one of them makes a change until the **last** of the other 19 has it. The people are programs that connect like the app does. Each makes one change per second for two minutes, which is more than real people do:
 
 | Run | p50 | p95 | p99 | p99 to each member | Did not arrive |
 | --- | --- | --- | --- | --- | --- |
@@ -36,12 +40,12 @@ Everything except the iPhone ran [on AWS](aws.md), in one zone of Singapore:
 | 4 | 4.9 ms | 5.8 ms | **6.2 ms** | 5.9 ms | 0 of 2,400 |
 | 5 | 4.9 ms | 5.7 ms | **6.1 ms** | 5.8 ms | 0 of 2,400 |
 
-p99 means that 99 of 100 edits were at least this fast. The target of 200 ms is **met**. Neither machine had much to do: the server machine used 0.3 of its 8 processors, and the load generator less than 0.1 of its 4.
+The target of 200 ms at p99 is **met**. Neither machine had much to do: the server machine used 0.3 of its 8 processors, and the load generator less than 0.1 of its 4.
 
 This is the time in the servers and in the network between two machines in one zone. Three things are not in it:
 
 - **The way to the servers.** The editors connect to Caddy directly, past CloudFront and the internet. For real people, that way usually takes longer than everything here.
-- **The browser.** The editors of the test are programs that do not merge what the others send. [Merging](#how-long-a-large-offline-session-takes-to-merge) is measured below.
+- **The browser.** The programs do not merge what the others send. [Merging](#how-long-a-large-offline-session-takes-to-merge) is measured below.
 - **Presence.** They do not say where they are or where their pointer is, which real boards do. So what that costs the servers is in none of the numbers on this page.
 
 <details>
@@ -55,7 +59,7 @@ This is one trace in Grafana, from a run of its own with four editors, every edi
 
 ## How many editors one trip takes
 
-The test adds editors to one trip until p99 passes 200 ms, for 10 seconds at each size. A size over the target is tried again, and two of up to three tries decide. These are the p99 of every try, in milliseconds:
+The more people edit the same trip at once, the more work it is to pass every change on to all of them. This test adds editors to one trip, who again make one change per second each, until the changes take too long: until p99 passes 200 ms. Each size runs for 10 seconds. A size over the target is tried again, and two of up to three tries decide. These are the p99 of every try, in milliseconds:
 
 | Editors | Search 1 | Search 2 | Search 3 |
 | --- | --- | --- | --- |
@@ -73,19 +77,24 @@ The test adds editors to one trip until p99 passes 200 ms, for 10 seconds at eac
 
 `never` means that more than 1 of 100 edits had not arrived everywhere 15 seconds after the run.
 
-**The sync servers were the limit.** Each one is a single Python process, and from about 160 editors on both needed a whole processor, or up to 1.4 with the process that builds snapshots. The server machine used 3 to 4 of its 8 processors then. The load generator used about 1 of its 4, and none of its processes more than a third of one. So these are limits of the servers and not of the test.
+**The sync servers were the limit.** Each one does its work in a single Python process, which can use one processor and no more. At the sizes that decide the limit, 170 to 190 editors, both needed that whole processor, or up to 1.4 with the process that builds snapshots. Everything else had room: Postgres used 0.2 to 0.4 processors, the server machine about 3 of its 8, and the load generator about 1 of its 4, with none of its processes above a third of one. So these are limits of the servers and not of the test.
 
 Everyone gets everyone's edits, so the work grows with the square of the number of editors: 180 editors mean over 32,000 deliveries per second. Past the limit, edits come in faster than they can go out, and the wait grows for as long as that lasts. That is why the numbers jump instead of growing slowly.
 
+Far past the limit, **Postgres** gets busy too. With 240 and 320 editors it used 1.5 to 4.0 processors in five of the twelve tries, and the server machine 4.2 to 6.7. The code explains it. Every 5 seconds, each server tells everyone on the trip which operations are stored, and whoever lacks some asks for them ([ADR 0017](adr/0017-the-server-says-what-is-stored-and-replicas-ask.md)). Once the servers are behind, hundreds of editors lack the same operations, and Postgres reads them again for each. The servers counted up to 500,000 operations a minute that were read like this, and none to speak of before. We did not measure the queries themselves. This comes after the limit and does not set it, because the sync servers needed their whole processors before Postgres did much.
+
 ![Two charts of the same five minutes. The upper one shows the propagation latency that the servers measured. It is close to zero until 04:19, jumps to about 5 seconds at p99 and comes back down. The lower one shows the connections on both servers, in equal halves. They grow from 20 to 160, jump to 320 at the same moment as the latency, and then go to 240, 200, 180 and 190.](images/load-test.png)
 
-The dashboard during search 1, with the latency that the servers measured above and the connections of both servers below. `redis` and `same_server` say whether an edit went through both servers or only one.
+The dashboard during search 1, with the latency that the servers measured above and the connections of both servers below. `redis` and `same_server` say whether an edit went through both servers or only one. Two things make the upper chart differ from the table:
+
+- It shows less than the table for the same tries, for example about 4 seconds with 240 editors instead of 6 to 10. The servers measure only their own part, from when they have read an edit until they have sent it on. The table also has the time that an edit waited before a busy server read it.
+- The flat line near 5 seconds is not a measured 5. The servers only count how many edits took between 2.5 and 5 seconds, or between 5 and 10, and the dashboard estimates a value in between.
 
 At 320 editors, the servers were so busy that they also failed their health check, and the proxy then sent nobody new to them. In the second try with 320 editors of searches 2 and 3, all of them were on one server because of this. The smaller sizes had their editors spread over both servers.
 
 ## How many trips the servers take
 
-The same with more and more trips, which have five editors each. p99 in milliseconds:
+Usually many small groups plan at the same time, and not one large one. So this test adds more and more trips with five editors each, again with one change per second from everyone, until p99 passes 200 ms. These are the p99 of every try, in milliseconds:
 
 | Trips | Search 1 | Search 2 | Search 3 |
 | --- | --- | --- | --- |
@@ -120,7 +129,7 @@ deploy/aws/stack.sh settings
 
 ## How much a trip stores
 
-Four people plan one trip, with a mix of changes as in a real one: 43% change a detail, 24% move a stop, 12% vote, 11% add a stop, 5% delete one and 5% are about expenses. This was measured once, with `load-test --only storage` above. Here the speed of the machine makes no difference.
+The servers keep every change that was ever made to a trip. So that a browser does not need to load all of them, they also build a **snapshot**, which leaves out what no longer matters. This compares the two, on one trip that four simulated people plan, with a mix of changes that should be like a real one: 43% change a detail, 24% move a stop, 12% vote, 11% add a stop, 5% delete one and 5% are about expenses. This was measured once, with `load-test --only storage` above. Here the speed of the machine makes no difference.
 
 | Operations | Their size | For each | Snapshot | Share | Operations on disk | Snapshot on disk |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -142,7 +151,7 @@ TODO-CONVERGENCE
 
 ## How long a large offline session takes to merge
 
-Someone has a trip of 10,000 operations open and then receives 1,000 more, which another person made offline. The time runs from the message with them until the merged trip can be shown and is saved in the browser. It was measured on an **iPhone 15 Pro Max with iOS 27.2.1**, at `/benchmark.html` of the hosted address, with the default settings. The benchmark was started twice and does five runs each time:
+Someone plans for hours without a connection, for example on a flight. When they are back, everyone else's phone has to take in all of it at once. Here someone has a trip of 10,000 operations open and receives 1,000 more that another person made offline. The time runs from the message with them until the merged trip can be shown and is saved in the browser. It was measured on an **iPhone 15 Pro Max with iOS 27.2.1**, at `/benchmark.html` of the hosted address, with the default settings. The benchmark was started twice and does five runs each time:
 
 | | One time | The other time |
 | --- | --- | --- |
@@ -169,7 +178,7 @@ What to know about this number:
 
 ## How long a large trip takes to open
 
-A trip takes at most 25,000 operations, and [ADR 0034](adr/0034-a-trip-has-a-largest-number-of-operations.md) gives the reasons and these numbers. This is Chromium 161 without a window, on the server machine, with nothing else to do. The server was on the same machine, so there is no network in it. Medians of nine runs, with the fastest and the slowest:
+A browser has to read the whole trip before it can show it, so a trip with a long history takes longer to open. The servers therefore take at most 25,000 operations for each trip, and [ADR 0034](adr/0034-a-trip-has-a-largest-number-of-operations.md) gives the reasons. This is Chromium 161 without a window, on the server machine, with nothing else to do. The server was on the same machine, so there is no network in it. Medians of nine runs, with the fastest and the slowest:
 
 | Trip | Opened for the first time | Opened from the copy in the browser | List of trips |
 | --- | --- | --- | --- |
