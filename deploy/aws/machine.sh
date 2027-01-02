@@ -55,7 +55,7 @@ install_tools() {
 JSON
   fi
   systemctl enable --quiet --now docker
-  (umask 077 && mkdir -p "$state" && touch "$state"/{postgres,mail,settings}.env)
+  (umask 077 && mkdir -p "$state" && touch "$state"/{postgres,proxies,mail,settings}.env)
   [ -d "$checkout" ] || git clone --quiet "$repository" "$checkout"
 }
 
@@ -70,8 +70,8 @@ check_out() {
 
 compose() {
   cd "$checkout"
-  docker compose --env-file "$state/postgres.env" --env-file "$state/mail.env" \
-    --env-file "$state/settings.env" --file compose.yaml --file deploy/aws/compose.yaml \
+  docker compose --env-file "$state/postgres.env" --env-file "$state/proxies.env" \
+    --env-file "$state/mail.env" --env-file "$state/settings.env" --file compose.yaml --file deploy/aws/compose.yaml \
     --profile servers --profile monitoring "$@"
 }
 
@@ -93,11 +93,22 @@ read_postgres_password() {
   echo "WAYPOINT_POSTGRES_PASSWORD=$password" | replace "$state/postgres.env"
 }
 
+# CloudFront connects from addresses of its own, not from its interfaces in our network. Without the
+# current ones, Caddy would take every visitor for CloudFront, and believe nobody.
+read_cloudfront_addresses() {
+  local ranges
+  ranges=$(curl --silent --show-error --fail --retry 3 https://ip-ranges.amazonaws.com/ip-ranges.json |
+    jq --raw-output '[.prefixes[] | select(.service == "CLOUDFRONT_ORIGIN_FACING").ip_prefix] | unique | join(" ")')
+  [[ $ranges =~ ^[0-9./\ ]+$ ]] || fail "AWS did not say where CloudFront connects from"
+  echo "WAYPOINT_TRUSTED_PROXIES=$ranges" | replace "$state/proxies.env"
+}
+
 start_servers() { compose up --detach --wait --remove-orphans; }
 
 up() {
   check_out "$1"
   read_postgres_password
+  read_cloudfront_addresses
   compose build
   start_servers
   docker image prune --force >/dev/null

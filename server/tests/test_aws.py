@@ -60,7 +60,11 @@ class Stack:
 def config() -> Services:
     """Everything that would run on AWS, the way it would run there."""
     command = _compose_command(ROOT / "deploy/aws/compose.yaml")
-    env = {**os.environ, "WAYPOINT_POSTGRES_PASSWORD": "secret"}
+    env = {
+        **os.environ,
+        "WAYPOINT_POSTGRES_PASSWORD": "secret",
+        "WAYPOINT_TRUSTED_PROXIES": "192.0.2.0/24",
+    }
     services = json.loads(_run([*command, "config", "--format", "json"], env))["services"]
     assert isinstance(services, dict)
     return services

@@ -40,6 +40,7 @@ grafana_port=13000 prometheus_port=19090
 daily_stop_hour=4
 # How long after the lease the daily stop comes, if it has to come later than usual.
 grace_seconds=900
+keep_alive_seconds=300
 singapore_offset=$((8 * 3600)) day=86400
 
 fail() { echo "stack.sh: $1" >&2; exit 1; }
@@ -153,23 +154,39 @@ wait_for_connection() {
 # on <machine> <command line>: as root, through Session Manager like everything else. Commands that
 # Systems Manager runs by itself did not work with the session of `aws login`.
 on() {
-  local packed files status
+  local packed files status keep_alive
   files=$(mktemp -d)
   # In one piece, so that no shell in between takes it apart. The last line says how it ended.
   packed=$(gzip -9 <<<"$2" | base64 | tr -d '\n')
-  packed="sudo bash -c \"bash <(base64 -d <<<$packed | gunzip) 2>&1; echo ended with \$?\""
+  packed="sudo bash -c \"bash <(base64 -d <<<$packed | gunzip) 2>&1 </dev/null; echo ended with \$?\""
   # The plugin stops when there is no more input, and this pipe never ends, because it is open for writing too.
-  mkfifo "$files/open"
+  mkfifo "$files/open" "$files/silent"
+  # Session Manager ends a session into which nobody has typed for 20 minutes. Without `sleep`, which
+  # would outlive this and keep the output of the script open.
+  until read -rt "$keep_alive_seconds"; do echo; done <>"$files/silent" >"$files/open" 2>/dev/null &
+  keep_alive=$!
+  disown
   aws ssm start-session --target "$1" --document-name AWS-StartNonInteractiveCommand \
     --parameters "$(jq --null-input --arg command "$packed" '{command: [$command]}')" <>"$files/open" |
-    awk -v status="$files/status" '
-      { sub(/\r$/, "") }
-      /^ended with [0-9]+$/ { print $3 >status; next }
-      /^(Starting|Exiting) session/ || (!shown && /^$/) { next }
-      { shown = 1; print; fflush() }'
+    pass_on "$files/status"
+  kill "$keep_alive" 2>/dev/null || true
   status=$(cat "$files/status" 2>/dev/null) || status="the session ended early"
   rm -r "$files"
   [ "$status" = 0 ] || fail "the command on the machine failed: $status"
+}
+
+# pass_on <file>: what the command says, line by line, and how it ended to the file.
+pass_on() {
+  local line
+  while IFS= read -r line; do
+    line=${line%$'\r'}
+    case $line in
+      'ended with '*) echo "${line#ended with }" >"$1" ;;
+      # Around it, Session Manager has lines of its own.
+      '' | 'Starting session with '* | 'Exiting session with '*) ;;
+      *) echo "$line" ;;
+    esac
+  done
 }
 
 install_on() {

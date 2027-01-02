@@ -90,8 +90,7 @@ Resources:
       DestinationCidrBlock: 0.0.0.0/0
       GatewayId: !Ref InternetGateway
 
-  # Only the machine and the network interfaces of CloudFront are in it, because Caddy believes
-  # whatever this subnet says about the address of a visitor (compose.yaml).
+  # For the machine and the network interfaces of CloudFront.
   Subnet:
     Type: AWS::EC2::Subnet
     Properties:

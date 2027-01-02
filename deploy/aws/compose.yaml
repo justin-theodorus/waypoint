@@ -50,8 +50,8 @@ services:
       context: .
       dockerfile: deploy/board.Dockerfile
     environment:
-      # Where CloudFront connects from (stack.yaml).
-      WAYPOINT_TRUSTED_PROXIES: ${WAYPOINT_TRUSTED_PROXIES:-10.36.0.0/28}
+      # Where CloudFront connects from, which machine.sh asks AWS for.
+      WAYPOINT_TRUSTED_PROXIES: ${WAYPOINT_TRUSTED_PROXIES:?}
       WAYPOINT_FIND_SERVERS: asked-for-health
       # The DNS of Docker leads to every container that runs, whether it can serve trips or not.
       WAYPOINT_UPSTREAMS: ${COMPOSE_PROJECT_NAME}-server-1:8000 ${COMPOSE_PROJECT_NAME}-server-2:8000
